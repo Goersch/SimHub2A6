@@ -11,6 +11,7 @@ namespace SimHub2SimRig.HMI
 
         public StatusHistoryForm(IEnumerable<string> history, UiContext ui = null)
         {
+            Icon = AppIcon.Value;
             Text = (ui == null ? LanguageText.LoadDefault() : ui.Language).Get("History", "title");
             messages = new LogTable(false, ui);
             Size = new Size(1100, 500); MinimumSize = new Size(650, 300);

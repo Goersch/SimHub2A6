@@ -76,7 +76,7 @@ namespace SimHub2SimRig.HMI
 
         public static DialogResult ShowMessage(Ini language, IWin32Window owner, string text, string title, MessageBoxButtons buttons, MessageBoxIcon icon)
         {
-            using (var dialog = new Form { Text = title, Font = SystemFonts.MessageBoxFont, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16), MinimumSize = new Size(340, 0) })
+            using (var dialog = new Form { Name = "languageMessageDialog", Icon = AppIcon.Value, Text = title, Font = SystemFonts.MessageBoxFont, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16), MinimumSize = new Size(340, 0) })
             using (var iconImage = (icon == MessageBoxIcon.Error ? SystemIcons.Error : icon == MessageBoxIcon.Warning ? SystemIcons.Warning : SystemIcons.Information).ToBitmap())
             {
                 var layout = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 2, Dock = DockStyle.Fill };

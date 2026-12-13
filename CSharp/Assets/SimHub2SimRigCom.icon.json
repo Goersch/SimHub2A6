@@ -1,0 +1,21 @@
+{
+  "generator": "Built-in image_gen",
+  "edit_target": "SimHub2SimRig.png",
+  "source": "SimHub2SimRigCom.png",
+  "icon": "SimHub2SimRigCom.ico",
+  "sizes": [
+    16,
+    20,
+    24,
+    32,
+    40,
+    48,
+    64,
+    96,
+    128,
+    256
+  ],
+  "converter": "Build-ApplicationIcon.ps1",
+  "transparent_background": true,
+  "prompt": "Use case: precise-object-edit. Edit target: the attached existing SimHub2SimRig application icon. Create the COM variant by changing only its color palette: recolor the deep navy/blue rounded-square badge to deep forest/emerald green, recolor blue/cyan colored edge glow and accent lights to coordinated emerald/mint green. This is a color-only variant of the exact same icon, not a redesign. Preserve every shape, silhouette, steering wheel, twin actuators, metallic silver, black rubber, texture, shading, relative brightness, position, proportions, framing and transparent outer corners. The green base must be clearly distinguishable from the blue HMI version even at 16 and 32 pixels. Preserve original dimensions and composition. No text, no letters, no additional elements, no background outside the badge."
+}

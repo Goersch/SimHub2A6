@@ -93,6 +93,37 @@ namespace SimHub2SimRig.Tests
                 Throws<CrcException>(() => bus.Write(1, 0x1100, 3), "Repeated CRC error"); Equal(4, attempts, "Retry exhaustion");
                 wire.Override = f => Rtu.Seal(new byte[] { 1, 0x86, 4 });
                 Throws<IOException>(() => bus.Write(1, 0x1100, 3), "Standard exception");
+                foreach (AxisConfig axis in config.Axes.Where(a => a.Enabled))
+                {
+                    const string pcbHint = "CHECK IF PCB IS IN *SIMHUB* AND NOT IN *LOCAL* POSTION";
+                    string port = config.Buses.First(b => b.Axes.Contains(axis.Id)).Port;
+                    VirtualWire failing = wires[port];
+                    Action<Action, int, int> responseError = (operation, function, replyAxis) => {
+                        failing.Override = f => Rtu.Seal(new byte[] { (byte)replyAxis, (byte)(f[1] | 0x80), 4 });
+                        try { operation(); throw new Exception("Expected contextual Modbus exception"); }
+                        catch (IOException e)
+                        {
+                            Equal(pcbHint + " | " + string.Format("Modbus response on {0}, axis {1}, requested axis {2}, register 0x1100: Modbus exception 0x04 (function 0x{3:X2})", port, replyAxis, axis.Id, function), e.Message, "PCB hint precedes the complete device failure diagnostic");
+                            Check(e.InnerException is IOException, "Original device diagnostic remains available");
+                        }
+                        finally { failing.Override = null; }
+                    };
+                    responseError(() => bus.Read(axis.Id, 0x1100), 3, axis.Id);
+                    responseError(() => bus.Write(axis.Id, 0x1100, 3), 6, axis.Id);
+                    responseError(() => bus.Multi(axis.Id, 0x1100, new[] { 3, 4 }), 16, axis.Id);
+                    responseError(() => { bus.Write(axis.Id, 0x1100, 3, queue: true); bus.Write(0, 0x2000, 1); }, 6, axis.Id);
+                    responseError(() => { bus.Multi(axis.Id, 0x1100, new[] { 3, 4 }, queue: true); bus.Write(0, 0x2000, 1); }, 16, axis.Id);
+                    responseError(() => bus.Read(axis.Id, 0x1100), 3, axis.Id == 7 ? 1 : axis.Id + 1);
+                }
+                foreach (byte code in new byte[] { 1, 2, 3, 5, 6 })
+                {
+                    wire.Override = f => Rtu.Seal(new byte[] { 1, 0x86, code });
+                    try { bus.Write(1, 0x1100, 3); throw new Exception("Expected other Modbus exception"); }
+                    catch (IOException e)
+                    {
+                        Equal(string.Format("Modbus response on {0}, axis 1, requested axis 1, register 0x1100: Modbus exception 0x{1:X2} (function 0x06)", config.Buses.First(b => b.Axes.Contains(1)).Port, code), e.Message, "Other Modbus codes keep their existing diagnostic without PCB hint");
+                    }
+                }
                 wire.Override = f => Rtu.Seal(new byte[] { 1, 0x90, 0, 0, 0, 9 });
                 Throws<IOException>(() => bus.Write(1, 0x1100, 3), "Vendor error");
                 wire.Override = f => new byte[0]; bus.Write(1, 0x1100, 3);
@@ -853,6 +884,12 @@ namespace SimHub2SimRig.Tests
             root = args[0]; testRoot = Prepare(root); config = new Configuration(testRoot);
             int binAt = Array.IndexOf(args, "--bin");
             binaryDirectory = binAt >= 0 ? args[binAt + 1] : Path.Combine(root, "CSharp", "bin");
+            if (args.Contains("--transport-only"))
+            {
+                Run("CRC retries, exception responses, signed and float reads", TransportErrors);
+                Run("Three-bus queue barrier and failed-write trigger suppression", Barrier);
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Contains("--initialization-only"))
             {
                 Run("Configured A6 INIT values, saving, word order and validation", InitializationSettings);

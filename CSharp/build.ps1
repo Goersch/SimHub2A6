@@ -42,6 +42,8 @@ function Compile($arguments) {
 $shared = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'Shared') -Filter '*.cs' | ForEach-Object FullName)
 $com = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'Com') -Filter '*.cs' | ForEach-Object FullName)
 $hmi = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'HMI') -Filter '*.cs' | ForEach-Object FullName)
+$applicationIcon = Join-Path $PSScriptRoot 'Assets/SimHub2SimRig.ico'
+$comApplicationIcon = Join-Path $PSScriptRoot 'Assets/SimHub2SimRigCom.ico'
 $sharedReference = Join-Path $out 'SimHub2SimRig.Shared.dll'
 if ($HmiOnly) {
     # Compile against the exact DLL used by the running Com process. An HMI
@@ -53,10 +55,10 @@ if ($HmiOnly) {
     }
 } else {
     Compile (@('/target:library', "/out:$out/SimHub2SimRig.Shared.dll") + $shared)
-    Compile (@('/target:exe', "/out:$out/SimHub2SimRigCom.exe", "/r:$out/SimHub2SimRig.Shared.dll") + $com)
+    Compile (@('/target:exe', "/out:$out/SimHub2SimRigCom.exe", "/r:$out/SimHub2SimRig.Shared.dll", "/win32icon:$comApplicationIcon") + $com)
 }
 if ($hmi.Count -gt 0) {
-    Compile (@('/target:winexe', "/out:$out/SimHub2SimRigHMI.exe", "/r:$sharedReference", '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.DataVisualization.dll') + $hmi)
+    Compile (@('/target:winexe', "/out:$out/SimHub2SimRigHMI.exe", "/r:$sharedReference", "/win32icon:$applicationIcon", "/resource:$applicationIcon,SimHub2SimRig.AppIcon.ico", '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.DataVisualization.dll') + $hmi)
 }
 $runtimeNames = if ($HmiOnly) { @('SimHub2SimRigHMI') } else { @('SimHub2SimRigCom', 'SimHub2SimRigHMI') }
 foreach ($name in $runtimeNames) {

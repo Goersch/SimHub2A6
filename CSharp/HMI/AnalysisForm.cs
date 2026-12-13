@@ -22,6 +22,7 @@ namespace SimHub2SimRig.HMI
         bool force, closing;
         public AnalysisForm(UiContext ui)
         {
+            Icon = AppIcon.Value;
             this.ui = ui; Text = ui.T("Analysis", "title"); Font = new Font("Segoe UI", 9); Size = new Size(1350, 780); MinimumSize = new Size(1000, 600); StartPosition = FormStartPosition.CenterParent;
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, Padding = new Padding(16) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 235)); layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

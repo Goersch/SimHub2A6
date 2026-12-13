@@ -49,6 +49,8 @@ namespace SimHub2SimRig.HMI
         {
             RowTemplate.Height = Math.Max(18, Font.Height + 3);
             ColumnHeadersHeight = Math.Max(20, Font.Height + 5);
+            for (int i = 0; i < Math.Min(3, Columns.Count); i++)
+                Columns[i].Width = Math.Max(Columns[i].Width, TextRenderer.MeasureText(Columns[i].HeaderText, Font).Width + 24);
         }
         void FitMessageColumn()
         {

@@ -17,6 +17,7 @@ namespace SimHub2SimRig.HMI
         bool force, closing;
         public MaintenanceForm(UiContext ui)
         {
+            Icon = AppIcon.Value;
             this.ui = ui; Text = ui.T("Maintenance", "title"); Font = new Font("Segoe UI", 9); Size = new Size(1040, 600); MinimumSize = new Size(800, 560); StartPosition = FormStartPosition.CenterParent;
             var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 11, Padding = new Padding(18) };
             Controls.Add(table); for (int i = 0; i < 4; i++) table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));

@@ -80,6 +80,7 @@ namespace SimHub2SimRig.HMI
         int chartTick;
         public MainForm(UiContext context)
         {
+            Icon = AppIcon.Value;
             ui = context; Text = ui.T("MainDialog", "hmi_title"); Font = new Font("Segoe UI", 9); Size = new Size(1320, 820); MinimumSize = new Size(1000, 650);
             connection = new LogTable(true, ui);
             StartPosition = FormStartPosition.Manual;

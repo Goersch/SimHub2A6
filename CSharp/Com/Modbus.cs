@@ -289,7 +289,7 @@ namespace SimHub2SimRig.Com
         {
             byte[] rx = Transfer(Rtu.Read(axis, address, count), 5 + count * 2, 1 + .01 * count, true);
             if (rx.Length == 0) throw new IOException("Read: no response");
-            Rtu.Check(rx); Rtu.CheckError(rx);
+            Rtu.Check(rx); CheckResponseError(rx, axis, address);
             if (rx[0] != axis || rx[1] != 3 || rx.Length < 5 + count * 2 || rx[2] < count * 2) throw new IOException("Unexpected read response");
             return Enumerable.Range(0, count).Select(i => (rx[3 + i * 2] << 8) | rx[4 + i * 2]).ToArray();
         }
@@ -305,17 +305,32 @@ namespace SimHub2SimRig.Com
             return signed ? (long)unchecked((int)value) : value;
         }
         public float ReadF32(int axis, int address) { return BitConverter.ToSingle(BitConverter.GetBytes((uint)ReadU32(axis, address)), 0); }
-        static void ValidateWrite(byte[] rx, int axis, int function)
+        void CheckResponseError(byte[] rx, int axis, int address)
+        {
+            try { Rtu.CheckError(rx); }
+            catch (IOException e)
+            {
+                string port = config.Buses.First(b => b.Axes.Contains(axis)).Port;
+                string message = string.Format("Modbus response on {0}, axis {1}, requested axis {2}, register 0x{3:X4}: {4}", port, rx[0], axis, address, e.Message);
+                if (rx.Length == 5 && (rx[1] & 0x80) != 0 && rx[2] == 4)
+                {
+                    var language = new Ini(Path.Combine(config.Root, "INI", "Language.ini"));
+                    message = language.Get("Diagnostics", "modbus_exception_4_hint") + " | " + message;
+                }
+                throw new IOException(message, e);
+            }
+        }
+        void ValidateWrite(byte[] rx, int axis, int address, int function)
         {
             // Preserve the legacy tolerance for missing write replies.
             if (rx.Length == 0 || (function == 16 && rx.Length < 5)) { Log.Write("Modbus write: missing/short reply on axis " + axis); return; }
-            Rtu.Check(rx); Rtu.CheckError(rx);
+            Rtu.Check(rx); CheckResponseError(rx, axis, address);
             if (rx.Length < 8 || rx[0] != axis || rx[1] != function) throw new IOException("Unexpected write response");
         }
         public void Write(int axis, int address, int value, bool check = true, bool queue = false)
         {
             bool wait = check && axis != 0;
-            Action<byte[]> validator = rx => { if (wait) ValidateWrite(rx, axis, 6); };
+            Action<byte[]> validator = rx => { if (wait) ValidateWrite(rx, axis, address, 6); };
             if (queue) { Transfer(Rtu.Write(axis, address, value), 8, .2, wait, true, validator); return; }
             for (int attempt = 0; ; attempt++)
             {
@@ -326,7 +341,7 @@ namespace SimHub2SimRig.Com
         public void Multi(int axis, int address, int[] values, bool check = true, bool queue = false)
         {
             bool wait = check && axis != 0;
-            Action<byte[]> validator = rx => { if (wait) ValidateWrite(rx, axis, 16); };
+            Action<byte[]> validator = rx => { if (wait) ValidateWrite(rx, axis, address, 16); };
             byte[] response = Transfer(Rtu.Multi(axis, address, values), 8, 1, wait, queue, queue ? validator : null);
             if (!queue) validator(response);
         }

@@ -11,6 +11,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Optimize>true</Optimize>
     <AppConfig>..\app.config</AppConfig>
+    <ApplicationIcon>..\Assets\SimHub2SimRig.ico</ApplicationIcon>
   </PropertyGroup>
   <Import Project="..\Framework.Build.props" />
   <ItemGroup>
@@ -20,6 +21,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="LanguageText.cs" />
+    <Compile Include="AppIcon.cs" />
+    <EmbeddedResource Include="..\Assets\SimHub2SimRig.ico" LogicalName="SimHub2SimRig.AppIcon.ico" />
   </ItemGroup>
   <Target Name="CheckHmiLanguage" BeforeTargets="BeforeBuild">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\Tests\check_hmi_language.ps1&quot;" />

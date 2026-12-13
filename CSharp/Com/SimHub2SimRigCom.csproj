@@ -11,6 +11,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Optimize>true</Optimize>
     <AppConfig>..\app.config</AppConfig>
+    <ApplicationIcon>..\Assets\SimHub2SimRigCom.ico</ApplicationIcon>
   </PropertyGroup>
   <Import Project="..\Framework.Build.props" />
   <ItemGroup>
