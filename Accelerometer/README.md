@@ -84,7 +84,7 @@ Die vorhandene Installation wurde mit **Arduino CLI 1.5.1** und
 [Arduino-CLI-Anleitung](https://docs.arduino.cc/arduino-cli/getting-started/)
 und die [Espressif-Installationsanleitung](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html).
 
-1. ESP32-S3 anschließen und seinen COM-Port im Programm auswählen.
+1. ESP32-S3 anschließen, **Tools / Firmware** öffnen und dort seinen COM-Port auswählen.
 2. Unter **Arduino CLI** den Pfad zur `arduino-cli.exe` prüfen. Das Programm
    sucht sie zunächst im PATH und danach in der benutzerspezifischen Arduino-IDE-Installation.
 3. Unter **Board (FQBN)** das zum Board und USB-Anschluss passende Profil wählen.
@@ -102,7 +102,7 @@ und die [Espressif-Installationsanleitung](https://docs.espressif.com/projects/a
 Der Knopf ist der einzige Auslöser einer Firmwareübertragung. Programmstart,
 Portauswahl und **Connect** bauen oder übertragen keine Firmware. Arduino CLI
 und Boardpakete werden nicht durch die Anwendung installiert. Compiler- und
-Upload-Ausgaben erscheinen unten im Fenster. Die CLI verwendet `compile` und
+Upload-Ausgaben erscheinen im Firmware-Fenster. Die CLI verwendet `compile` und
 danach `upload --input-dir` mit demselben Buildverzeichnis.
 
 ## Messbetrieb und Zeitbezug
@@ -136,7 +136,11 @@ danach `upload --input-dir` mit demselben Buildverzeichnis.
   Anzeige die Punktzahl unter Erhaltung der lokalen Minima/Maxima. Die Aufzeichnung
   behält alle empfangenen Messwerte.
 - Nach ESP-Neustart, Verbindungsfehler oder Aufzeichnungsfehler endet die
-  Verbindung. Erneutes **Connect** startet eine neue Datei und synchronisiert neu.
+  Verbindung. Die Anwendung versucht beim Start und danach alle **10 Sekunden**,
+  den zuletzt im Firmware-Fenster mit **Connect** geöffneten COM-Port zu verbinden.
+  Während eines Firmware-Uploads pausieren diese Versuche. Jede neue Verbindung
+  startet eine neue Datei und synchronisiert neu. Auch nach **Disconnect** wird
+  der gespeicherte Port beim nächsten Intervall erneut verbunden.
 
 ## Aufzeichnung
 
@@ -177,7 +181,7 @@ Alle Fenster-, Bedien-, Status- und Charttexte stehen in der Sektion
 | Einstellung in `INI/Accelerometer.ini` | Bereich / Vorgabe |
 | --- | --- |
 | `serial.baud` | 115200–2000000; 921600, muss zur Firmware passen |
-| `serial.port` | leer oder vorgewählter COM-Name |
+| `serial.port` | zuletzt mit **Connect** geöffneter COM-Port; wird automatisch gespeichert, leer bis zur ersten Auswahl |
 | `clock.sync_interval_s` | 5–300; 30 |
 | `clock.max_round_trip_ms` | 1–1000; 100 |
 | `firmware.arduino_cli` | leer für Suche oder ausführbare CLI-Datei |

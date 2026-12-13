@@ -50,7 +50,8 @@ Com-EXE, Shared-DLL und der laufende Com-Prozess blieben unverändert.
 
 Die Python-Version wurde einschließlich `LIB`, `tools`, `analysis`, `tests`,
 Abhängigkeiten und Toolkonfiguration nach `Python/` verschoben. Die gemeinsamen
-Verzeichnisse `INI`, `LOG` und `SimHubData` bleiben im Hauptverzeichnis. Die
+Verzeichnisse `INI` und `LOG` bleiben im Hauptverzeichnis; CSV-Aufzeichnungen
+liegen unter `LOG/SimHubData`. Die
 Python-Pfadauflösung, Paketimporte, CI und Referenzskripte wurden angepasst.
 
 **92 Python-Tests und 14 Subtests bestehen** sowohl aus dem Hauptverzeichnis

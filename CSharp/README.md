@@ -11,8 +11,8 @@ Die Anwendung besteht aus zwei unabhängig laufenden Windows-Programmen:
 
 Die Python-Referenz liegt mit ihren Bibliotheken, Werkzeugen und Tests unter
 `Python/`. Die Vergleichsskripte in `CSharp/Tests` laden sie von dort. Die von
-beiden Versionen genutzten Verzeichnisse `INI`, `LOG` und `SimHubData` bleiben
-im Hauptverzeichnis des Repositorys.
+beiden Versionen genutzten Verzeichnisse `INI` und `LOG` bleiben im
+Hauptverzeichnis des Repositorys. CSV-Aufzeichnungen liegen unter `LOG/SimHubData`.
 
 ## Bauen und starten
 
@@ -291,7 +291,7 @@ Die bestehenden Formate werden weiterverwendet:
   erhalten. Der Projektagent `hmi-language` prüft gemäß `AGENTS.md` jede weitere
   HMI-Änderung. Der Build führt zusätzlich den statischen Sprachcheck aus.
 - `INI/leveling_offsets.json`, `INI/grease_data.json`, `INI/simrig_load_values.json`: bestehender persistenter Zustand; Schreiben erfolgt über eine temporäre Datei mit atomarem Austausch.
-- `SimHubData/*.csv`: bisherige und neue Aufzeichnungsformate; neue Dateien enthalten dieselben 58 Spalten einschließlich Istpositions-Zeitstempel, Alter und Bodenlasten.
+- `LOG/SimHubData/*.csv`: bisherige und neue Aufzeichnungsformate; neue Dateien enthalten dieselben 58 Spalten einschließlich Istpositions-Zeitstempel, Alter und Bodenlasten.
 - `INI/room_light.ini`: private Lichtkonfiguration; alternativ `[room_light]` in der HMI-INI. Der Platzhalter `{status}` wird durch `0` oder `1` ersetzt. Nur das HMI ruft die URL auf.
 
 Die Spalte **State** wertet `U40.43` wie die Python-Version aus: `0` und `5`

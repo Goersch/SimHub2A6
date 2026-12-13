@@ -24,11 +24,11 @@ namespace SimHub2SimRig.Tests
                 recorder.Stage(1, 25, 400, 100, 400, 80000); recorder.Trigger();
                 recorder.ObserveSimHubPositions(values); recorder.Tick(.025);
                 Check(!recorder.IsRecording, "Repeated input, feedback and calculated movement do not extend recording");
-                string firstPath = c.PathFor("SimHubData/" + first);
+                string firstPath = c.PathFor("LOG/SimHubData/" + first);
                 Equal(3, File.ReadAllLines(firstPath).Length, "Inactivity closes and flushes the CSV before writing another row");
                 now += 20; recorder.SetRunning(true); recorder.ObserveSimHubPositions(values); recorder.Tick(.025);
                 Check(!recorder.IsRecording, "Repeated START and unchanged packets do not resume an idle recording");
-                Equal(1, Directory.GetFiles(c.PathFor("SimHubData"), "*.csv").Length, "No extra idle files");
+                Equal(1, Directory.GetFiles(c.PathFor("LOG/SimHubData"), "*.csv").Length, "No extra idle files");
 
                 string previous = first;
                 for (int axis = 0; axis < 7; axis++)
@@ -41,7 +41,7 @@ namespace SimHub2SimRig.Tests
                     Check(recorder.IsRecording, "Changed data resets the inactivity deadline");
                     now += .101; recorder.ObserveSimHubPositions(values); recorder.Tick(.025);
                     Check(!recorder.IsRecording, "Every recording pauses again after ten unchanged seconds");
-                    Equal(3, File.ReadAllLines(c.PathFor("SimHubData/" + previous)).Length, "Resumed recording contains its own header and samples");
+                    Equal(3, File.ReadAllLines(c.PathFor("LOG/SimHubData/" + previous)).Length, "Resumed recording contains its own header and samples");
                 }
                 Equal(3, File.ReadAllLines(firstPath).Length, "Resuming never appends to the old recording");
                 recorder.SetRunning(false); values[0]++; recorder.ObserveSimHubPositions(values); recorder.Tick(.025);

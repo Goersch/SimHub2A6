@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = max((ROOT / "SimHubData").glob("*.csv"), key=lambda path: path.stat().st_mtime)
+SOURCE = max((ROOT / "LOG" / "SimHubData").glob("*.csv"), key=lambda path: path.stat().st_mtime)
 
 
 def percentile(values, fraction):

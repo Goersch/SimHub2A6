@@ -10,7 +10,7 @@ Die gemeinsam verwendeten Dateien liegen weiterhin eine Ebene höher:
 SimHub2SimRig/
   INI/                 gemeinsame Konfiguration und Kalibrierung
   LOG/                 Protokolle beider Versionen
-  SimHubData/          gemeinsame CSV-Aufzeichnungen
+    SimHubData/        gemeinsame CSV-Aufzeichnungen
   CSharp/              C#-Version und Vergleichstests
   Python/
     LIB/
@@ -62,4 +62,4 @@ Referenz. Sie bleiben beim C#-Projekt und laden die Module aus `Python/`.
 
 Werkzeuge und Analyseprogramme werden über ihre neuen Pfade aufgerufen, etwa
 `python Python/tools/update_simhub_motion_config.py`. Die Analyseprogramme lesen
-weiterhin die gemeinsamen CSV-Dateien aus `SimHubData/` im Hauptverzeichnis.
+weiterhin die gemeinsamen CSV-Dateien aus `LOG/SimHubData/` im Hauptverzeichnis.

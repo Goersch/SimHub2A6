@@ -9,13 +9,13 @@ from Python.LIB.paths import INI_DIR, LOG_DIR, PYTHON_ROOT, SHARED_ROOT, SIMHUB_
 
 
 class SharedPathsTests(unittest.TestCase):
-    def test_application_and_services_use_the_original_shared_directories(self):
+    def test_application_and_services_use_the_shared_runtime_directories(self):
         root = Path(__file__).resolve().parents[2]
         self.assertEqual(SHARED_ROOT, root)
         self.assertEqual(PYTHON_ROOT, root / "Python")
         self.assertEqual(INI_DIR, root / "INI")
         self.assertEqual(LOG_DIR, root / "LOG")
-        self.assertEqual(SIMHUB_DATA_DIR, root / "SimHubData")
+        self.assertEqual(SIMHUB_DATA_DIR, root / "LOG" / "SimHubData")
         paths = {
             config.CONFIG_PATH: root / "INI" / "SimHub2SimRigCom.ini",
             config.HMI_CONFIG_PATH: root / "INI" / "SimHub2SimRigHMI.ini",
@@ -30,8 +30,8 @@ class SharedPathsTests(unittest.TestCase):
         for actual, expected in paths.items():
             with self.subTest(path=actual):
                 self.assertEqual(actual, expected)
-        self.assertEqual(Analyse.SIMHUB_DATA_DIR, root / "SimHubData")
-        self.assertEqual(a6_simu.SIMHUB_DATA_DIR, root / "SimHubData")
+        self.assertEqual(Analyse.SIMHUB_DATA_DIR, root / "LOG" / "SimHubData")
+        self.assertEqual(a6_simu.SIMHUB_DATA_DIR, root / "LOG" / "SimHubData")
 
     def test_configuration_and_language_still_load_from_the_shared_files(self):
         self.assertTrue(config.CONFIG_PATH.is_file())

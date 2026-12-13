@@ -47,8 +47,9 @@ The `unittest` suite has no third-party dependency. Pytest, Ruff and Pyright
 are optional local quality tools configured through `Python/pyproject.toml`.
 
 Python-only source and tools live in `Python/`, with `LIB`, `tools`, `analysis`
-and `tests` retained below it. `INI`, `LOG` and `SimHubData` remain shared at the
-repository root; `Python/LIB/paths.py` resolves them independently of the current
+and `tests` retained below it. `INI` and `LOG` remain shared at the repository
+root, with CSV recordings in `LOG/SimHubData`. `Python/LIB/paths.py` resolves
+these paths independently of the current
 working directory. Start the Python application from the root with
 `python -m Python.SimHub2SimRig`.
 

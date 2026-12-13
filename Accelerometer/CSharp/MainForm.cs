@@ -10,10 +10,11 @@ using System.Windows.Forms.DataVisualization.Charting;
 
 namespace SimHub2SimRig.Accelerometer
 {
-    public sealed class MainForm : Form
+    public sealed partial class MainForm : Form
     {
         readonly Settings settings;
         readonly Language language;
+        readonly Func<string, ITransport> transportFactory;
         readonly ComboBox ports = new ComboBox { Name = "espPort", DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
         readonly Button connect = new Button { Name = "connect", AutoSize = true };
         readonly Button refresh = new Button { Name = "refreshPorts", AutoSize = true };
@@ -24,10 +25,12 @@ namespace SimHub2SimRig.Accelerometer
         readonly Label windowText = new Label { Name = "timeWindowLabel", AutoSize = true, Padding = new Padding(0, 7, 0, 0) };
         readonly Label status = new Label { Name = "connectionStatus", AutoSize = true, MaximumSize = new Size(1600, 0) };
         readonly Label statistics = new Label { Name = "statistics", AutoSize = true, MaximumSize = new Size(1600, 0) };
-        readonly TextBox logPath = new TextBox { Name = "logFile", ReadOnly = true, Dock = DockStyle.Fill };
         readonly TextBox toolOutput = new TextBox { Name = "firmwareOutput", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Dock = DockStyle.Fill };
         readonly Chart[] charts = new Chart[4];
         readonly Timer timer = new Timer();
+        readonly Timer reconnectTimer = new Timer { Interval = 10000 };
+        Form firmwareWindow;
+        readonly Label firmwareStatus = new Label { Name = "firmwareStatus", AutoSize = true, Dock = DockStyle.Fill };
         readonly ConcurrentQueue<string> output = new ConcurrentQueue<string>();
         readonly ConcurrentQueue<string> firmwareStages = new ConcurrentQueue<string>();
         Session session;
@@ -36,40 +39,42 @@ namespace SimHub2SimRig.Accelerometer
         bool busy, closing, closeRequested, disconnecting;
         string operationStatus;
         public MainForm(Settings settings, Language language)
+            : this(settings, language, port => new SerialTransport(port, settings.Baud)) { }
+        public MainForm(Settings settings, Language language, Func<string, ITransport> transportFactory)
         {
-            this.settings = settings; this.language = language;
+            this.settings = settings; this.language = language; this.transportFactory = transportFactory;
             Name = "accelerometerMain"; Text = language.T("title"); Font = new Font("Segoe UI", 9);
             Size = new Size(1360, 960); MinimumSize = new Size(960, 760); StartPosition = FormStartPosition.CenterScreen;
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(12) };
-            for (int i = 0; i < 6; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 90));
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(12) };
+            for (int i = 0; i < 3; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             Controls.Add(layout);
             Action fitText = () => {
                 int width = Math.Max(1, layout.ClientSize.Width - layout.Padding.Horizontal - status.Margin.Horizontal);
                 status.MaximumSize = statistics.MaximumSize = new Size(width, 0);
             };
             layout.SizeChanged += (s, e) => fitText(); fitText();
-            var actions = Flow();
-            actions.Controls.Add(LabelFor("port", ports)); actions.Controls.Add(ports);
-            refresh.Text = language.T("refresh_ports"); connect.Text = language.T("connect"); firmware.Text = language.T("firmware_upload");
-            actions.Controls.Add(refresh); actions.Controls.Add(connect); actions.Controls.Add(firmware); layout.Controls.Add(actions, 0, 0);
-            var tools = Flow(); cli.Text = FirmwareTool.DiscoverCli(settings.Cli); board.Text = settings.Fqbn;
-            tools.Controls.Add(LabelFor("cli", cli)); tools.Controls.Add(cli); tools.Controls.Add(LabelFor("board", board)); tools.Controls.Add(board); layout.Controls.Add(tools, 0, 1);
+            CreateFirmwareWindow();
+            var menu = new MenuStrip { Name = "mainMenu" };
+            var toolsMenu = new ToolStripMenuItem(language.T("menu_tools")) { Name = "toolsMenu" };
+            var firmwareMenu = new ToolStripMenuItem(language.T("menu_firmware")) { Name = "firmwareMenu" };
+            firmwareMenu.Click += (s, e) => { if (!firmwareWindow.Visible) firmwareWindow.Show(this); firmwareWindow.Activate(); };
+            toolsMenu.DropDownItems.Add(firmwareMenu); menu.Items.Add(toolsMenu);
+            MainMenuStrip = menu; Controls.Add(menu);
             var time = Flow(); window.Value = settings.WindowSeconds;
-            time.Controls.Add(LabelFor("window", window)); time.Controls.Add(window); time.Controls.Add(windowText); layout.Controls.Add(time, 0, 2);
-            layout.Controls.Add(status, 0, 3); layout.Controls.Add(statistics, 0, 4);
-            var fileRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2 };
-            fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            fileRow.Controls.Add(LabelFor("log_file", logPath), 0, 0); fileRow.Controls.Add(logPath, 1, 0); layout.Controls.Add(fileRow, 0, 5);
+            time.Controls.Add(LabelFor("window", window)); time.Controls.Add(window); time.Controls.Add(windowText); layout.Controls.Add(time, 0, 0);
+            layout.Controls.Add(status, 0, 1); layout.Controls.Add(statistics, 0, 2);
             var grid = new TableLayoutPanel { Name = "sensorCharts", Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
             for (int i = 0; i < 2; i++) { grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50)); }
             for (int i = 0; i < 4; i++) { charts[i] = CreateChart(i); grid.Controls.Add(charts[i], i % 2, i / 2); }
-            layout.Controls.Add(grid, 0, 6); layout.Controls.Add(toolOutput, 0, 7);
+            layout.Controls.Add(grid, 0, 3);
             refresh.Click += (s, e) => RefreshPorts();
             connect.Click += async (s, e) => { connectionOperation = ToggleConnection(); await connectionOperation; };
             firmware.Click += async (s, e) => { firmwareOperation = UploadFirmware(); await firmwareOperation; };
             window.ValueChanged += (s, e) => RefreshView();
             timer.Interval = settings.RefreshMs; timer.Tick += (s, e) => RefreshView();
+            reconnectTimer.Tick += (s, e) => TryReconnect();
+            Shown += (s, e) => { TryReconnect(); reconnectTimer.Start(); };
             FormClosing += OnClosing;
             RefreshPorts(); RefreshView(); timer.Start();
         }
@@ -98,6 +103,7 @@ namespace SimHub2SimRig.Accelerometer
             {
                 string selected = Convert.ToString(ports.SelectedItem); if (selected.Length == 0) selected = settings.Port;
                 ports.Items.Clear(); ports.Items.AddRange(SerialPort.GetPortNames().OrderBy(p => p, StringComparer.OrdinalIgnoreCase).Cast<object>().ToArray());
+                if (selected.Length != 0 && !ports.Items.Contains(selected)) ports.Items.Add(selected);
                 if (ports.Items.Contains(selected)) ports.SelectedItem = selected;
                 else if (ports.Items.Count == 1) ports.SelectedIndex = 0;
             }
@@ -118,10 +124,27 @@ namespace SimHub2SimRig.Accelerometer
                 if (session != null && session.Snapshot().Running) { await Disconnect(); operationStatus = null; }
                 else
                 {
-                    if (session != null) session.Dispose();
-                    session = new Session(settings, Convert.ToString(ports.SelectedItem)); operationStatus = null; session.Start();
+                    string portName = Convert.ToString(ports.SelectedItem);
+                    if (portName.Length == 0) { operationStatus = language.T("select_port"); RefreshView(); return; }
+                    settings.SavePort(portName);
+                    StartConnection(portName);
                 }
             }
+            catch (Exception error) { operationStatus = language.Error(error); }
+            RefreshView();
+        }
+        void StartConnection(string portName)
+        {
+            if (session != null) { session.Dispose(); session = null; }
+            session = new Session(settings, transportFactory(portName)); operationStatus = null; session.Start();
+            // Every attempt, including a manual connection, starts a fresh retry interval.
+            reconnectTimer.Stop(); reconnectTimer.Start();
+        }
+        void TryReconnect()
+        {
+            if (busy || disconnecting || closeRequested || settings.Port.Length == 0 ||
+                (session != null && session.Snapshot().Running)) return;
+            try { StartConnection(settings.Port); }
             catch (Exception error) { operationStatus = language.Error(error); }
             RefreshView();
         }
@@ -186,12 +209,13 @@ namespace SimHub2SimRig.Accelerometer
             if (operationStatus != null) status.Text = operationStatus;
             else if (view != null && view.Error != null) status.Text = language.Error(view.Error);
             else status.Text = language.T(!running ? "disconnected" : view.Device == null ? "connecting" : !view.Streaming ? "synchronizing" : "receiving");
+            firmwareStatus.Text = status.Text;
             status.ForeColor = view != null && view.Error != null ? Color.Firebrick : SystemColors.ControlText;
             if (view != null)
             {
                 string sensors = view.Device == null ? language.T("unknown") : string.Join(", ", Enumerable.Range(0, 4).Where(i => (view.Device.SensorMask & (1 << i)) != 0).Select(i => language.T("sensor_" + CsvLog.SensorCode(i).ToLowerInvariant())));
                 statistics.Text = language.F("statistics", "sensors", sensors, "rate", view.Device == null ? 0 : view.Device.Rate, "samples", view.Received, "missing", view.Missing, "dropped", view.DeviceDropped, "rejected", view.Rejected, "overruns", view.Overruns, "sync", language.T(view.Synchronized ? "clock_ok" : "clock_pending"), "rtt", view.RoundTripMs);
-                logPath.Text = view.FilePath ?? ""; ShowSamples(view.Samples);
+                ShowSamples(view.Samples);
             }
             else { statistics.Text = language.T("idle_hint"); ShowSamples(new Sample[0]); }
         }
@@ -200,7 +224,7 @@ namespace SimHub2SimRig.Accelerometer
             if (closing) return;
             e.Cancel = true;
             if (closeRequested) return;
-            closeRequested = true; Enabled = false; timer.Stop();
+            closeRequested = true; Enabled = false; timer.Stop(); reconnectTimer.Stop();
             try
             {
                 if (tool != null) tool.Dispose();
@@ -208,10 +232,10 @@ namespace SimHub2SimRig.Accelerometer
                 if (firmwareOperation != null) await firmwareOperation;
                 if (connectionOperation != null) await connectionOperation;
                 await Disconnect();
-                closing = true; Close();
+                closing = true; firmwareWindow.Close(); Close();
             }
-            catch (Exception error) { closeRequested = false; Enabled = true; operationStatus = language.Error(error); timer.Start(); RefreshView(); }
+            catch (Exception error) { closeRequested = false; Enabled = true; operationStatus = language.Error(error); timer.Start(); reconnectTimer.Start(); RefreshView(); }
         }
-        protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { timer.Dispose(); reconnectTimer.Dispose(); if (firmwareWindow != null) firmwareWindow.Dispose(); } base.Dispose(disposing); }
     }
 }

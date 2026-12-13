@@ -152,15 +152,15 @@ namespace SimHub2SimRig.Com
         }
         public void DeleteExpired()
         {
-            string dir = config.PathFor("SimHubData"); Directory.CreateDirectory(dir);
+            string dir = config.PathFor("LOG/SimHubData"); Directory.CreateDirectory(dir);
             DateTime cutoff = DateTime.UtcNow.AddDays(-config.Ini.Number("simhub", "data_retention_days"));
             foreach (string path in Directory.GetFiles(dir, "*.csv"))
                 try { if (File.GetLastWriteTimeUtc(path) < cutoff) File.Delete(path); } catch (IOException e) { Log.Write(e.Message); }
         }
         void Start()
         {
-            DeleteExpired(); string name = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"), path = config.PathFor("SimHubData/" + name + ".csv"); int suffix = 1;
-            while (File.Exists(path)) path = config.PathFor("SimHubData/" + name + "_" + (suffix++).ToString("00") + ".csv");
+            DeleteExpired(); string name = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"), path = config.PathFor("LOG/SimHubData/" + name + ".csv"); int suffix = 1;
+            while (File.Exists(path)) path = config.PathFor("LOG/SimHubData/" + name + "_" + (suffix++).ToString("00") + ".csv");
             writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true)) { NewLine = "\n" };
             CurrentFile = Path.GetFileName(path);
             var header = new List<string> { "Timestamp" };

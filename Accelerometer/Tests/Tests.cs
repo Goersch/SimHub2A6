@@ -248,6 +248,14 @@ namespace AccelerometerTests
             SetLanguage(file, "sensor_vl", "Translated front left accelerometer with a long title");
             SetLanguage(file, "acceleration_axis", "Measured acceleration in metres per second squared");
             SetLanguage(file, "title", "Localized acceleration measurement");
+            SetLanguage(file, "menu_tools", "Translated configuration tools");
+            SetLanguage(file, "menu_firmware", "Translated firmware maintenance");
+            SetLanguage(file, "port", "Translated ESP32 serial communication port");
+            SetLanguage(file, "refresh_ports", "Translated refresh available serial ports");
+            SetLanguage(file, "connect", "Translated open serial connection");
+            SetLanguage(file, "firmware_upload", "Translated compile and transfer ESP32 firmware");
+            SetLanguage(file, "cli", "Translated Arduino command line executable");
+            SetLanguage(file, "board", "Translated complete ESP32 board profile");
             SetLanguage(file, "disconnect", "Translated disconnect");
             SetLanguage(file, "receiving", "Translated receiving and recording all four acceleration sensors");
             SetLanguage(file, "log_write_failed", "Translated recording failure with external diagnostic: {error}");
@@ -265,6 +273,41 @@ namespace AccelerometerTests
                     try {
                         Check(SynchronizationContext.Current is WindowsFormsSynchronizationContext && Application.MessageLoop, "UI checks run under the real STA WinForms message loop");
                         Check(form.Text == language.T("title"), "Translated application title");
+                        Check(!Descendants(form).Any(c => c.Name == "logFile" || c.Name == "espPort" || c.Name == "firmwareOutput"), "Main window contains charts without firmware controls or log path");
+                        var toolsMenu = form.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "toolsMenu");
+                        toolsMenu.DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
+                        var dialog = form.OwnedForms.Single(c => c.Name == "accelerometerFirmware");
+                        Check(dialog.Visible && Descendants(dialog).Any(c => c.Name == "espPort"), "Tools / Firmware opens a separate window with COM controls");
+                        Check(toolsMenu.Text == language.T("menu_tools") && toolsMenu.DropDownItems[0].Text == language.T("menu_firmware") && dialog.Text == language.T("menu_firmware"), "Menu and firmware window title read edited Language.ini values");
+                        var captionKeys = new Dictionary<string, string> { { "espPortCaption", "port" }, { "refreshPorts", "refresh_ports" }, { "connect", "connect" }, { "uploadFirmware", "firmware_upload" }, { "arduinoCliCaption", "cli" }, { "boardFqbnCaption", "board" } };
+                        foreach (var caption in captionKeys) Check(Descendants(dialog).Single(c => c.Name == caption.Key).Text == language.T(caption.Value), "Firmware control reads edited language key: " + caption.Key);
+                        foreach (Size dialogSize in new[] { new Size(1000, 560), dialog.MinimumSize }) {
+                            dialog.Size = dialogSize; dialog.PerformLayout(); Application.DoEvents();
+                            var statusLabel = Descendants(dialog).OfType<Label>().Single(c => c.Name == "firmwareStatus");
+                            var view = new SessionView { Samples = new Sample[0], Error = new AcquisitionException("log_write_failed", new IOException("External USB detail 42. " + string.Join(" ", Enumerable.Repeat("Long device diagnostic", 12)))) };
+                            form.ShowSession(view); dialog.PerformLayout();
+                            Check(statusLabel.Text.StartsWith("Translated recording failure") && statusLabel.Text.Contains("External USB detail 42"), "Firmware status localizes live errors and preserves external details");
+                            Check(statusLabel.Height >= statusLabel.GetPreferredSize(new Size(statusLabel.MaximumSize.Width, 0)).Height, "Long firmware status wraps vertically without clipping");
+                            foreach (Control control in Descendants(dialog).Where(c => captionKeys.ContainsKey(c.Name))) {
+                                Check(control.Right <= control.Parent.ClientSize.Width && control.Bottom <= control.Parent.ClientSize.Height, "Long firmware captions fit their flow layout: " + control.Name);
+                                Check(control.Width >= control.PreferredSize.Width, "Long firmware captions are not truncated: " + control.Name);
+                                Point position = dialog.PointToClient(control.PointToScreen(Point.Empty));
+                                Check(position.X + control.Width <= dialog.ClientSize.Width && position.Y + control.Height <= dialog.ClientSize.Height, "Long firmware controls remain inside the dialog viewport: " + control.Name);
+                            }
+                            var output = Descendants(dialog).OfType<TextBox>().Single(c => c.Name == "firmwareOutput");
+                            Check(output.Height > 80 && output.Width > 500, "Firmware output retains usable space with longer labels and status");
+                            Check(dialog.PointToClient(output.PointToScreen(new Point(output.Width, output.Height))).X <= dialog.ClientSize.Width, "Firmware output remains inside the dialog viewport");
+                            using (var bitmap = new Bitmap(dialog.Width, dialog.Height)) {
+                                dialog.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                                string directory = Path.Combine(root, "screenshots"); Directory.CreateDirectory(directory);
+                                bitmap.Save(Path.Combine(directory, "firmware-" + dialogSize.Width + ".png"));
+                            }
+                        }
+                        form.ShowSession(null);
+                        dialog.Close(); Application.DoEvents();
+                        Check(!dialog.Visible && !dialog.IsDisposed, "Firmware dialog can close independently of acquisition");
+                        toolsMenu.DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
+                        Check(form.OwnedForms.Single(c => c.Name == "accelerometerFirmware") == dialog, "Reopening firmware reuses one window");
                         var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 3), "Four separate three-axis charts");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.LabelAutoFitMinFontSize >= 8 && c.ChartAreas[0].AxisY.IntervalAutoMode == IntervalAutoMode.VariableCount), "Minimum-size charts adapt tick density while retaining readable labels");
                         Check(charts[0].Titles[0].Text.StartsWith("Translated front") && charts[0].Series[0].LegendText == "Translated horizontal X axis", "Translated chart title and legend");
@@ -282,7 +325,7 @@ namespace AccelerometerTests
                             var statistics = Descendants(form).OfType<Label>().Single(c => c.Name == "statistics");
                             var status = Descendants(form).OfType<Label>().Single(c => c.Name == "connectionStatus");
                             Check(statistics.Text.Contains(language.T("sensor_vl")) && statistics.Text.Contains("1234567") && statistics.Text.Contains(1.25.ToString("F2")), "Live statistics use localized sensor names and preserve numeric data");
-                            Check(status.Text == language.T("receiving") && Descendants(form).OfType<Button>().Single(c => c.Name == "connect").Text == language.T("disconnect"), "Live connection state uses edited language keys");
+                            Check(status.Text == language.T("receiving") && Descendants(dialog).OfType<Button>().Single(c => c.Name == "connect").Text == language.T("disconnect"), "Live connection state uses edited language keys");
                             foreach (var label in new[] { status, statistics }) {
                                 Check(label.Right < form.ClientSize.Width && label.Width <= label.MaximumSize.Width, "Live text wraps to the current viewport: " + label.Name + " " + label.Bounds + " limit=" + label.MaximumSize + " client=" + form.ClientSize);
                                 Check(label.Height >= label.GetPreferredSize(new Size(label.MaximumSize.Width, 0)).Height, "Multiline status and statistics are not vertically clipped");
@@ -308,25 +351,32 @@ namespace AccelerometerTests
                         Environment.SetEnvironmentVariable("ACCELEROMETER_FAKE_CLI_TRACE", trace);
                         Environment.SetEnvironmentVariable("ACCELEROMETER_FAKE_CLI_DELAY_UPLOAD", "1");
                         try {
-                            var ports = Descendants(form).OfType<ComboBox>().Single(c => c.Name == "espPort"); ports.Items.Add("COM999"); ports.SelectedItem = "COM999";
-                            Descendants(form).OfType<TextBox>().Single(c => c.Name == "arduinoCli").Text = System.Reflection.Assembly.GetExecutingAssembly().Location;
-                            Descendants(form).OfType<Button>().Single(c => c.Name == "uploadFirmware").PerformClick();
+                            var ports = Descendants(dialog).OfType<ComboBox>().Single(c => c.Name == "espPort"); ports.Items.Add("COM999"); ports.SelectedItem = "COM999";
+                            Descendants(dialog).OfType<TextBox>().Single(c => c.Name == "arduinoCli").Text = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                            Descendants(dialog).OfType<Button>().Single(c => c.Name == "uploadFirmware").PerformClick();
                             var status = Descendants(form).OfType<Label>().Single(c => c.Name == "connectionStatus");
                             Wait(() => { Application.DoEvents(); return status.Text == language.T("firmware_uploading"); });
-                            Check(true, "Main status changes to translated uploading stage while fake CLI runs");
+                            Check(Descendants(dialog).OfType<Label>().Single(c => c.Name == "firmwareStatus").Text == language.T("firmware_uploading"), "Both windows display the translated uploading stage while fake CLI runs");
                             Wait(() => { Application.DoEvents(); return status.Text == language.T("firmware_complete"); });
                             Thread.Sleep(150); Application.DoEvents();
                             Check(status.Text == language.T("firmware_complete"), "Buffered firmware stages never overwrite final completion");
-                            Check(Descendants(form).OfType<TextBox>().Single(c => c.Name == "firmwareOutput").Text.Contains(language.T("firmware_uploading")), "Translated firmware stages remain in tool output");
+                            Check(Descendants(dialog).OfType<TextBox>().Single(c => c.Name == "firmwareOutput").Text.Contains(language.T("firmware_uploading")), "Translated firmware stages remain in tool output");
                             Environment.SetEnvironmentVariable("ACCELEROMETER_FAKE_CLI_FAIL", "1");
                             if (!ports.Items.Contains("COM999")) ports.Items.Add("COM999"); ports.SelectedItem = "COM999";
-                            Descendants(form).OfType<Button>().Single(c => c.Name == "uploadFirmware").PerformClick();
+                            Descendants(dialog).OfType<Button>().Single(c => c.Name == "uploadFirmware").PerformClick();
                             Wait(() => { Application.DoEvents(); return status.Text == language.T("firmware_failed"); });
                             Thread.Sleep(150); Application.DoEvents();
                             Check(status.Text == language.T("firmware_failed"), "Buffered compile stage never overwrites final failure");
                             Environment.SetEnvironmentVariable("ACCELEROMETER_FAKE_CLI_FAIL", null);
+                            Descendants(dialog).OfType<Button>().Single(c => c.Name == "uploadFirmware").PerformClick();
+                            Wait(() => { Application.DoEvents(); return status.Text == language.T("firmware_uploading"); });
+                            dialog.Close();
+                            Wait(() => { Application.DoEvents(); return !dialog.Visible; });
+                            Check(!dialog.IsDisposed && !form.IsDisposed && dialog.Enabled, "Closing firmware dialog cancels upload while leaving the main window usable");
+                            Check(status.Text == language.T("firmware_cancelled"), "Cancelled firmware operation uses catalog status text");
+                            toolsMenu.DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
                             if (!ports.Items.Contains("COM999")) ports.Items.Add("COM999"); ports.SelectedItem = "COM999";
-                            Descendants(form).OfType<Button>().Single(c => c.Name == "uploadFirmware").PerformClick();
+                            Descendants(dialog).OfType<Button>().Single(c => c.Name == "uploadFirmware").PerformClick();
                             Wait(() => { Application.DoEvents(); return status.Text == language.T("firmware_uploading"); });
                             form.Close();
                             Wait(() => { Application.DoEvents(); return form.IsDisposed; });
@@ -341,6 +391,47 @@ namespace AccelerometerTests
                 Application.Run(form);
                 if (failure != null) throw failure;
             }
+        }
+        static void AutomaticConnection(string root)
+        {
+            var settings = new Settings(root);
+            string original = File.ReadAllText(Path.Combine(root, "INI", "Accelerometer.ini"));
+            settings.SavePort("COM998");
+            Check(new Settings(root).Port == "COM998", "Last opened COM port survives a settings reload");
+            Check(File.ReadAllText(Path.Combine(root, "INI", "Accelerometer.ini")).Replace("port = COM998", "port =") == original, "Saving COM port preserves other configuration and comments");
+            var attempts = new List<string>(); FakeEsp esp = null;
+            using (var form = new MainForm(new Settings(root), new Language(root), port => { attempts.Add(port); esp = new FakeEsp(); return esp; })) {
+                Exception failure = null;
+                form.StartPosition = FormStartPosition.Manual; form.Location = new Point(-30000, -30000); form.Opacity = 0;
+                form.Shown += (sender, shown) => form.BeginInvoke(new Action(() => {
+                    try {
+                        Wait(() => { Application.DoEvents(); return esp.Starts == 1; });
+                        Check(attempts.SequenceEqual(new[] { "COM998" }), "Startup automatically connects to saved port through simulated transport");
+                        var timer = (System.Windows.Forms.Timer)typeof(MainForm).GetField("reconnectTimer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(form);
+                        Check(timer.Enabled && timer.Interval == 10000, "Automatic retry timer runs every ten seconds");
+                        Action tick = () => typeof(System.Windows.Forms.Timer).GetMethod("OnTick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(timer, new object[] { EventArgs.Empty });
+                        tick(); Check(attempts.Count == 1, "Retry leaves a running connection intact");
+                        esp.Boot++; esp.Hello();
+                        var sessionField = typeof(MainForm).GetField("session", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                        Wait(() => !((Session)sessionField.GetValue(form)).Snapshot().Running);
+                        tick(); Wait(() => { Application.DoEvents(); return esp.Starts == 1; });
+                        Check(attempts.SequenceEqual(new[] { "COM998", "COM998" }), "Retry reconnects saved port after simulated device restart");
+                        form.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "toolsMenu").DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
+                        var dialog = form.OwnedForms.Single(c => c.Name == "accelerometerFirmware");
+                        var connect = Descendants(dialog).OfType<Button>().Single(c => c.Name == "connect");
+                        connect.PerformClick(); Wait(() => { Application.DoEvents(); return connect.Enabled && esp.Stops == 1; });
+                        var ports = Descendants(dialog).OfType<ComboBox>().Single(c => c.Name == "espPort"); ports.Items.Add("COM997"); ports.SelectedItem = "COM997";
+                        Check(new Settings(root).Port == "COM998", "Selecting another port alone does not replace last opened port");
+                        connect.PerformClick(); Wait(() => { Application.DoEvents(); return esp.Starts == 1; });
+                        Check(new Settings(root).Port == "COM997" && attempts.Last() == "COM997", "Opening port in firmware dialog updates persistent automatic connection target");
+                    }
+                    catch (Exception error) { failure = error; }
+                    finally { form.Close(); }
+                }));
+                Application.Run(form);
+                if (failure != null) throw failure;
+            }
+            File.WriteAllText(Path.Combine(root, "INI", "Accelerometer.ini"), original);
         }
         [STAThread]
         public static int Main(string[] args)
@@ -358,7 +449,7 @@ namespace AccelerometerTests
                 string root = Path.Combine(args[0], "Accelerometer", "Tests", "work", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(Path.Combine(root, "INI"));
                 File.Copy(Path.Combine(args[0], "INI", "Language.ini"), Path.Combine(root, "INI", "Language.ini"));
                 File.WriteAllText(Path.Combine(root, "INI", "Accelerometer.ini"), File.ReadAllText(Path.Combine(args[0], "INI", "Accelerometer.ini")).Replace("sync_interval_s = 30", "sync_interval_s = 5"));
-                Framing(); Synchronization(); Logging(root); Reduction(); EndToEnd(root); ToolWorkflow(root); LanguageGuard(args[0], root); Ui(root);
+                Framing(); Synchronization(); Logging(root); Reduction(); EndToEnd(root); ToolWorkflow(root); LanguageGuard(args[0], root); AutomaticConnection(root); Ui(root);
                 Console.WriteLine("PASS: " + checks + " accelerometer checks; isolated data: " + root); return 0;
             }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }

@@ -15,7 +15,7 @@ namespace SimHub2SimRig.Com
         public string Resolve(string name)
         {
             if (string.IsNullOrWhiteSpace(name) || name != Path.GetFileName(name) || !name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Select a CSV file name from SimHubData");
-            string dir = Path.GetFullPath(config.PathFor("SimHubData")) + Path.DirectorySeparatorChar;
+            string dir = Path.GetFullPath(config.PathFor("LOG/SimHubData")) + Path.DirectorySeparatorChar;
             string path = Path.GetFullPath(Path.Combine(dir, name));
             if (!path.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Invalid recording path");
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new ArgumentException("Recording links are not supported");
@@ -23,7 +23,7 @@ namespace SimHub2SimRig.Com
         }
         public string[] Files()
         {
-            string dir = config.PathFor("SimHubData"); Directory.CreateDirectory(dir);
+            string dir = config.PathFor("LOG/SimHubData"); Directory.CreateDirectory(dir);
             return Directory.GetFiles(dir, "*.csv").OrderByDescending(p => {
                 DateTime date; string n = Path.GetFileNameWithoutExtension(p);
                 return n.Length >= 19 && DateTime.TryParseExact(n.Substring(0, 19), "yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out date) ? date : File.GetLastWriteTime(p);

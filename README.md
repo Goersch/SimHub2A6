@@ -21,8 +21,8 @@ Startoptionen, Architektur, bestehende Datenformate, Simulation und Tests:
 
 Die Python-Version mit `LIB`, `tools`, `analysis`, `tests` und ihren
 Abhängigkeitsdateien liegt vollständig unter **[Python](Python/README.md)**.
-`INI`, `LOG` und `SimHubData` werden von beiden Versionen gemeinsam verwendet
-und bleiben im Hauptverzeichnis.
+`INI` und `LOG` im Hauptverzeichnis werden von beiden Versionen gemeinsam verwendet.
+Die CSV-Aufzeichnungen liegen unter `LOG/SimHubData`.
 
 Die folgenden Hardware- und SimHub-Hinweise gelten weiterhin. Die beschriebenen
 Python-Startbefehle gehören zur für Regressionstests beibehaltenen Referenzversion.
@@ -270,7 +270,7 @@ remove servo power before troubleshooting.
 - `INI/grease_data.json`, `INI/leveling_offsets.json`, and
   `INI/simrig_load_values.json` are generated locally and intentionally ignored
   by Git. Neutral examples are available in `INI/examples/`.
-- `LOG/` and `SimHubData/` contain local logs and recordings and are ignored.
+- `LOG/` contains local logs and the recordings in `LOG/SimHubData/`; all are ignored.
 
 Set room-light options under `[room_light]` in the HMI INI or in the private
 `INI/room_light.ini` override. Use `uri` for the endpoint (with `{status}` for

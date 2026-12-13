@@ -297,9 +297,9 @@ namespace SimHub2SimRig.Tests
         }
         static void CsvAndPersistence()
         {
-            var recordings = new Recordings(config); Directory.CreateDirectory(config.PathFor("SimHubData"));
+            var recordings = new Recordings(config); Directory.CreateDirectory(config.PathFor("LOG/SimHubData"));
             string header = "Timestamp;" + string.Join(";", Enumerable.Range(1, 7).Select(a => "Value" + a));
-            string path = config.PathFor("SimHubData/legacy.csv");
+            string path = config.PathFor("LOG/SimHubData/legacy.csv");
             File.WriteAllText(path, header + "\n2026-11-02 12:00:00.000;0;65535;131071;0;65535;131071;0\ninvalid\n2026-11-02 12:00:02.000;131071;65535;0;131071;65535;0;131071\n");
             Sample[] samples = recordings.Read("legacy.csv").ToArray(); Equal(2, samples.Length, "Legacy rows"); Near(-100, samples[0].Target[0], "Legacy conversion"); Near(2, samples[1].Seconds, "CSV timestamps");
             Throws<ArgumentException>(() => recordings.Read("../INI/SimHub2SimRigCom.ini").ToArray(), "Path traversal");
@@ -308,14 +308,14 @@ namespace SimHub2SimRig.Tests
             {
                 recorder.ReadActual(true); recorder.SetActual(1, 12.5); recorder.Stage(1, 20, 400, 100, 400, 78642); recorder.Trigger(); recorder.SetRunning(true); recorder.Tick(.025); recorder.SetRunning(false);
                 Sample sample = recordings.Read(recorder.CurrentFile).Single(); Near(20 - config.Axes[0].Zero, sample.Target[0], "Modern target"); Near(12.5, sample.Actual[0], "Actual feedback");
-                string[] columns = File.ReadAllLines(config.PathFor("SimHubData/" + recorder.CurrentFile))[0].TrimStart('\ufeff').Split(';'); Equal(58, columns.Length, "Recording schema");
+                string[] columns = File.ReadAllLines(config.PathFor("LOG/SimHubData/" + recorder.CurrentFile))[0].TrimStart('\ufeff').Split(';'); Equal(58, columns.Length, "Recording schema");
                 Check(columns.Contains("ActualPositionAgeMs7") && columns.Contains("GroundLoad7"), "Recording metadata");
                 recorder.SaveLoads(new[] { 100.0, 200, 300, 400 });
                 Near(-332, recorder.Center[0], "Load center front/rear"); Near(0, recorder.Center[1], "Load center lateral");
                 Throws<InvalidDataException>(() => recorder.SaveLoads(new[] { 0.0, 1, 2, 3 }), "Invalid calibration");
             }
             using (var recorder = new Recorder(config)) Near(-332, recorder.Center[0], "Persistent calibration");
-            string big = config.PathFor("SimHubData/large.csv");
+            string big = config.PathFor("LOG/SimHubData/large.csv");
             using (var writer = new StreamWriter(big))
             {
                 writer.WriteLine(header);
@@ -399,7 +399,7 @@ namespace SimHub2SimRig.Tests
                 {
                     actualServer.Start(); var client = new ComClient(pipeName);
                     Status waiting = client.Send(new Request { Operation = "status" }).Status;
-                    int recordingsBeforeInit = Directory.GetFiles(c.PathFor("SimHubData"), "*.csv").Length;
+                    int recordingsBeforeInit = Directory.GetFiles(c.PathFor("LOG/SimHubData"), "*.csv").Length;
                     Check(!waiting.Initialized && !waiting.Busy, "Com starts idle and awaits HMI INIT");
                     Thread.Sleep(150); lock (wires) Equal(0, wires.Count, "Starting Com does not open serial ports automatically");
                     foreach (string command in new[] { "mode", "sender.mode", "leveling.start", "loads.save", "maintenance.open", "analysis.open", "grease.reset", "playback.play" })
@@ -421,7 +421,7 @@ namespace SimHub2SimRig.Tests
                     }
                     Until(() => engine.Snapshot().Initialized && !engine.Snapshot().Busy, "HMI-requested initialization finishes", 35);
                     Check(!engine.Snapshot().GameRunning && !engine.Snapshot().Connected, "Finishing INIT does not replay discarded SimHub telegrams");
-                    Equal(recordingsBeforeInit, Directory.GetFiles(c.PathFor("SimHubData"), "*.csv").Length, "Pre-INIT telegrams do not start recordings");
+                    Equal(recordingsBeforeInit, Directory.GetFiles(c.PathFor("LOG/SimHubData"), "*.csv").Length, "Pre-INIT telegrams do not start recordings");
                     Check(client.Send(new Request { Operation = "status" }).Status.Initialized, "IPC status");
                     if (simHubCycle) Check(client.Send(new Request { Operation = "sender.mode", SenderMode = "simhub_cycle" }).Ok, "Select event-driven sender through IPC");
                     Check(!client.Send(new Request { Operation = "raw.write" }).Ok, "No raw register commands in HMI protocol");
@@ -458,7 +458,7 @@ namespace SimHub2SimRig.Tests
                         while (engine.Snapshot().Recording && Timing.Now < idleDeadline) { udp.Send(packet, packet.Length, endpoint); Thread.Sleep(50); }
                         Status paused = client.Send(new Request { Operation = "status" }).Status;
                         Check(!paused.Recording && paused.GameRunning && paused.Connected, "Identical UDP packets pause only recording after ten seconds");
-                        int idleRows = File.ReadAllLines(c.PathFor("SimHubData/" + idleFile)).Length;
+                        int idleRows = File.ReadAllLines(c.PathFor("LOG/SimHubData/" + idleFile)).Length;
                         engine.Dispatch("START;POSITIONS -1 1 2 3 4 5 6;POSITIONS 1 2");
                         udp.Send(packet, packet.Length, endpoint); Thread.Sleep(100);
                         Check(!engine.Snapshot().Recording, "START, invalid data and identical packets leave recording paused");
@@ -467,7 +467,7 @@ namespace SimHub2SimRig.Tests
                         udp.Send(changed, changed.Length, endpoint);
                         Until(() => engine.Snapshot().Recording, "A one-unit raw UDP change starts a new recording");
                         Check(engine.Recorder.CurrentFile != idleFile, "Changed UDP data starts a separate CSV");
-                        Equal(idleRows, File.ReadAllLines(c.PathFor("SimHubData/" + idleFile)).Length, "Old CSV stays closed after resuming");
+                        Equal(idleRows, File.ReadAllLines(c.PathFor("LOG/SimHubData/" + idleFile)).Length, "Old CSV stays closed after resuming");
                         byte[] end = System.Text.Encoding.ASCII.GetBytes("END"); udp.Send(end, end.Length, endpoint); Until(() => !engine.Snapshot().GameRunning, "END stops recording");
                         Until(() => counts(loadReads).Zip(activeLoads, (now, baseline) => now > baseline).All(v => v), "Load polling resumes on every drive after END");
                         Check(engine.Snapshot().Connected, "Load polling resumes while SimHub is still connected but idle");
@@ -504,7 +504,7 @@ namespace SimHub2SimRig.Tests
                     Thread.Sleep(120); Equal(before, wires.Values.Sum(w => w.Frames.Count(f => f[1] == 16 && f[2] == 0x11 && f[3] == 6)), "No stale SimHub targets after maintenance");
                     Check(client.Send(new Request { Operation = "analysis.open" }).Ok, "Analysis opens");
                     Check(!client.Send(new Request { Operation = "sender.mode", SenderMode = "oversampling" }).Ok, "Sender choice locked during analysis");
-                    string path = c.PathFor("SimHubData/playback.csv");
+                    string path = c.PathFor("LOG/SimHubData/playback.csv");
                     File.WriteAllText(path, "Timestamp;" + string.Join(";", Enumerable.Range(1, 7).Select(a => "TargetPosition" + a)) + "\n2026-11-02 12:00:00.000;0;0;30;0;0;0;0\n2026-11-02 12:00:02.000;0;0;50;0;0;0;0\n2026-11-02 12:00:03.000;0;0;60;0;0;0;0\n");
                     Check(!client.Send(new Request { Operation = "playback.play", FileName = "playback.csv", Axes = new[] { 4 } }).Ok, "Partial lift playback rejected");
                     Check(client.Send(new Request { Operation = "playback.play", FileName = "playback.csv", Axes = new[] { 3 } }).Ok, "Playback selected axis 3");

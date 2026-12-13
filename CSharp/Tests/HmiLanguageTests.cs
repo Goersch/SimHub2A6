@@ -54,6 +54,7 @@ namespace SimHub2SimRig.Tests
             change("Diagnostics", "modbus_exception_4_hint", "VOR DER FEHLERSUCHE PRUEFEN, OB DIE PLATINE IM MODUS *SIMHUB* UND NICHT IM MODUS *LOCAL* STEHT");
             change("MessageTexts", "invalid_a6_init", "Ungueltiger Treiberparameter aus Sprachdatei: {setting}");
             change("MessageTexts", "nonnegative_value", "Wartezeit muss mindestens null sein: {setting}");
+            change("MessageTexts", "message_082", "CSV-Dateinamen aus LOG/SimHubData auswaehlen");
             File.WriteAllText(path, languageText);
             var ui = new UiContext(isolated, "SimHub2SimRig.LanguageTest." + Guid.NewGuid().ToString("N"));
             string screenshots = Path.Combine(root, "CSharp", "Tests", "screenshots");
@@ -73,6 +74,10 @@ namespace SimHub2SimRig.Tests
             Equal("System.InvalidOperationException: Initialisierung aus Sprachdatei", ui.Message("System.InvalidOperationException: Initialization"), "CLR exception prefixes retain the localized error");
             Equal("SimHub2SimRig.Com.CrcException: CRC-Pruefung fehlgeschlagen", ui.Message("SimHub2SimRig.Com.CrcException: Modbus CRC error"), "Application exception prefixes stay raw while the message is translated");
             Equal("External USB detail 42", ui.Message("External USB detail 42"), "Unknown external diagnostics remain available");
+            Equal("Select a CSV file name from LOG/SimHubData", original.Get("MessageTexts", "message_082"), "Recording selection diagnostic points to the relocated CSV directory");
+            Check(Regex.IsMatch("Select a CSV file name from SimHubData", original.Get("MessagePatterns", "message_082")), "Recording selection keeps its stable backend diagnostic pattern");
+            Equal("CSV-Dateinamen aus LOG/SimHubData auswaehlen", ui.Message("Select a CSV file name from SimHubData"), "Recording selection diagnostic uses the configurable relocated path wording");
+            Equal("System.ArgumentException: CSV-Dateinamen aus LOG/SimHubData auswaehlen", ui.Message("System.ArgumentException: Select a CSV file name from SimHubData"), "Recording selection localizes inside exception context");
             Equal("Ungueltiger Treiberparameter aus Sprachdatei: a6_init.c03_02", ui.Message("Invalid A6 initialization parameter: a6_init.c03_02"), "INIT validation is configurable while the setting identifier stays intact");
             Equal("Wartezeit muss mindestens null sein: a6_init.save_delay_s", ui.Message("Must be nonnegative: a6_init.save_delay_s"), "INIT wait validation comes from Language.ini");
             Equal("System.IO.InvalidDataException: Ungueltiger Treiberparameter aus Sprachdatei: a6_init.c04_01", ui.Message("System.IO.InvalidDataException: Invalid A6 initialization parameter: a6_init.c04_01"), "Nested INIT validation retains the technical exception type");
