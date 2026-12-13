@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>Accelerometer</AssemblyName>
+    <OutputPath>..\bin\</OutputPath>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>5</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <Import Project="..\..\CSharp\Framework.Build.props" />
+  <ItemGroup>
+    <Reference Include="System" /><Reference Include="System.Core" />
+    <Reference Include="System.Drawing" /><Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Windows.Forms.DataVisualization" />
+    <ProjectReference Include="..\..\CSharp\Shared\SimHub2SimRig.Shared.csproj" />
+    <Compile Include="Program.cs" /><Compile Include="MainForm.cs" />
+    <Compile Include="Settings.cs" /><Compile Include="Protocol.cs" />
+    <Compile Include="ClockSync.cs" /><Compile Include="CsvLog.cs" />
+    <Compile Include="Session.cs" /><Compile Include="ChartData.cs" />
+    <Compile Include="Transport.cs" />
+    <Compile Include="FirmwareTool.cs" />
+  </ItemGroup>
+  <Target Name="CheckHmiLanguage" BeforeTargets="BeforeBuild">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\CSharp\Tests\check_hmi_language.ps1&quot;" />
+  </Target>
+</Project>

@@ -1,0 +1,219 @@
+# Vier ADXL345 am ESP32-S3
+
+Eigenständige Messanwendung für den **ESP32-S3 DevKitC-1 N16R8** mit
+ESP32-Firmware und Windows-C#-Programm. Das Boardprofil ist auf 16 MB Quad-SPI-Flash
+und 8 MB Octal-SPI-PSRAM eingestellt, entsprechend dem
+[Espressif-Moduldatenblatt](https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf).
+Die Sensorreihenfolge ist **VL, VR, HL, HR**, jeweils mit **X, Y, Z**.
+Die Achsen entsprechen den auf den ADXL345-Modulen aufgedruckten Achsen;
+eine Einbauorientierung, Vorzeichenkorrektur oder Kalibrierung wird nicht angenommen.
+
+## Anschluss
+
+Jeder Sensor hat seinen eigenen Sub-D-Anschluss. SCLK und MISO werden parallel
+verteilt; CS, INT1 und die SDA-Leitung hinter dem 74HC32 sind pro Sensor getrennt.
+
+| ESP32-S3 | Sub-D-Pin | ADXL345 | Sensor |
+| --- | --- | --- | --- |
+| 3V3 | 1 | VCC | alle |
+| GND | 2, 4, 7 | GND | alle |
+| GPIO 12 | 3 | SCI / SCL / SCLK | alle |
+| 74HC32-Ausgang: GPIO 11 ODER CS des Sensors | 5 | SDA / SDI | je Sensor getrennt |
+| GPIO 13 | 6 | SDO / MISO | alle |
+| GPIO 4 | 8 | CS | VL |
+| GPIO 5 | 9 | INT1 | VL |
+| GPIO 6 | 8 | CS | VR |
+| GPIO 7 | 9 | INT1 | VR |
+| GPIO 15 | 8 | CS | HL |
+| GPIO 16 | 9 | INT1 | HL |
+| GPIO 17 | 8 | CS | HR |
+| GPIO 18 | 9 | INT1 | HR |
+
+GPIO 11 speist einen Eingang aller vier ODER-Gatter des 74HC32. Der andere
+Eingang jedes Gatters erhält die jeweilige CS-Leitung; diese geht zusätzlich
+direkt auf CS des zugehörigen ADXL345. Jeder Gatterausgang geht ausschließlich
+auf SDA/SDI seines Sensors an Sub-D-Pin 5. Die vier Ausgänge werden nicht
+miteinander verbunden.
+
+```
+GPIO 11 (MOSI) ----+---- OR ---- Sub-D 5 ---- ADXL345 SDA/SDI
+                  |     |
+                  |    CS_i --- Sub-D 8 ---- ADXL345 CS
+                  +---- zu den MOSI-Eingängen der drei weiteren OR-Gatter
+```
+
+Für den ausgewählten Sensor gilt `CS_i = LOW`, also `SDA_i = MOSI`.
+Für die anderen Sensoren gilt `CS_i = HIGH`, also `SDA_i = HIGH`.
+Die Firmware verwendet deshalb normales SPI ohne Softwareinvertierung oder
+Bit-Banging. Die Bezeichnung SCI wird hier als SCL/SCLK, also SPI-Takt, behandelt.
+
+Versorgung und Signale einschließlich 74HC32 verwenden 3,3 V. Die Zuordnung steht zentral in
+[`Firmware/Accelerometer/BoardConfig.h`](Firmware/Accelerometer/BoardConfig.h).
+Gemeinsamer SPI-Bus: 1 MHz, Mode 3, vieradrig. Die Firmware prüft die Geräte-ID
+`0xE5` und meldet erkannte Sensoren an den PC. Nicht erkannte Sensoren liefern
+keine erfundenen Messwerte; ihre Charts bleiben leer. Nach einer Korrektur der
+Sensorverkabelung den ESP32 neu starten und im Programm neu verbinden.
+
+## C#-Programm bauen und starten
+
+Windows x64 mit .NET Framework 4.8 genügt. Der Skript-Build benötigt weder
+NuGet noch Python und ersetzt keine Binärdateien der bestehenden SimRig-Anwendung.
+Im Repository-Hauptverzeichnis ausführen:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Accelerometer\build.ps1
+.\Accelerometer\bin\Accelerometer.exe
+```
+
+Das Programm findet `INI/Accelerometer.ini` und `INI/Language.ini` über die
+übergeordneten Verzeichnisse. Alternativ:
+
+```powershell
+.\Accelerometer\bin\Accelerometer.exe --root H:\SimHub2SimRig
+```
+
+Zusammen gehören `Accelerometer.exe`, `Accelerometer.exe.config` und
+`SimHub2SimRig.Shared.dll` aus `Accelerometer/bin/`. Die C#-Projektdatei liegt
+unter `Accelerometer/CSharp/Accelerometer.csproj`.
+
+## Firmware manuell übersetzen und übertragen
+
+Benötigt werden Arduino CLI und das Espressif-Boardpaket `esp32:esp32`.
+Die vorhandene Installation wurde mit **Arduino CLI 1.5.1** und
+**Arduino-ESP32 3.3.12** geprüft. Für eine neue Installation gelten die
+[Arduino-CLI-Anleitung](https://docs.arduino.cc/arduino-cli/getting-started/)
+und die [Espressif-Installationsanleitung](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html).
+
+1. ESP32-S3 anschließen und seinen COM-Port im Programm auswählen.
+2. Unter **Arduino CLI** den Pfad zur `arduino-cli.exe` prüfen. Das Programm
+   sucht sie zunächst im PATH und danach in der benutzerspezifischen Arduino-IDE-Installation.
+3. Unter **Board (FQBN)** das zum Board und USB-Anschluss passende Profil wählen.
+   Vorgabe für N16R8 am nativen USB-Anschluss:
+   `esp32:esp32:esp32s3:FlashSize=16M,FlashMode=qio,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,CDCOnBoot=cdc,USBMode=hwcdc`.
+   Bei einem USB/UART-Adapter nur `CDCOnBoot=cdc` durch `CDCOnBoot=default`
+   ersetzen. Flash- und PSRAM-Einstellungen bleiben unverändert.
+4. **Compile and upload firmware** klicken. Das Programm trennt eine bestehende
+   Messverbindung, übersetzt den Sketch und überträgt ihn anschließend auf den
+   gewählten Port. Bei einem Übersetzungsfehler erfolgt keine Übertragung.
+5. Nach erfolgreicher Übertragung Ports aktualisieren, den gegebenenfalls neu
+   nummerierten Port auswählen und **Connect** klicken. Falls das Board es für
+   den ersten Upload benötigt, seinen BOOT-/Reset-Ablauf verwenden.
+
+Der Knopf ist der einzige Auslöser einer Firmwareübertragung. Programmstart,
+Portauswahl und **Connect** bauen oder übertragen keine Firmware. Arduino CLI
+und Boardpakete werden nicht durch die Anwendung installiert. Compiler- und
+Upload-Ausgaben erscheinen unten im Fenster. Die CLI verwendet `compile` und
+danach `upload --input-dir` mit demselben Buildverzeichnis.
+
+## Messbetrieb und Zeitbezug
+
+- **200 Hz je Sensor**, ±16 g, Full Resolution. Werte in **m/s²**, einschließlich
+  Erdbeschleunigung. Nominale Umrechnung: `Rohwert × 0,0039 × 9,80665`.
+- Die vier ADXL345 laufen unabhängig. INT1 erfasst den Data-Ready-Zeitpunkt auf
+  der monotonen ESP-Uhr. Die vier Sensoren sind dadurch zeitlich vergleichbar,
+  werden aber nicht durch einen gemeinsamen Hardwaretakt gleichzeitig abgetastet.
+- Der 32-Einträge-FIFO jedes ADXL345 fängt kurze Verzögerungen ab. Bei mehreren
+  FIFO-Einträgen werden weitere Zeitpunkte mit dem nominalen Sensorintervall
+  rekonstruiert. Solche Zeitstempel sind als `TimestampEstimated` markiert.
+  Ein FIFO-Überlauf wird separat markiert; seine genaue Zahl verlorener Werte
+  lässt sich aus dem Sensor nicht rekonstruieren.
+- Ein eigener FreeRTOS-Task erfasst Sensoren; ein Puffer für 1.024 Messungen
+  entkoppelt ihn von der seriellen Ausgabe. Daten kommen in Blöcken mit bis zu
+  32 Messungen, bei vier Sensoren typischerweise etwa alle 40 ms. Teilblöcke
+  werden spätestens nach 50 ms zur Ausgabe bereitgestellt.
+- Beim Verbinden und danach alle **30 Sekunden** synchronisiert der PC die
+  ESP-Uhr über einen Zweiwege-Zeitvergleich mit Laufzeitkorrektur. Zu langsame
+  Antworten werden verworfen und erneut angefordert. Erst nach bestätigter
+  Synchronisierung startet der PC die Messübertragung. Uhranker gelten für drei
+  Synchronisationsintervalle. Ohne Erneuerung beendet der ESP die Übertragung.
+- Messungen enthalten sowohl die ursprüngliche monotone ESP-Zeit in Mikrosekunden
+  als auch die daraus berechnete UTC-Zeit. Die Charts verwenden die monotone Zeit;
+  spätere UTC-Korrekturen verändern ihre Zeitachse nicht. Die tatsächliche
+  absolute Genauigkeit hängt vom PC-Uhrzustand sowie USB-, Interrupt- und
+  Sensortiming ab; das Mikrosekundenformat ist keine Genauigkeitsgarantie.
+- Ein Slider stellt das sichtbare Zeitfenster aller vier Charts auf **1 bis 60
+  Sekunden**, Vorgabe **10 Sekunden**. Für lange Fenster reduziert nur die
+  Anzeige die Punktzahl unter Erhaltung der lokalen Minima/Maxima. Die Aufzeichnung
+  behält alle empfangenen Messwerte.
+- Nach ESP-Neustart, Verbindungsfehler oder Aufzeichnungsfehler endet die
+  Verbindung. Erneutes **Connect** startet eine neue Datei und synchronisiert neu.
+
+## Aufzeichnung
+
+Beim ersten empfangenen Messblock beginnt automatisch eine semikolongetrennte
+UTF-8-CSV unter **`LOG/Accelerometer/`**. Jede Sensorabtastung ist eine Zeile
+mit Sensor-ID und allen drei Achsen. Unterschiedliche Sensorzeitpunkte werden
+nicht zu scheinbar gleichzeitigen Zeilen zusammengelegt.
+
+Die Dateinamen entsprechen dem Schema der SimHub-Daten:
+`yyyy-MM-dd_HH-mm-ss.csv`, bei Kollisionen `_01`, `_02` usw. Die Namenszeit und
+`Timestamp` verwenden die lokale PC-Zeitzone, `TimestampUtc` ist explizit UTC.
+
+| Spalte | Inhalt |
+| --- | --- |
+| `Timestamp` | Aufnahmezeit lokal, sechs Nachkommastellen |
+| `TimestampUtc` | Aufnahmezeit als UTC/ISO-8601 |
+| `EspMicroseconds` | monotone Zeit des Sensorsamples seit ESP-Start |
+| `SampleIndex` | globale, fortlaufende Sample-Sequenz, uint32 mit Überlauf |
+| `BootId` | hexadezimale ESP-Sitzungskennung |
+| `Sensor` | `VL`, `VR`, `HL`, `HR` |
+| `X_m_s2`, `Y_m_s2`, `Z_m_s2` | Beschleunigung mit kulturunabhängigem Dezimalpunkt |
+| `ClockSynchronized` | `1`, wenn der ESP-Zeitanker beim Erfassen gültig war |
+| `FifoOverrun` | `1` bei erkanntem Sensor-FIFO-Datenverlust |
+| `TimestampEstimated` | `1` bei rekonstruiertem/ersetztem Data-Ready-Zeitpunkt |
+| `DroppedSamples` | kumulative Verluste des ESP-Ausgabepuffers |
+| `BlockSequence` | Sequenznummer des übertragenen Pakets |
+
+Ohne gültigen UTC-Zeitanker bleiben die beiden Kalenderzeitspalten leer.
+Ein eigener Schreibthread puffert Blöcke und flusht spätestens nach einer
+Sekunde sowie beim geordneten Trennen. Wenn dessen begrenzte Warteschlange
+vollläuft oder Schreiben fehlschlägt, stoppt die Messung mit Fehlermeldung.
+Bei einem abrupten Prozessabbruch können noch gepufferte Zeilen fehlen.
+Die Anwendung löscht keine alten Messdateien.
+
+Alle Fenster-, Bedien-, Status- und Charttexte stehen in der Sektion
+`[Accelerometer]` von `INI/Language.ini`. Einstellungen und ihre Bereiche:
+
+| Einstellung in `INI/Accelerometer.ini` | Bereich / Vorgabe |
+| --- | --- |
+| `serial.baud` | 115200–2000000; 921600, muss zur Firmware passen |
+| `serial.port` | leer oder vorgewählter COM-Name |
+| `clock.sync_interval_s` | 5–300; 30 |
+| `clock.max_round_trip_ms` | 1–1000; 100 |
+| `firmware.arduino_cli` | leer für Suche oder ausführbare CLI-Datei |
+| `firmware.fqbn` | vollständiges ESP32-S3-Boardprofil |
+| `ui.window_s` | 1–60; 10 |
+| `ui.refresh_ms` | 50–1000; 100 |
+
+## Validierung
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Accelerometer\build.ps1 -Test
+```
+
+Die Tests verwenden einen simulierten ESP-Transport und eine simulierte CLI.
+Sie prüfen unter anderem CRC/Fragmentierung/Resynchronisation, das Binärformat
+gegen einen unabhängigen Python-`struct`/`zlib`-Vektor, regelmäßigen
+Zeitabgleich, Neustarterkennung, alle Sensoren, Verlustzähler, vollständige
+CSV-Ausgabe beim Trennen, manuelle Compile/Upload-Reihenfolge, Upload-Abbruch bei
+Compilerfehler sowie gerenderte Charts und Slidergrenzen. Testdaten und Bilder
+liegen ausschließlich unter `Accelerometer/Tests/work/`.
+
+`Firmware/Tests/WireProtocolTests.cpp` prüft denselben unabhängigen Testvektor
+direkt mit dem C++-Encoder/Decoder der Firmware. Mit einem nativen C++14-Compiler
+lässt sich dieser Test ohne ESP32 ausführen; beispielsweise in einer Visual-Studio-
+Developer-Konsole:
+
+```bat
+cl /EHsc /std:c++14 /W4 /WX Accelerometer\Firmware\Tests\WireProtocolTests.cpp /Fe:Accelerometer\Tests\bin\WireProtocolTests.exe /Fo:Accelerometer\Tests\bin\WireProtocolTests.obj
+Accelerometer\Tests\bin\WireProtocolTests.exe
+```
+
+Die Firmware wurde für die ESP32-S3-Profile mit nativem USB CDC und USB/UART
+ohne Compilerwarnungen kompiliert. Eine Übertragung
+auf echte Hardware und eine Messung mit den vier angeschlossenen Sensoren
+wurden im Rahmen dieser Umsetzung nicht durchgeführt.
+
+Das Binärformat ist in [PROTOCOL.md](PROTOCOL.md) dokumentiert. Die
+Registerkonfiguration und FIFO-Behandlung folgen dem
+[ADXL345-Datenblatt von Analog Devices](https://www.analog.com/media/en/technical-documentation/data-sheets/adxl345.pdf).

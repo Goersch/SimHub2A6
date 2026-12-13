@@ -1,0 +1,7 @@
+bin/
+obj/
+Tests/bin/
+Tests/work/
+Tests/screenshots/
+Firmware/build/
+.tools/

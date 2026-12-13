@@ -56,6 +56,7 @@ $sinks = @(
     # Visible first arguments.
     ('\b(?:Button|MenuAction|DrawString|AddStatus|Titles\.Add)\s*\(\s*' + $quoted),
     ('new\s+ToolStripMenuItem\s*\(\s*' + $quoted),
+    ('new\s+Title\s*\(\s*' + $quoted),
     # Visible messages, table headers and tooltips following a control/id.
     ('MessageBox\.Show\s*\(\s*(?:this\s*,\s*)?' + $quoted),
     ('\b(?:Columns\.Add|SetToolTip)\s*\(\s*' + $quoted + '\s*,\s*' + $quoted),
@@ -65,7 +66,10 @@ $sinks = @(
     ('throw\s+new\s+(?:InvalidOperationException|TimeoutException|FileNotFoundException|IOException|FormatException)\s*\(\s*' + $quoted)
 )
 $checkedReferences = 0
-foreach ($file in Get-ChildItem -LiteralPath (Join-Path $RepositoryRoot 'CSharp/HMI') -Filter '*.cs' -Recurse) {
+$hmiFiles = @(Get-ChildItem -LiteralPath (Join-Path $RepositoryRoot 'CSharp/HMI') -Filter '*.cs' -Recurse)
+$accelerometerPath = Join-Path $RepositoryRoot 'Accelerometer/CSharp'
+if (Test-Path -LiteralPath $accelerometerPath) { $hmiFiles += @(Get-ChildItem -LiteralPath $accelerometerPath -Filter '*.cs') }
+foreach ($file in $hmiFiles) {
     $source = [System.IO.File]::ReadAllText($file.FullName)
     $code = $tokens.Replace($source, [System.Text.RegularExpressions.MatchEvaluator]{ param($match)
         if ($match.Value.StartsWith('//') -or $match.Value.StartsWith('/*') -or $match.Value.StartsWith("'")) {
@@ -73,7 +77,34 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $RepositoryRoot 'CSharp/
         }
         return $match.Value
     })
-    foreach ($referencePattern in @($references, $formatReferences)) {
+    $module = $file.DirectoryName -eq [System.IO.Path]::GetFullPath($accelerometerPath).TrimEnd('\')
+    if ($module) {
+        $keys = New-Object 'System.Collections.Generic.List[string]'
+        # Literal helper calls, conditional state keys and backend error codes.
+        foreach ($match in [regex]::Matches($code, '(?:language\.(?:T|F)|LabelFor|new\s+AcquisitionException)\s*\(\s*' + $quoted + '\s*(?=[,)])')) { $keys.Add($match.Groups[1].Value) }
+        foreach ($match in [regex]::Matches($code, 'language\.T\((?<expression>[^;]+?)\)')) {
+            foreach ($literal in [regex]::Matches($match.Groups['expression'].Value, $quoted)) {
+                if ($literal.Groups[1].Value -notin @('sensor_', 'axis_')) { $keys.Add($literal.Groups[1].Value) }
+            }
+        }
+        # These are generated from wire sensor codes and stable series IDs.
+        if ($file.Name -eq 'MainForm.cs') { foreach ($key in @('sensor_vl', 'sensor_vr', 'sensor_hl', 'sensor_hr', 'axis_x', 'axis_y', 'axis_z')) { $keys.Add($key) } }
+        # Language.Error resolves acquisition codes at the presentation boundary.
+        if ($file.Name -eq 'Settings.cs') { $keys.Add('external_error') }
+        foreach ($key in @($keys | Sort-Object -Unique)) {
+            $checkedReferences++
+            if (-not $catalog.ContainsKey('Accelerometer') -or -not $catalog['Accelerometer'].ContainsKey($key)) { $problems.Add("$($file.Name): Missing Language.ini key [Accelerometer] $key") }
+        }
+        foreach ($match in [regex]::Matches($code, 'language\.F\(\s*' + $quoted + '(?<arguments>[^;]+)')) {
+            $key = $match.Groups[1].Value
+            if (-not $catalog.ContainsKey('Accelerometer') -or -not $catalog['Accelerometer'].ContainsKey($key)) { continue }
+            $arguments = @([regex]::Matches($match.Groups['arguments'].Value, $quoted) | ForEach-Object { $_.Groups[1].Value })
+            foreach ($placeholder in [regex]::Matches($catalog['Accelerometer'][$key], '\{(?<name>\w+)(?::[^}]+)?\}')) {
+                if ($arguments -notcontains $placeholder.Groups['name'].Value) { $problems.Add("$($file.Name): Unknown Accelerometer placeholder in ${key}: $($placeholder.Value)") }
+            }
+        }
+    }
+    foreach ($referencePattern in $(if ($module) { @() } else { @($references, $formatReferences) })) {
         foreach ($reference in $referencePattern.Matches($code)) {
             $checkedReferences++
             $s = $reference.Groups[1].Value; $k = $reference.Groups[2].Value

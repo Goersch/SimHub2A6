@@ -1,0 +1,21 @@
+#pragma once
+#include <stdint.h>
+
+// ESP32-S3 DevKitC-1 N16R8 / four ADXL345. Sensor IDs are protocol values.
+constexpr int PIN_SCK = 12;   // -> SCI/SCL/SCLK (all)
+constexpr int PIN_MISO = 13;  // -> SDO (all)
+constexpr int PIN_MOSI = 11;  // Common 74HC32 input, NOT directly to all SDA pins.
+constexpr int CS_PINS[4] = {4, 6, 15, 17};   // per sensor: VL VR HL HR
+constexpr int INT_PINS[4] = {5, 7, 16, 18};  // per sensor: VL VR HL HR
+// Each 74HC32 gate: output_i = GPIO11 OR CS_PINS[i] -> SDA/SDI_i.
+// With active-low CS selected, SDI follows MOSI unchanged; deselected SDI is HIGH.
+// Gate outputs stay separate. GPIO11 remains the normal hardware-SPI MOSI pin.
+constexpr uint32_t SERIAL_BAUD = 921600;
+constexpr uint32_t SPI_HZ = 1000000;
+constexpr uint16_t SAMPLE_RATE_HZ = 200;
+constexpr uint8_t ADXL_BW_RATE = 0x0B;  // 200 Hz, normal power, nominal 100 Hz bandwidth
+constexpr uint16_t BLOCK_SAMPLES = 32;
+constexpr uint32_t MAX_BLOCK_AGE_US = 50000;
+constexpr uint32_t CONFIGURATION_ID = 0xAD340001;
+constexpr float ACCELERATION_SCALE = 0.0039f * 9.80665f;  // full resolution: 3.9 mg/LSB
+static_assert(BLOCK_SAMPLES <= 32, "Protocol limit");
