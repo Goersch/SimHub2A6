@@ -68,6 +68,7 @@ namespace SimHub2SimRig.Shared
         public bool Connected { get; set; }
         public bool GameRunning { get; set; }
         public bool Recording { get; set; }
+        public string RecordingFile { get; set; }
         public int SimHubPositionMin { get; set; }
         public int SimHubPositionMax { get; set; }
         public int RawPositionMax { get; set; }

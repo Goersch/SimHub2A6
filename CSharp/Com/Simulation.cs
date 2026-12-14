@@ -95,6 +95,10 @@ namespace SimHub2SimRig.Com
         volatile bool recording;
         public bool IsRecording { get { return recording; } }
         public string CurrentFile { get; private set; }
+        public Status RecordingStatus()
+        {
+            lock (writerGate) return new Status { ProcessId = System.Diagnostics.Process.GetCurrentProcess().Id, Recording = recording, RecordingFile = CurrentFile };
+        }
         public Recorder(Configuration config, Func<double> clock = null)
         {
             this.config = config; this.clock = clock ?? (() => Timing.Now); Axes = Enumerable.Range(0, 7).Select(_ => new SimAxis()).ToArray();

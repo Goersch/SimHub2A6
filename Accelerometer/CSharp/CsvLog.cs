@@ -11,7 +11,12 @@ namespace SimHub2SimRig.Accelerometer
     // queue ends acquisition explicitly rather than silently losing log rows.
     public sealed class CsvLog : IDisposable
     {
-        readonly BlockingCollection<SampleBlock> queue = new BlockingCollection<SampleBlock>(256);
+        sealed class LogBlock
+        {
+            public SampleBlock Block;
+            public double[][] Offsets;
+        }
+        readonly BlockingCollection<LogBlock> queue = new BlockingCollection<LogBlock>(256);
         readonly Thread worker;
         readonly StreamWriter writer;
         Exception failure;
@@ -31,18 +36,28 @@ namespace SimHub2SimRig.Accelerometer
             writer = new StreamWriter(file, new UTF8Encoding(true)) { NewLine = "\n" };
             try
             {
-                writer.WriteLine("Timestamp;TimestampUtc;EspMicroseconds;SampleIndex;BootId;Sensor;X_m_s2;Y_m_s2;Z_m_s2;ClockSynchronized;FifoOverrun;TimestampEstimated;DroppedSamples;BlockSequence");
+                writer.WriteLine("Timestamp;TimestampUtc;EspMicroseconds;SampleIndex;BootId;Sensor;X_m_s2;Y_m_s2;Z_m_s2;ClockSynchronized;FifoOverrun;TimestampEstimated;DroppedSamples;BlockSequence;X_zeroed_m_s2;Y_zeroed_m_s2;Z_zeroed_m_s2");
                 writer.Flush();
             }
             catch { writer.Dispose(); throw; }
             worker = new Thread(WriteLoop) { IsBackground = true, Name = "AccelerometerCsv" }; worker.Start();
         }
-        public void Add(SampleBlock block)
+        public void Add(SampleBlock block, double[][] offsets = null)
         {
             if (Failure != null) throw new AcquisitionException("log_write_failed", Failure);
-            if (!queue.TryAdd(block)) throw new AcquisitionException("log_backlog");
+            // Freeze the offsets at enqueue time: later zeroing must never
+            // alter samples already waiting for the asynchronous writer.
+            double[][] snapshot = null;
+            if (offsets != null) {
+                snapshot = new double[offsets.Length][];
+                for (int i = 0; i < offsets.Length; i++)
+                    if (offsets[i] != null) snapshot[i] = (double[])offsets[i].Clone();
+            }
+            if (!queue.TryAdd(new LogBlock { Block = block, Offsets = snapshot })) throw new AcquisitionException("log_backlog");
         }
         static string Number(float value) { return value.ToString("R", CultureInfo.InvariantCulture); }
+        static string Zeroed(Sample sample, double[] offsets, int axis)
+        { return offsets == null ? "" : ((double)sample.Values[axis] - offsets[axis]).ToString("R", CultureInfo.InvariantCulture); }
         void WriteLoop()
         {
             long flushed = ClockSync.MonotonicUs;
@@ -50,15 +65,18 @@ namespace SimHub2SimRig.Accelerometer
             {
                 while (!queue.IsCompleted)
                 {
-                    SampleBlock block;
-                    if (queue.TryTake(out block, 100))
+                    LogBlock entry;
+                    if (queue.TryTake(out entry, 100)) {
+                        SampleBlock block = entry.Block;
                         foreach (Sample sample in block.Samples)
                         {
+                            double[] offsets = entry.Offsets == null ? null : entry.Offsets[sample.Sensor];
                             DateTime utc = sample.Synchronized ? ClockSync.Epoch.AddTicks(checked(sample.UtcUs * 10)) : ClockSync.Epoch;
                             string stamp = sample.Synchronized ? utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture) : "";
                             string utcStamp = sample.Synchronized ? utc.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture) : "";
-                            writer.WriteLine(string.Join(";", new[] { stamp, utcStamp, sample.EspUs.ToString(CultureInfo.InvariantCulture), sample.Index.ToString(CultureInfo.InvariantCulture), block.BootId.ToString("X8", CultureInfo.InvariantCulture), SensorCode(sample.Sensor), Number(sample.Values[0]), Number(sample.Values[1]), Number(sample.Values[2]), sample.Synchronized ? "1" : "0", (sample.Flags & 2) != 0 ? "1" : "0", (sample.Flags & 4) != 0 ? "1" : "0", block.Dropped.ToString(CultureInfo.InvariantCulture), block.PacketSequence.ToString(CultureInfo.InvariantCulture) }));
+                            writer.WriteLine(string.Join(";", new[] { stamp, utcStamp, sample.EspUs.ToString(CultureInfo.InvariantCulture), sample.Index.ToString(CultureInfo.InvariantCulture), block.BootId.ToString("X8", CultureInfo.InvariantCulture), SensorCode(sample.Sensor), Number(sample.Values[0]), Number(sample.Values[1]), Number(sample.Values[2]), sample.Synchronized ? "1" : "0", (sample.Flags & 2) != 0 ? "1" : "0", (sample.Flags & 4) != 0 ? "1" : "0", block.Dropped.ToString(CultureInfo.InvariantCulture), block.PacketSequence.ToString(CultureInfo.InvariantCulture), Zeroed(sample, offsets, 0), Zeroed(sample, offsets, 1), Zeroed(sample, offsets, 2) }));
                         }
+                    }
                     long now = ClockSync.MonotonicUs;
                     if (now - flushed >= 1000000) { writer.Flush(); flushed = now; }
                 }

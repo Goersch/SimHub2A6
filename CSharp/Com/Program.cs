@@ -71,7 +71,7 @@ namespace SimHub2SimRig.Com
                         string line = Protocol.ReadLine(reader); if (line == null) return;
                         timeout.Change(Timeout.Infinite, Timeout.Infinite);
                         Request request = Json.Decode<Request>(line);
-                        if (request != null && (request.Operation == "status" || request.Operation == "files" || request.Operation == "preview")) reply = engine.Handle(request);
+                        if (request != null && (request.Operation == "status" || request.Operation == "recording.status" || request.Operation == "files" || request.Operation == "preview")) reply = engine.Handle(request);
                         else lock (commandGate) reply = engine.Handle(request);
                     }
                     catch (Exception e) { reply = new Reply { Ok = false, Error = e.Message }; }

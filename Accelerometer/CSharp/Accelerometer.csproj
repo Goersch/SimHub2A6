@@ -18,6 +18,7 @@
     <Compile Include="Settings.cs" /><Compile Include="Protocol.cs" />
     <Compile Include="ClockSync.cs" /><Compile Include="CsvLog.cs" />
     <Compile Include="Session.cs" /><Compile Include="ChartData.cs" />
+    <Compile Include="RecordingControl.cs" />
     <Compile Include="Transport.cs" />
     <Compile Include="FirmwareTool.cs" />
   </ItemGroup>

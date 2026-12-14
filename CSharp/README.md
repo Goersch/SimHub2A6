@@ -355,6 +355,15 @@ Bei Playback müssen die vier Hubachsen gemeinsam ausgewählt werden. Einzelne A
 
 Die versionierte lokale Named Pipe `SimHub2SimRig.v1.<Windows-SID>` ist durch eine ACL auf den aktuellen Windows-Benutzer beschränkt. Nachrichten bestehen aus JSON mit Zeilenabschluss. Com prüft Betriebszustand, Achsengruppen, Dateinamen, Wertebereiche und konkurrierende Vorgänge selbst; die Sperren hängen nicht vom Zustand der HMI-Buttons ab. Das IPC-Protokoll bietet keine beliebigen Registerschreibbefehle.
 
+Die schreibgeschützte Operation `recording.status` liefert den tatsächlichen
+CSV-Aufnahmestatus als `Status.Recording`, die Datei als `Status.RecordingFile`
+und `Status.ProcessId`. Der C#-Accelerometer folgt damit Start, Stopp und
+inaktivitätsbedingten Pausen der COM-Aufzeichnung. Die Abfrage benötigt keine
+Antriebsinitialisierung, registriert keine HMI-Sitzung und verändert keine
+Bewegungszustände. Die Aufzeichnungssynchronisierung erfolgt durch Abfragen
+im Hintergrund, nicht taktsynchron. Einzelheiten stehen in
+[`Accelerometer/README.md`](../Accelerometer/README.md).
+
 Ein Bus-Worker serialisiert jeden COM-Port. Unicast-Schreibaufträge verschiedener Busse können parallel laufen. Vor einem Broadcast werden alle bereits eingereihten Transfers abgeschlossen und deren Fehler geprüft. Erst danach werden beide Triggerflanken auf alle Busse verteilt. Wortreihenfolge wird wie zuvor einmal pro Verbindungssitzung über `0x0A06` ermittelt. CRC-Wiederholungen und die bestehende Toleranz für fehlende Schreibantworten bleiben erhalten.
 
 Das Leveling portiert den aktiven Python-Ablauf `leveling4`/`level2`: Medianmessung, feste Referenzachse, dreistufige Korrektur, Filter, Integralanteil, Offsetbegrenzung, unabhängige Verifikation sowie Rücknahme schlechterer Korrekturen. Die früheren, im Programm nicht aufgerufenen alternativen Leveling-Experimente verbleiben in der Python-Referenz.

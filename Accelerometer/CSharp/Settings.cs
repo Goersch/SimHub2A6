@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -10,7 +11,30 @@ namespace SimHub2SimRig.Accelerometer
     {
         public readonly string Root, Cli, Fqbn;
         public string Port { get; private set; }
+        public decimal Max { get; private set; }
+        public decimal MaxMax { get; private set; }
+        public const decimal ThresholdLimit = 1000000;
         public readonly int Baud, SyncSeconds, MaxRoundTripMs, WindowSeconds, RefreshMs;
+        public void SaveThresholds(decimal max, decimal maxmax)
+        {
+            if (max < 0 || max > ThresholdLimit || maxmax < 0 || maxmax > ThresholdLimit)
+                throw new AcquisitionException("settings_invalid");
+            string path = Path.Combine(Root, "INI", "Accelerometer.ini");
+            var lines = new List<string>(File.ReadAllLines(path));
+            int start = lines.FindIndex(line => line.Trim().Equals("[ui]", StringComparison.OrdinalIgnoreCase));
+            if (start < 0) throw new AcquisitionException("settings_invalid");
+            int end = start + 1;
+            while (end < lines.Count && !lines[end].TrimStart().StartsWith("[")) end++;
+            string[] keys = { "max", "maxmax" }; decimal[] values = { max, maxmax };
+            for (int k = 0; k < keys.Length; k++) {
+                int at = lines.FindIndex(start + 1, end - start - 1, line => Regex.IsMatch(line, @"^\s*" + keys[k] + @"\s*=", RegexOptions.IgnoreCase));
+                string entry = keys[k] + " = " + values[k].ToString(CultureInfo.InvariantCulture);
+                if (at >= 0) lines[at] = entry;
+                else { lines.Insert(end, entry); end++; }
+            }
+            File.WriteAllLines(path, lines);
+            Max = max; MaxMax = maxmax;
+        }
         public void SavePort(string portName)
         {
             if (!Regex.IsMatch(portName, @"^COM[0-9]+$", RegexOptions.IgnoreCase)) throw new AcquisitionException("select_port");
@@ -37,6 +61,12 @@ namespace SimHub2SimRig.Accelerometer
             SyncSeconds = ini.Int("clock", "sync_interval_s"); MaxRoundTripMs = ini.Int("clock", "max_round_trip_ms");
             Cli = ini.Get("firmware", "arduino_cli"); Fqbn = ini.Get("firmware", "fqbn");
             WindowSeconds = ini.Int("ui", "window_s"); RefreshMs = ini.Int("ui", "refresh_ms");
+            decimal max, maxmax;
+            if (!decimal.TryParse(ini.Has("ui", "max") ? ini.Get("ui", "max") : "10", NumberStyles.Float, CultureInfo.InvariantCulture, out max) ||
+                !decimal.TryParse(ini.Has("ui", "maxmax") ? ini.Get("ui", "maxmax") : "20", NumberStyles.Float, CultureInfo.InvariantCulture, out maxmax) ||
+                max < 0 || max > ThresholdLimit || maxmax < 0 || maxmax > ThresholdLimit)
+                throw new AcquisitionException("settings_invalid");
+            Max = max; MaxMax = maxmax;
             if (Baud < 115200 || Baud > 2000000 || SyncSeconds < 5 || SyncSeconds > 300 || MaxRoundTripMs < 1 || MaxRoundTripMs > 1000 || WindowSeconds < 1 || WindowSeconds > 60 || RefreshMs < 50 || RefreshMs > 1000)
                 throw new AcquisitionException("settings_invalid");
         }

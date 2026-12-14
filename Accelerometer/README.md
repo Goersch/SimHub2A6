@@ -139,15 +139,67 @@ danach `upload --input-dir` mit demselben Buildverzeichnis.
   Verbindung. Die Anwendung versucht beim Start und danach alle **10 Sekunden**,
   den zuletzt im Firmware-Fenster mit **Connect** geöffneten COM-Port zu verbinden.
   Während eines Firmware-Uploads pausieren diese Versuche. Jede neue Verbindung
-  startet eine neue Datei und synchronisiert neu. Auch nach **Disconnect** wird
+  synchronisiert neu und zeigt zunächst nur Live-Daten. Auch nach **Disconnect** wird
   der gespeicherte Port beim nächsten Intervall erneut verbunden.
 
 ## Aufzeichnung
 
-Beim ersten empfangenen Messblock beginnt automatisch eine semikolongetrennte
-UTF-8-CSV unter **`LOG/Accelerometer/`**. Jede Sensorabtastung ist eine Zeile
+Die Eingabefelder **max** und **maxmax** speichern ihre Werte automatisch in
+`INI/Accelerometer.ini` und laden sie beim nächsten Start wieder (Vorgaben:
+**10 / 20 m/s²**). Überschreitet der Betrag des neuesten X-, Y- oder Z-Werts
+eines Sensors **max**, wird dessen Chart gelb; oberhalb von **maxmax** orange.
+Orange hat Vorrang. Maßgeblich sind die durch Zeroing korrigierten Ist-Werte.
+Sobald keine Grenze mehr überschritten wird, ist das Chart wieder weiß;
+ältere Überschreitungen im sichtbaren Fenster halten die Warnfarbe nicht fest.
+In jedem Chart markieren gelbe gestrichelte Linien **+max / −max** und rote gestrichelte Linien
+**+maxmax / −maxmax**. Sie folgen den Eingabewerten und dem sichtbaren Zeitfenster.
+
+**Zeroing** berechnet je Sensor und Achse den arithmetischen Mittelwert der
+letzten zwei Sekunden. Der Button wird aktiv, sobald genug Messhistorie
+vorliegt, auch bei einem sichtbaren Chartfenster von nur einer Sekunde.
+Die Charts ziehen den gespeicherten Mittelwert von den Rohwerten ab.
+Die Offsets werden nicht als eigene Linien angezeigt. Ein erneuter Klick ersetzt die Offsets anhand
+der aktuellen Rohwert-Historie. Bei einer neuen Verbindung werden sie
+zurückgesetzt. Die CSV-Dateien enthalten Rohwerte und, ab einem Zeroing,
+zusätzlich die genullten Werte in eigenen Spalten. Vor dem ersten Zeroing
+bleiben die genullten Spalten leer. Ein erneutes Zeroing gilt für nachfolgende
+Messblöcke; bereits aufgezeichnete oder zum Schreiben gepufferte Zeilen ändern sich nicht.
+
+Nach dem Verbinden laufen die Live-Charts ohne automatische CSV-Aufzeichnung.
+**Recording Start** startet eine semikolongetrennte UTF-8-CSV unter
+**`LOG/Accelerometer/`**; **Recording Stopp** beendet und flusht sie.
+Jeder neue Start öffnet eine neue Datei, ohne ältere Live-Daten nachzutragen.
+Jede Sensorabtastung während der Aufnahme ist eine Zeile
 mit Sensor-ID und allen drei Achsen. Unterschiedliche Sensorzeitpunkte werden
 nicht zu scheinbar gleichzeitigen Zeilen zusammengelegt.
+
+Parallel dazu folgt die Anwendung der tatsächlichen Aufzeichnung des
+C#-COM-Programms, einschließlich dessen Pause nach zehn Sekunden unveränderter
+SimHub-Werte und Fortsetzung bei neuen Werten. Die bestehende, benutzergebundene
+lokale Named Pipe bietet dafür die neue schreibgeschützte Operation
+`recording.status`: Antwort `Status.Recording`, `Status.RecordingFile` und
+`Status.ProcessId`. Der Accelerometer fragt sie im Hintergrund alle 100 ms ab;
+hinzu kommen IPC-Laufzeit und das UI-Aktualisierungsintervall. Die Aufnahmen
+starten/stoppen daher zeitnah, nicht taktsynchron. Es werden keine
+Bewegungsbefehle übertragen und keine Antriebe initialisiert.
+
+Beide Programme müssen mit diesem Stand neu gebaut werden; ein bereits
+laufendes COM-Programm benötigt einen Neustart, damit es den neuen Endpunkt
+anbietet. Ohne verfügbares COM-Programm bleibt manuelle Aufnahme möglich.
+Bei Verlust der COM-Verbindung endet eine von COM gestartete Aufnahme;
+eine manuell gestartete läuft weiter. Manuelle Bedienung überschreibt den
+aktuellen COM-Aufnahmeabschnitt bis zum nächsten COM-Start/Stopp. Nach einer
+ESP-Wiederverbindung wird eine weiterhin aktive COM-Aufzeichnung wieder
+übernommen. Der Button steuert ausschließlich die Accelerometer-Aufnahme.
+
+Vor jedem durch COM ausgelösten Aufnahmestart führt der Accelerometer automatisch
+ein Zeroing aller Sensorachsen mit den letzten zwei Sekunden Rohdaten durch.
+Das gilt auch bei COM-Fortsetzung, einer neuen COM-Datei und beim Übernehmen
+einer laufenden COM-Aufnahme nach ESP-Wiederverbindung. Fehlt noch die nötige
+Messhistorie, wartet die Accelerometer-Aufnahme auf das vollständige Zeroing;
+COM-Stopp oder manuelle Bedienung hebt den wartenden Start auf. Ein manueller
+Aufnahmestart führt kein automatisches Zeroing aus. Rohwerte und genullte Werte
+werden gemeinsam aufgezeichnet, sobald ein Zeroing vorliegt.
 
 Die Dateinamen entsprechen dem Schema der SimHub-Daten:
 `yyyy-MM-dd_HH-mm-ss.csv`, bei Kollisionen `_01`, `_02` usw. Die Namenszeit und
@@ -161,12 +213,13 @@ Die Dateinamen entsprechen dem Schema der SimHub-Daten:
 | `SampleIndex` | globale, fortlaufende Sample-Sequenz, uint32 mit Überlauf |
 | `BootId` | hexadezimale ESP-Sitzungskennung |
 | `Sensor` | `VL`, `VR`, `HL`, `HR` |
-| `X_m_s2`, `Y_m_s2`, `Z_m_s2` | Beschleunigung mit kulturunabhängigem Dezimalpunkt |
+| `X_m_s2`, `Y_m_s2`, `Z_m_s2` | Unveränderte Rohbeschleunigung mit kulturunabhängigem Dezimalpunkt |
 | `ClockSynchronized` | `1`, wenn der ESP-Zeitanker beim Erfassen gültig war |
 | `FifoOverrun` | `1` bei erkanntem Sensor-FIFO-Datenverlust |
 | `TimestampEstimated` | `1` bei rekonstruiertem/ersetztem Data-Ready-Zeitpunkt |
 | `DroppedSamples` | kumulative Verluste des ESP-Ausgabepuffers |
 | `BlockSequence` | Sequenznummer des übertragenen Pakets |
+| `X_zeroed_m_s2`, `Y_zeroed_m_s2`, `Z_zeroed_m_s2` | Rohwert minus gültigem Zeroing-Offset je Sensor/Achse; vor Zeroing leer |
 
 Ohne gültigen UTC-Zeitanker bleiben die beiden Kalenderzeitspalten leer.
 Ein eigener Schreibthread puffert Blöcke und flusht spätestens nach einer
@@ -188,6 +241,7 @@ Alle Fenster-, Bedien-, Status- und Charttexte stehen in der Sektion
 | `firmware.fqbn` | vollständiges ESP32-S3-Boardprofil |
 | `ui.window_s` | 1–60; 10 |
 | `ui.refresh_ms` | 50–1000; 100 |
+| `ui.max`, `ui.maxmax` | 0–1000000 m/s²; 10 / 20 |
 
 ## Validierung
 

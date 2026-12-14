@@ -16,6 +16,7 @@ namespace SimHub2SimRig.Tests
             using (var recorder = new Recorder(c, () => now))
             {
                 recorder.SetRunning(true); recorder.ObserveSimHubPositions(values); recorder.Tick(.025);
+                Check(recorder.RecordingStatus().Recording && recorder.RecordingStatus().RecordingFile == recorder.CurrentFile, "Recording observer reports coherent active file identity");
                 string first = recorder.CurrentFile;
                 now += 10; recorder.ObserveSimHubPositions(values); recorder.Tick(.025);
                 Check(recorder.IsRecording, "Exactly ten unchanged seconds still records");
@@ -50,8 +51,24 @@ namespace SimHub2SimRig.Tests
                 Check(recorder.IsRecording && recorder.CurrentFile != previous, "A new session starts even with the previous session's values");
                 recorder.SetRunning(false);
                 Check(!recorder.IsRecording, "END immediately stops an active recording");
+                Check(!recorder.RecordingStatus().Recording, "Recording observer reports END");
                 recorder.SetRunning(true); now += 10.001; recorder.Tick(.025);
                 Check(!recorder.IsRecording, "START without position data also times out");
+            }
+            using (var engine = new Engine(c, true)) {
+                // Exercise the real read-only pipe endpoint without INIT or motion.
+                string pipeName = "SimHub2SimRig.RecordingTest." + Guid.NewGuid().ToString("N");
+                using (var observer = new PipeServer(engine, pipeName)) {
+                    observer.Start(); var client = new ComClient(pipeName);
+                    Reply idle = client.Send(new Request { Operation = "recording.status" });
+                    Check(idle.Ok && !idle.Status.Recording && idle.Status.ProcessId > 0, "Recording status pipe is available before drive initialization");
+                    engine.Recorder.SetRunning(true);
+                    Reply active = client.Send(new Request { Operation = "recording.status" });
+                    Check(active.Ok && active.Status.Recording && active.Status.RecordingFile == engine.Recorder.CurrentFile, "Recording status pipe exposes active COM file");
+                    engine.Recorder.SetRunning(false);
+                    Check(!client.Send(new Request { Operation = "recording.status" }).Status.Recording, "Recording status pipe reports stopped COM recording");
+                    Check(!engine.Snapshot().Initialized && !engine.Snapshot().GameRunning, "Observing recordings never initializes or starts motion");
+                }
             }
         }
     }
