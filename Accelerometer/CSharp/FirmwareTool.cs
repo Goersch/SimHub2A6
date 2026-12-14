@@ -64,6 +64,7 @@ namespace SimHub2SimRig.Accelerometer
             string build = Path.Combine(root, "Accelerometer", "Firmware", "build");
             Directory.CreateDirectory(build);
             stage(false);
+            Run("powershell.exe", new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(root, "Accelerometer", "Firmware", "Prepare-Firmware.ps1") }, output);
             Run(cli, new[] { "compile", "--fqbn", fqbn, "--build-path", build, sketch }, output);
             if (cancelled) throw new OperationCanceledException();
             stage(true);

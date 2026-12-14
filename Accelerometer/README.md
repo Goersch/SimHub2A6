@@ -1,5 +1,9 @@
 # Vier ADXL345 am ESP32-S3
 
+Die Firmware unterstützt zusätzlich autonomen WLAN-/Webbetrieb und einen
+microSD-Datenlogger. Anschluss, Build, Bedienung und Hardwaretests stehen in
+[`Firmware/README.md`](Firmware/README.md).
+
 Eigenständige Messanwendung für den **ESP32-S3 DevKitC-1 N16R8** mit
 ESP32-Firmware und Windows-C#-Programm. Das Boardprofil ist auf 16 MB Quad-SPI-Flash
 und 8 MB Octal-SPI-PSRAM eingestellt, entsprechend dem

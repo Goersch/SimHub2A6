@@ -59,3 +59,8 @@ CSharp/Tests/console-latest.log
 CSharp/Tests/work/
 CSharp/Tests/screenshots/
 CSharp/Tests/latest-test.log
+Accelerometer/bin/
+Accelerometer/Tests/bin/
+Accelerometer/Tests/work/
+Accelerometer/Firmware/build/
+Accelerometer/Firmware/build-uart/

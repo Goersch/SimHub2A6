@@ -4,6 +4,7 @@
 #include <esp_timer.h>
 #include "BoardConfig.h"
 #include "WireProtocol.h"
+#include "Autonomous.h"
 
 #if !defined(CONFIG_IDF_TARGET_ESP32S3)
 #error This wiring profile targets an ESP32-S3.
@@ -52,7 +53,7 @@ void writeRegister(int sensor, uint8_t reg, uint8_t value) {
   digitalWrite(CS_PINS[sensor], LOW); sensorSpi.transfer(reg); sensorSpi.transfer(value);
   digitalWrite(CS_PINS[sensor], HIGH); sensorSpi.endTransaction();
 }
-void readAxes(int sensor, float* xyz) {
+void readAxes(int sensor, float* xyz, int16_t* raw) {
   uint8_t data[6];
   sensorSpi.beginTransaction(SPISettings(SPI_HZ, MSBFIRST, SPI_MODE3));
   digitalWrite(CS_PINS[sensor], LOW); sensorSpi.transfer(0x32 | 0xC0);
@@ -60,7 +61,10 @@ void readAxes(int sensor, float* xyz) {
   digitalWrite(CS_PINS[sensor], HIGH); sensorSpi.endTransaction();
   // ADXL345 requires >= 5 us after popping a FIFO entry before another read.
   delayMicroseconds(5);
-  for (int axis = 0; axis < 3; ++axis) xyz[axis] = int16_t(uint16_t(data[axis * 2]) | uint16_t(data[axis * 2 + 1]) << 8) * ACCELERATION_SCALE;
+  for (int axis = 0; axis < 3; ++axis) {
+    raw[axis] = int16_t(uint16_t(data[axis * 2]) | uint16_t(data[axis * 2 + 1]) << 8);
+    xyz[axis] = raw[axis] * ACCELERATION_SCALE;
+  }
 }
 void acquire(void*) {
   uint64_t lastTime[4] = {};
@@ -73,6 +77,7 @@ void acquire(void*) {
       int sensorType = readRegister(sensor, 0);
       if (sensorType != 0xE5 && sensorType != 0xE6) {
         portENTER_CRITICAL(&stateMux); sensorMask &= ~(1 << sensor); portEXIT_CRITICAL(&stateMux);
+        Autonomous::sensors(sensorMask);
         continue;
       } 
       uint64_t first;
@@ -94,7 +99,9 @@ void acquire(void*) {
         if (adjusted) sample.espUs = lastTime[sensor] + 1;
         lastTime[sensor] = sample.espUs;
         sample.flags = (overrun ? 2 : 0) | ((estimated || i > 0 || adjusted) ? 4 : 0);
-        readAxes(sensor, sample.xyz);
+        int16_t raw[3];
+        readAxes(sensor, sample.xyz, raw);
+        Autonomous::sample(sensor, sample.espUs, raw, sample.flags);
         portENTER_CRITICAL(&stateMux);
         if (clockLeaseUntil > uint64_t(esp_timer_get_time())) {
           sample.utcUs = clockUtc + int64_t(sample.espUs) - int64_t(clockEsp); sample.flags |= 1;
@@ -129,15 +136,19 @@ void hello() {
 void receiveCommand(WireProtocol::Type type, const uint8_t* data, size_t length) {
   const uint64_t received = esp_timer_get_time();
   if (type == WireProtocol::HelloRequest && length == 0) {
+    Autonomous::hostActivity();
     portENTER_CRITICAL(&stateMux); streaming = false; portEXIT_CRITICAL(&stateMux);
     xQueueReset(measurements); hello();
   } else if (type == WireProtocol::Stop && length == 0) {
+    Autonomous::hostDisconnected();
     portENTER_CRITICAL(&stateMux); streaming = false; portEXIT_CRITICAL(&stateMux);
     xQueueReset(measurements);
   } else if (type == WireProtocol::Start && length == 0) {
+    Autonomous::hostActivity();
     xQueueReset(measurements);
     portENTER_CRITICAL(&stateMux); streaming = clockLeaseUntil > received; portEXIT_CRITICAL(&stateMux);
   } else if (type == WireProtocol::SyncRequest && length == 4) {
+    Autonomous::hostActivity();
     uint8_t reply[20]; WireProtocol::Writer writer(reply);
     writer.u32(WireProtocol::read32(data)); writer.u64(received); writer.u64(esp_timer_get_time());
     sendPacket(WireProtocol::SyncReply, reply, sizeof(reply));
@@ -146,6 +157,8 @@ void receiveCommand(WireProtocol::Type type, const uint8_t* data, size_t length)
     int64_t utc = int64_t(WireProtocol::read64(data + 16));
     uint32_t lease = WireProtocol::read32(data + 24);
     if (esp > received || received - esp > 2000000 || utc <= 0 || utc > 253402300799999999LL || lease < 5 || lease > 900) return;
+    Autonomous::hostActivity(lease + 10);
+    Autonomous::setUtc(utc + int64_t(received - esp));
     portENTER_CRITICAL(&stateMux);
     clockEsp = esp; clockUtc = utc; clockLeaseUntil = received + uint64_t(lease) * 1000000;
     portEXIT_CRITICAL(&stateMux);
@@ -171,7 +184,9 @@ void setup() {
     writeRegister(i, 0x2F, 0); // DATA_READY and overrun -> INT1
     sensorMask |= 1 << i;
   }
-  if (xTaskCreate(acquire, "ADXL345", 4096, nullptr, 3, &acquisitionTask) != pdPASS) { for (;;) delay(1000); }
+  Autonomous::sensors(sensorMask);
+  Autonomous::begin(bootId);
+  if (xTaskCreatePinnedToCore(acquire, "ADXL345", 4096, nullptr, 3, &acquisitionTask, 1) != pdPASS) { for (;;) delay(1000); }
   for (int i = 0; i < 4; ++i) if (sensorMask & (1 << i)) {
     attachInterruptArg(INT_PINS[i], sensorReady, reinterpret_cast<void*>(intptr_t(i)), RISING);
     writeRegister(i, 0x2E, 0x81); writeRegister(i, 0x2D, 0x08);

@@ -797,6 +797,10 @@ namespace AccelerometerTests
                 Control.CheckForIllegalCrossThreadCalls = true;
                 string root = Path.Combine(args[0], "Accelerometer", "Tests", "work", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(Path.Combine(root, "INI"));
                 File.Copy(Path.Combine(args[0], "INI", "Language.ini"), Path.Combine(root, "INI", "Language.ini"));
+                string firmware = Path.Combine(root, "Accelerometer", "Firmware");
+                Directory.CreateDirectory(Path.Combine(firmware, "Accelerometer"));
+                foreach (string resource in new[] { "Prepare-Firmware.ps1", "BoardConfig.ini", "WebUi.html" })
+                    File.Copy(Path.Combine(args[0], "Accelerometer", "Firmware", resource), Path.Combine(firmware, resource));
                 File.WriteAllText(Path.Combine(root, "INI", "Accelerometer.ini"), Regex.Replace(File.ReadAllText(Path.Combine(args[0], "INI", "Accelerometer.ini")).Replace("sync_interval_s = 30", "sync_interval_s = 5"), @"(?m)^port[ \t]*=[^\r\n]*", "port ="));
                 new Settings(root).SaveThresholds(10, 20);
                 Framing(); Synchronization(); Logging(root); DualLogging(root); SessionZeroedLogging(root); Reduction(); Zeroing(); ThresholdSettings(root); EndToEnd(root); RecordingSynchronization(root); ComRecordingIpc(); ToolWorkflow(root); LanguageGuard(args[0], root); AutomaticConnection(root); Ui(root);
