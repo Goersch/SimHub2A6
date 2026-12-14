@@ -77,7 +77,7 @@ Für einen USB/UART-Adapter `CDCOnBoot=default` verwenden. Der Build allein
 überträgt nichts. Upload wie bisher über die C#-Anwendung oder explizit mit
 `arduino-cli upload --fqbn ... --port COM... --input-dir ...`.
 
-Nach dem Einschalten WLAN **Accelerometer**, Passwort **Accelerometer** wählen.
+Nach dem Einschalten WLAN **Accelerometer**, Passwort **`!Accelerometer#`** wählen.
 DHCP vergibt Adressen im Netz `192.168.4.0/24`; bis zu vier WLAN-Clients können
 verbunden sein. Die Bedienoberfläche liegt unter **http://192.168.4.1/**.
 Ein Router, PC, Internet, NTP oder externe RTC sind nicht erforderlich.

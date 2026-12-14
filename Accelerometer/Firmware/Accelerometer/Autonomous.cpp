@@ -354,7 +354,7 @@ bool startNetwork() {
   // Core 3.3.12 offers DNS through DHCP only when the explicit DNS argument
   // is nonzero. A wildcard listener alone is insufficient for captive probes.
   if (!WiFi.softAPConfig(ip, ip, IPAddress(255,255,255,0), IPAddress(192,168,4,2), ip) ||
-      !WiFi.softAP("Accelerometer", "Accelerometer", 1, false, 4)) return false;
+      !WiFi.softAP("Accelerometer", "!Accelerometer#", 1, false, 4)) return false;
   if (!dns.start(53, "*", ip)) return false;
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.core_id = 0; config.stack_size = 8192; config.max_open_sockets = 7; config.max_uri_handlers = 8;
