@@ -64,3 +64,6 @@ Accelerometer/Tests/bin/
 Accelerometer/Tests/work/
 Accelerometer/Firmware/build/
 Accelerometer/Firmware/build-uart/
+
+# Local firmware credentials; only WifiSecrets.example.h belongs in Git.
+/Accelerometer/Firmware/Accelerometer/WifiSecrets.h

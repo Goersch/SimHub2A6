@@ -51,6 +51,24 @@ nicht erforderlich. Geprüft mit Arduino CLI 1.5.1.
 
 Im Repository-Hauptverzeichnis:
 
+Vor dem ersten Firmware-Build die leere Vorlage
+`Accelerometer/Firmware/Accelerometer/WifiSecrets.example.h` nach
+`Accelerometer/Firmware/Accelerometer/WifiSecrets.h` kopieren. In der lokalen
+Datei `WIFI_AP_PASSWORD` auf ein eigenes Passwort mit 8–63 Bytes setzen.
+Eine fehlende Datei oder ein leeres/zu langes/zu kurzes Passwort verhindert
+das Kompilieren; es gibt kein eingebautes Ersatzpasswort. Änderungen an dieser
+Datei werden erst nach erneutem Firmware-Build und Upload auf dem ESP wirksam.
+
+`WifiSecrets.h` wird durch `.gitignore` vom normalen Commit/Push ausgeschlossen.
+Nur die leere Vorlage gehört ins Repository. Die lokale Datei enthält Klartext
+und darf nicht separat geteilt oder mit `git add -f` hinzugefügt werden.
+Auch kompilierte Firmware und Build-Ausgaben können das Passwort enthalten;
+die Standard-Buildverzeichnisse sind deshalb ebenfalls ignoriert. Für andere
+Buildpfade selbst auf den Ausschluss achten. Dies schützt vor versehentlicher
+Veröffentlichung, nicht vor dem Auslesen der Firmware auf dem Gerät.
+Bereits früher veröffentlichte Passwörter bleiben in der Git-Historie und
+sollten durch ein neues Passwort ersetzt werden.
+
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/build.ps1
 ```
@@ -77,7 +95,8 @@ Für einen USB/UART-Adapter `CDCOnBoot=default` verwenden. Der Build allein
 überträgt nichts. Upload wie bisher über die C#-Anwendung oder explizit mit
 `arduino-cli upload --fqbn ... --port COM... --input-dir ...`.
 
-Nach dem Einschalten WLAN **Accelerometer**, Passwort **`!Accelerometer#`** wählen.
+Nach dem Einschalten WLAN **Accelerometer** und das lokal in
+`WifiSecrets.h` gesetzte Passwort wählen.
 DHCP vergibt Adressen im Netz `192.168.4.0/24`; bis zu vier WLAN-Clients können
 verbunden sein. Die Bedienoberfläche liegt unter **http://192.168.4.1/**.
 Ein Router, PC, Internet, NTP oder externe RTC sind nicht erforderlich.
