@@ -114,7 +114,6 @@ namespace SimHub2SimRig.Shared
             Require(Ini.Int("simhub", "position_min") < Ini.Int("simhub", "position_max"), "Invalid SimHub range");
             Require(Ini.Int("simhub", "udp_port") >= 1 && Ini.Int("simhub", "udp_port") <= 65535, "Invalid UDP port");
             Require(Ini.Number("motion_limits", "minimum_mm") < Ini.Number("motion_limits", "maximum_mm"), "Invalid motion limits");
-            foreach (string key in new[] { "c00_06_axes_1_3", "c00_06_axes_4_7" }) RequireInitRange(key, 0, 12000);
             RequireInitRange("c01_13_axes_4_7", 0, 4);
             RequireInitRange("c01_14_axes_4_7", 0, 2000);
             foreach (string key in new[] { "c00_22", "c04_01", "c04_05" }) RequireInitRange(key, 0, 1);

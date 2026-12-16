@@ -32,12 +32,17 @@ namespace SimHub2SimRig.Shared
         public int LastAxis { get; set; }
         public int Position { get; set; }
         public int[] Axes { get; set; }
+        public string ParameterGroup { get; set; }
+        public int Drive { get; set; }
         public double Seconds { get; set; }
     }
     public sealed class Reply
     {
         public bool Ok { get; set; }
         public string Error { get; set; }
+        public string Message { get; set; }
+        public string[] SkippedParameters { get; set; }
+        public int ParametersRead { get; set; }
         public Status Status { get; set; }
         public string[] Files { get; set; }
         public Sample[] Samples { get; set; }
@@ -77,6 +82,7 @@ namespace SimHub2SimRig.Shared
         public bool Initialized { get; set; }
         public bool Maintenance { get; set; }
         public bool Analysis { get; set; }
+        public bool A6Setup { get; set; }
         public bool Busy { get; set; }
         public string Activity { get; set; }
         public string LastError { get; set; }

@@ -1,6 +1,5 @@
 #include "Autonomous.h"
 #include "BoardConfig.h"
-#include "SdConfig.generated.h"
 #include "LoggerFormat.h"
 #include "WebAssets.generated.h"
 #if __has_include("WifiSecrets.h")

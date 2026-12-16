@@ -15,6 +15,7 @@
   </PropertyGroup>
   <Import Project="..\Framework.Build.props" />
   <ItemGroup>
+    <Compile Include="A6Parameters.cs" />
     <Reference Include="System" /><Reference Include="System.Core" /><Reference Include="System.Web.Extensions" />
     <ProjectReference Include="..\Shared\SimHub2SimRig.Shared.csproj"><Project>{C0C24EA6-DDF0-4A09-9D3C-A12B89A69801}</Project><Name>SimHub2SimRig.Shared</Name></ProjectReference>
     <Compile Include="Engine.cs" /><Compile Include="Leveler.cs" /><Compile Include="Modbus.cs" /><Compile Include="MotionController.cs" /><Compile Include="Playback.cs" /><Compile Include="Program.cs" /><Compile Include="Recordings.cs" /><Compile Include="Simulation.cs" /><Compile Include="ConsoleLifetime.cs" />

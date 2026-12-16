@@ -25,10 +25,10 @@ namespace SimHub2SimRig.HMI
         public string Message(string value) { return LanguageText.TranslateMessage(Language, value); }
         public DialogResult ShowMessage(IWin32Window owner, string text, string title, MessageBoxButtons buttons = MessageBoxButtons.OK, MessageBoxIcon icon = MessageBoxIcon.Error)
         { return LanguageText.ShowMessage(this, owner, text, title, buttons, icon); }
-        public async Task<Reply> Call(Request request)
+        public async Task<Reply> Call(Request request, int timeoutMilliseconds = 15000)
         {
             request.HmiSession = hmiSession;
-            Reply reply = await Task.Run(() => Client.Send(request));
+            Reply reply = await Task.Run(() => Client.Send(request, timeoutMilliseconds));
             if (!reply.Ok) throw new InvalidOperationException(reply.Error);
             return reply;
         }
@@ -71,7 +71,9 @@ namespace SimHub2SimRig.HMI
         readonly Timer clockRefresh = new Timer();
         readonly Label clock = new Label();
         readonly Button initialize, startCom, lightOn, lightOff;
-        readonly ToolStripMenuItem leveling, levelingStop, loads, maintenance, analysis;
+        readonly ToolStripMenuItem leveling, levelingStop, loads, maintenance, analysis, a6SetupMenu;
+        bool a6SetupOpening;
+        bool comAvailable;
         readonly ToolStripMenuItem[] modes = new ToolStripMenuItem[3];
         readonly ToolStripMenuItem[] senderModes = new ToolStripMenuItem[2];
         MaintenanceForm maintenanceForm;
@@ -225,6 +227,8 @@ namespace SimHub2SimRig.HMI
             layout.Controls.Add(timingPanel, 1, 2);
             var menu = new MenuStrip { Name = "mainMenu", Font = Font };
             var fileMenu = new ToolStripMenuItem(ui.T("Menus", "file")) { Name = "fileMenu" };
+            a6SetupMenu = new ToolStripMenuItem(ui.T("Menus", "a6_setup"), null, async (s, e) => await ShowA6Setup()) { Name = "a6SetupMenu", Enabled = false };
+            fileMenu.DropDownItems.Add(a6SetupMenu);
             fileMenu.DropDownItems.Add(new ToolStripMenuItem(ui.T("Menus", "exit"), null, (s, e) => Close()));
             var levelingMenu = new ToolStripMenuItem(ui.T("Menus", "leveling")) { Name = "levelingMenu" };
             levelingMenu.DropDownItems.AddRange(new ToolStripItem[] { leveling, levelingStop, loads });
@@ -241,6 +245,43 @@ namespace SimHub2SimRig.HMI
         static ToolStripMenuItem MenuAction(string text, Action action)
         {
             return new ToolStripMenuItem(text, null, (s, e) => action());
+        }
+        async Task ShowA6Setup()
+        {
+            if (!comAvailable || a6SetupOpening || ui.Status == null || ui.Status.Connected) return;
+            a6SetupOpening = true; a6SetupMenu.Enabled = false;
+            bool opened = false;
+            Exception failure = null;
+            try
+            {
+                using (var dialog = new A6SetupForm(ui))
+                {
+                    try { await ui.Call(new Request { Operation = "a6.setup.open" }); }
+                    catch (IOException) { comAvailable = false; throw; }
+                    catch (TimeoutException) { comAvailable = false; throw; }
+                    opened = true;
+                    if (!IsDisposed && !closing) dialog.ShowDialog(this);
+                }
+            }
+            catch (Exception error) { failure = error; }
+            if (opened)
+            {
+                try { await ui.Call(new Request { Operation = "a6.setup.close" }); }
+                catch (Exception error) { if (error is IOException || error is TimeoutException) comAvailable = false; if (!IsDisposed) ui.ShowMessage(this, ui.F("A6Setup", "close_failed", "error", ui.Message(error.Message)), ui.T("A6Setup", "title")); }
+            }
+            try
+            {
+                if (failure != null && !IsDisposed) ui.ShowMessage(this, ui.F("A6Setup", "load_failed", "error", ui.Message(failure.Message)), ui.T("A6Setup", "title"));
+            }
+            finally
+            {
+                a6SetupOpening = false;
+                if (!IsDisposed) UpdateA6SetupAvailability();
+            }
+        }
+        void UpdateA6SetupAvailability()
+        {
+            a6SetupMenu.Enabled = comAvailable && ui.Status != null && !ui.Status.Connected && !ui.Status.A6Setup && !a6SetupOpening && !closing;
         }
         Task<bool> Send(string command) { return ui.Command(this, new Request { Operation = command }); }
         async Task StartComAndInitialize()
@@ -310,7 +351,9 @@ namespace SimHub2SimRig.HMI
                 fitMotorTable();
                 motors.Parent.Parent.PerformLayout();
             }
-            foreach (Form dialog in OwnedForms) if (dialog != statusHistoryForm) dialog.Enabled = initialized;
+            // Local file editing does not require connected or initialized drives.
+            // Disabling a modal setup dialog would also leave its owner blocked.
+            foreach (Form dialog in OwnedForms) if (dialog != statusHistoryForm && !(dialog is A6SetupForm)) dialog.Enabled = initialized;
             if (!initialized)
             {
                 foreach (ToolStripMenuItem item in new[] { leveling, levelingStop, loads, maintenance, analysis }) item.Enabled = false;
@@ -347,6 +390,7 @@ namespace SimHub2SimRig.HMI
                 if (message != lastConnection) { AddStatus(message, true); lastConnection = message; }
                 connection.ForeColor = Color.Firebrick;
                 comUnavailable = true;
+                comAvailable = false; UpdateA6SetupAvailability();
                 timings.SetSimHubConnected(false);
                 UpdateInitializationControls(false, false);
             }
@@ -355,7 +399,9 @@ namespace SimHub2SimRig.HMI
         public void UpdateStatus(Status status)
         {
                 comUnavailable = false;
+                comAvailable = true;
                 ui.Status = status;
+                UpdateA6SetupAvailability();
                 timings.SetSimHubConnected(status.Connected);
                 rig.RawMin = status.SimHubPositionMin; rig.RawMax = status.SimHubPositionMax;
                 string summary = ui.F("Status", "connection_summary", "simulation", status.Simulated ? ui.T("Status", "simulation") : "", "connection", ui.T("Status", status.Connected ? "connected" : "disconnected"), "recording", status.Recording ? ui.T("Status", "recording") : status.GameRunning ? ui.T("Status", "recording_paused") : "");

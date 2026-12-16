@@ -892,6 +892,7 @@ namespace SimHub2SimRig.Tests
             }
             if (args.Contains("--initialization-only"))
             {
+                Run("Separate INIT phases and ordered custom parameter writes", InitializationPhases);
                 Run("Configured A6 INIT values, saving, word order and validation", InitializationSettings);
                 Oracle initializationOracle = Json.Read<Oracle>(Path.Combine(root, "CSharp", "Tests", "reference.json"));
                 Run("Default INIT telegrams match Python plus axis-group parameters for all axes and word orders", () => {
@@ -927,8 +928,16 @@ namespace SimHub2SimRig.Tests
                 Run("Event-driven SimHub sender, live mode changes and idle monitoring", SenderModes);
                 return failures == 0 ? 0 : 1;
             }
+            if (args.Contains("--a6-only"))
+            {
+                Run("A6 parameter download, register types and motion interlocks", A6DownloadBackend);
+                Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);
+                Run("A6 setup filtering, bounded edits, highlights and no persistence", A6SetupEditing);
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Contains("--language-only"))
             {
+                Run("A6 setup localized controls, dynamic diagnostics and long-label layouts", A6SetupLanguage);
                 Run("HMI language build guard rejects untranslated controls and invalid keys", HmiLanguageAudit);
                 Run("Language.ini controls HMI labels, formats, diagnostics and dialog buttons", HmiLanguagePresentation);
                 Run("WinForms render and minimum-window smoke tests", RenderUi);
@@ -943,6 +952,9 @@ namespace SimHub2SimRig.Tests
             }
             if (args.Contains("--ui-only"))
             {
+                Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);
+                Run("A6 setup localized controls, dynamic diagnostics and long-label layouts", A6SetupLanguage);
+                Run("A6 setup filtering, bounded edits, highlights and no persistence", A6SetupEditing);
                 Run("START waits for IPC connection before INIT", ComStartWorkflow);
                 Run("Configured HMI monitor and disconnected-screen fallback", MonitorPlacement);
                 Run("Python U40.43 state mapping and actual servo faults", DriveStates);
@@ -960,9 +972,14 @@ namespace SimHub2SimRig.Tests
                 return failures == 0 ? 0 : 1;
             }
             Oracle oracle = Json.Read<Oracle>(Path.Combine(root, "CSharp", "Tests", "reference.json"));
+            Run("A6 parameter download, register types and motion interlocks", A6DownloadBackend);
+            Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);
+            Run("A6 setup localized controls, dynamic diagnostics and long-label layouts", A6SetupLanguage);
+            Run("A6 setup filtering, bounded edits, highlights and no persistence", A6SetupEditing);
             Run("Configured HMI monitor and disconnected-screen fallback", MonitorPlacement);
             Run("Independent Com and HMI configuration and IPC settings", ConfigurationSeparation);
             Run("Configured A6 INIT values, saving, word order and validation", InitializationSettings);
+            Run("Separate INIT phases and ordered custom parameter writes", InitializationPhases);
             Run("12,000 Python RTU frame vectors", () => {
                 foreach (FrameCase c in oracle.Frames) Equal(c.Hex, Hex(c.Operation == "read" ? Rtu.Read(c.Axis, c.Address, c.Values[0]) : c.Operation == "write" ? Rtu.Write(c.Axis, c.Address, c.Values[0]) : Rtu.Multi(c.Axis, c.Address, c.Values)), "RTU " + c.Operation);
             });

@@ -21,6 +21,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="LanguageText.cs" />
+    <Compile Include="A6SetupForm.cs" />
     <Compile Include="AppIcon.cs" />
     <EmbeddedResource Include="..\Assets\SimHub2SimRig.ico" LogicalName="SimHub2SimRig.AppIcon.ico" />
   </ItemGroup>

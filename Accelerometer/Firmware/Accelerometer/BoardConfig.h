@@ -10,6 +10,11 @@ constexpr int INT_PINS[4] = {5, 7, 16, 18};  // per sensor: VL VR HL HR
 // Each 74HC32 gate: output_i = GPIO11 OR CS_PINS[i] -> SDA/SDI_i.
 // With active-low CS selected, SDI follows MOSI unchanged; deselected SDI is HIGH.
 // Gate outputs stay separate. GPIO11 remains the normal hardware-SPI MOSI pin.
+constexpr int SD_SCK = 8;
+constexpr int SD_MOSI = 9;
+constexpr int SD_MISO = 10;
+constexpr int SD_CS = 14;
+constexpr unsigned SD_HZ = 10000000;
 constexpr uint32_t SERIAL_BAUD = 921600;
 constexpr uint32_t SPI_HZ = 1000000;
 constexpr uint16_t SAMPLE_RATE_HZ = 200;

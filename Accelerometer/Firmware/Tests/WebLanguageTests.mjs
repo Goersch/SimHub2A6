@@ -11,7 +11,7 @@ export async function testWebLanguage(root) {
   const firmware = path.join(fixture, 'Accelerometer/Firmware');
   fs.mkdirSync(path.join(firmware, 'Accelerometer'), {recursive:true});
   fs.mkdirSync(path.join(fixture, 'INI'));
-  for (const file of ['Prepare-Firmware.ps1','BoardConfig.ini','WebUi.html'])
+  for (const file of ['Prepare-Firmware.ps1','WebUi.html'])
     fs.copyFileSync(path.join(root, 'Accelerometer/Firmware', file), path.join(firmware, file));
   const catalogFile = path.join(fixture, 'INI/Language.ini');
   const original = fs.readFileSync(path.join(root, 'INI/Language.ini'), 'utf8');

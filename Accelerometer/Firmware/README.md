@@ -26,12 +26,10 @@ SCK 12, MISO 13, MOSI 11. CS der Sensoren: 4/6/15/17;
 INT1: 5/7/16/18. SD-CS geht nicht durch ein ODER-Gatter.
 SD-SPI startet mit 10 MHz; bei problematischen Leitungen reduzieren.
 
-Alle vier SD-GPIOs und der Takt stehen in [BoardConfig.ini](BoardConfig.ini).
-Es handelt sich um **Build-Einstellungen**, nicht um eine Datei auf der SD-Karte.
-Nach Änderungen neu kompilieren und übertragen. Der Generator prüft doppelte
-Pins und reserviert Sensoren, native USB-Pins 19/20, UART 43/44, Strapping-Pins,
-Flash/PSRAM und mögliche Board-LEDs 38/48. Bei Verwendung von externem JTAG
-zusätzlich GPIO 39–42 freihalten. Andere Boardvarianten benötigen ein geprüftes
+Alle vier SD-GPIOs und der Takt stehen in
+[BoardConfig.h](Accelerometer/BoardConfig.h). Es handelt sich um
+**Build-Einstellungen**, nicht um eine Datei auf der SD-Karte. Nach Änderungen
+neu kompilieren und übertragen. Andere Boardvarianten benötigen ein geprüftes
 Boardprofil; deren Verdrahtung wird nicht automatisch erkannt.
 
 **FAT32**, mindestens mit einer 32-GB-Karte testen. FAT12, FAT16 und exFAT
@@ -74,9 +72,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/build
 ```
 
 Alternativer CLI-Pfad: `-Cli C:/Pfad/arduino-cli.exe`. Das Buildskript erzeugt
-`SdConfig.generated.h` und `WebAssets.generated.h` aus BoardConfig.ini,
-WebUi.html und **`INI/Language.ini`, Sektion `[AccelerometerWeb]`**.
-Diese generierten Dateien sind für direkte Arduino-IDE-Builds eingecheckt;
+`WebAssets.generated.h` aus WebUi.html und **`INI/Language.ini`, Sektion
+`[AccelerometerWeb]`**. Diese generierte Datei ist für direkte Arduino-IDE-Builds
+eingecheckt;
 vor einem direkten CLI-/IDE-Build nach Konfigurations- oder Sprachänderungen:
 
 ```powershell

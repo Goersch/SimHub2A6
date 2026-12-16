@@ -16,30 +16,86 @@ namespace SimHub2SimRig.Com
         public MotionController(Configuration configuration, Modbus bus, Action<double> delay = null)
         { config = configuration; Bus = bus; sleep = delay ?? Timing.Sleep; }
         public void Reset() { lock (parameterGate) parameters.Clear(); lock (positionGate) positions.Clear(); }
+        public sealed class ParameterValue
+        {
+            public readonly int Address;
+            public readonly long Value;
+            public readonly bool Is32Bit;
+            public ParameterValue(int address, long value, bool is32Bit = false)
+            {
+                if (address < 0 || address > (is32Bit ? 65534 : 65535)) throw new ArgumentOutOfRangeException("address");
+                if (value < (is32Bit ? int.MinValue : short.MinValue) || value > (is32Bit ? (long)uint.MaxValue : ushort.MaxValue)) throw new ArgumentOutOfRangeException("value");
+                Address = address; Value = value; Is32Bit = is32Bit;
+            }
+        }
+
         public void Initialize(int axis)
         {
+            int initialStatus = PrepareParameters(axis);
             Ini ini = config.Ini;
-            Bus.Write(axis, 0x0411, 0);
             bool save = Bus.Read(axis, 0x0401)[0] != ini.Int("a6_init", "c04_01");
-            sleep(ini.Number("a6_init", "parameter_delay_s"));
-            Bus.Write(axis, 0x0006, ini.Int("a6_init", axis <= 3 ? "c00_06_axes_1_3" : "c00_06_axes_4_7"));
-            Bus.Write(axis, 0x0022, ini.Int("a6_init", "c00_22"));
-            if (axis >= 4 && axis <= 7)
+            if (save)
             {
-                Bus.Write(axis, 0x0113, ini.Int("a6_init", "c01_13_axes_4_7"));
-                Bus.Write(axis, 0x0114, ini.Int("a6_init", "c01_14_axes_4_7"));
+                Log.Write("Axis " + axis + ": parameters do not match; re-initializing");
+                var initialParameters = new List<ParameterValue> {
+                    new ParameterValue(0x0022, ini.Int("a6_init", "c00_22"))
+                };
+                if (axis >= 4 && axis <= 7)
+                {
+                    initialParameters.Add(new ParameterValue(0x0113, ini.Int("a6_init", "c01_13_axes_4_7")));
+                    initialParameters.Add(new ParameterValue(0x0114, ini.Int("a6_init", "c01_14_axes_4_7")));
+                }
+                initialParameters.AddRange(new[] {
+                    new ParameterValue(0x0302, ini.Int("a6_init", "c03_02"), true),
+                    new ParameterValue(0x0304, ini.Int("a6_init", "c03_04"), true),
+                    new ParameterValue(0x0401, ini.Int("a6_init", "c04_01")),
+                    new ParameterValue(0x0405, ini.Int("a6_init", "c04_05")),
+                    new ParameterValue(0x0408, ini.Int("a6_init", "c04_08")),
+                    new ParameterValue(0x0412, ini.Int("a6_init", "c04_12")),
+                    new ParameterValue(0x0414, ini.Int("a6_init", "c04_14")),
+                    new ParameterValue(0x0418, ini.Int("a6_init", "c04_18")),
+                    new ParameterValue(0x041c, ini.Int("a6_init", "c04_1c")),
+                    new ParameterValue(0x050a, ini.Int("a6_init", "c05_0a"), true),
+                    new ParameterValue(0x050c, ini.Int("a6_init", "c05_0c")),
+                    new ParameterValue(0x0e00, config.Units(axis, ini.Number("motion_limits", "maximum_mm")), true),
+                    new ParameterValue(0x0e03, config.Units(axis, ini.Number("motion_limits", "minimum_mm")), true),
+                    new ParameterValue(0x1000, ini.Int("a6_init", "c10_00")),
+                    new ParameterValue(0x1001, ini.Int("a6_init", "c10_01")),
+                    new ParameterValue(0x1004, ini.Int("a6_init", "c10_04"), true),
+                    new ParameterValue(0x1006, ini.Int("a6_init", "c10_06"), true),
+                    new ParameterValue(0x100b, config.Units(axis, ini.Number("motion_limits", "homing_mm")), true)
+                });
+                SetParameters(axis, initialParameters);
             }
-            Bus.U32(axis, 0x0302, ini.Int("a6_init", "c03_02")); Bus.U32(axis, 0x0304, ini.Int("a6_init", "c03_04"));
-            Bus.Write(axis, 0x0401, ini.Int("a6_init", "c04_01")); Bus.Write(axis, 0x0405, ini.Int("a6_init", "c04_05")); Bus.Write(axis, 0x0408, ini.Int("a6_init", "c04_08"));
-            Bus.Write(axis, 0x0412, ini.Int("a6_init", "c04_12")); Bus.Write(axis, 0x0414, ini.Int("a6_init", "c04_14")); Bus.Write(axis, 0x0418, ini.Int("a6_init", "c04_18")); Bus.Write(axis, 0x041c, ini.Int("a6_init", "c04_1c"));
-            Bus.U32(axis, 0x050a, ini.Int("a6_init", "c05_0a")); Bus.Write(axis, 0x050c, ini.Int("a6_init", "c05_0c"));
-            Bus.U32(axis, 0x0e00, config.Units(axis, config.Ini.Number("motion_limits", "maximum_mm")));
-            Bus.U32(axis, 0x0e03, config.Units(axis, config.Ini.Number("motion_limits", "minimum_mm")));
-            Bus.Write(axis, 0x1000, ini.Int("a6_init", "c10_00")); Bus.Write(axis, 0x1001, ini.Int("a6_init", "c10_01"));
-            Bus.U32(axis, 0x1004, ini.Int("a6_init", "c10_04")); Bus.U32(axis, 0x1006, ini.Int("a6_init", "c10_06"));
-            Bus.U32(axis, 0x100b, config.Units(axis, config.Ini.Number("motion_limits", "homing_mm")));
+            FinalizeParameters(axis, save, initialStatus,true);
+        }
+
+        public int PrepareParameters(int axis)
+        {
+            int retval = Bus.Read(axis, 0x0401)[0];
+            Bus.Write(axis, 0x0411, 0);
+            return retval;
+        }
+
+        public void SetParameters(int axis, IEnumerable<ParameterValue> values)
+        {
+            if (values == null) throw new ArgumentNullException("values");
+            ParameterValue[] requested = values.ToArray();
+            if (requested.Any(value => value == null)) throw new ArgumentNullException("values");
+            sleep(config.Ini.Number("a6_init", "parameter_delay_s"));
+            foreach (ParameterValue parameter in requested)
+            {
+                if (parameter.Is32Bit) Bus.U32(axis, parameter.Address, parameter.Value);
+                else Bus.Write(axis, parameter.Address, (int)parameter.Value);
+            }
+        }
+
+        public void FinalizeParameters(int axis, bool save, int initialStatus, bool init)
+        {
+            Ini ini = config.Ini;
             if (save) { sleep(ini.Number("a6_init", "save_delay_s")); Bus.Write(axis, 0x0a05, 1); sleep(ini.Number("a6_init", "restart_delay_s")); Log.Write("Axis " + axis + ": restart required; check ALF1.0 and press SET"); }
             else Bus.Write(axis, 0x0a05, 0);
+            if (!init) Bus.Write(axis, 0x0411, initialStatus);
         }
         public bool Homed(int axis)
         {

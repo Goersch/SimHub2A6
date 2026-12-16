@@ -90,6 +90,14 @@ namespace SimHub2SimRig.Com
         }
     }
     public sealed class CrcException : IOException { public CrcException() : base("Modbus CRC error") { } }
+    public sealed class ModbusException : IOException
+    {
+        public readonly int Code, Function, ResponseAxis, RequestedAxis, Address;
+        public ModbusException(int code, int function) : base(string.Format("Modbus exception 0x{0:X2} (function 0x{1:X2})", code, function))
+        { Code = code; Function = function; ResponseAxis = RequestedAxis = Address = -1; }
+        public ModbusException(string message, ModbusException inner, int responseAxis, int requestedAxis, int address) : base(message, inner)
+        { Code = inner.Code; Function = inner.Function; ResponseAxis = responseAxis; RequestedAxis = requestedAxis; Address = address; }
+    }
     public static class Rtu
     {
         public static ushort Crc(byte[] bytes, int length = -1)
@@ -124,7 +132,7 @@ namespace SimHub2SimRig.Com
         }
         public static void CheckError(byte[] rx)
         {
-            if (rx.Length == 5 && (rx[1] & 128) != 0) throw new IOException(string.Format("Modbus exception 0x{0:X2} (function 0x{1:X2})", rx[2], rx[1] & 127));
+            if (rx.Length == 5 && (rx[1] & 128) != 0) throw new ModbusException(rx[2], rx[1] & 127);
             if (rx.Length >= 8 && rx[1] == 0x90) throw new IOException("Drive-Error " + BitConverter.ToString(rx, 2, 4));
         }
     }
@@ -317,6 +325,8 @@ namespace SimHub2SimRig.Com
                     var language = new Ini(Path.Combine(config.Root, "INI", "Language.ini"));
                     message = language.Get("Diagnostics", "modbus_exception_4_hint") + " | " + message;
                 }
+                var modbusError = e as ModbusException;
+                if (modbusError != null) throw new ModbusException(message, modbusError, rx[0], axis, address);
                 throw new IOException(message, e);
             }
         }

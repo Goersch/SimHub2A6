@@ -13,14 +13,24 @@ namespace SimHub2SimRig.Tests
         static string[] WithAdditionalInitParameters(string[] reference)
         {
             // The Python reference predates the C# axis-group parameter writes.
-            // Keep every reference frame and insert only the new expected commands.
+            // Adapt INIT's status capture and conditional parameter writes.
             var expected = new List<string>();
-            foreach (string frame in reference)
+            for (int index = 0; index < reference.Length; index++)
             {
+                string frame = reference[index];
+                int axis = int.Parse(frame.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                if (frame.Substring(2, 10) == "0604110000" && index + 1 < reference.Length && reference[index + 1].Substring(2, 10) == "0304010001")
+                {
+                    int end = Array.FindIndex(reference, index, value => value.Substring(2, 6) == "060A05");
+                    expected.Add(Hex(Rtu.Read(axis, 0x0401)));
+                    if (reference[end].Substring(8, 4) == "0000")
+                    {
+                        expected.Add(frame); expected.Add(reference[index + 1]); expected.Add(reference[end]);
+                        index = end; continue;
+                    }
+                }
                 if (frame.Substring(2, 6) == "060022")
                 {
-                    int axis = int.Parse(frame.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-                    expected.Add(Hex(Rtu.Write(axis, 0x0006, axis <= 3 ? 1 : 2)));
                     expected.Add(frame);
                     if (axis >= 4 && axis <= 7)
                     {
@@ -46,8 +56,7 @@ namespace SimHub2SimRig.Tests
             string text = original;
             foreach (var pair in values)
                 text = System.Text.RegularExpressions.Regex.Replace(text, @"(?m)^" + pair.Key + @" = [^\r\n]+", pair.Key + " = " + pair.Value.ToString(CultureInfo.InvariantCulture));
-            text = text.Replace("c00_06_axes_1_3 = 1", "c00_06_axes_1_3 = 7").Replace("c00_06_axes_4_7 = 2", "c00_06_axes_4_7 = 9")
-                .Replace("c01_13_axes_4_7 = 1", "c01_13_axes_4_7 = 2").Replace("c01_14_axes_4_7 = 100", "c01_14_axes_4_7 = 250")
+            text = text.Replace("c01_13_axes_4_7 = 1", "c01_13_axes_4_7 = 2").Replace("c01_14_axes_4_7 = 100", "c01_14_axes_4_7 = 250")
                 .Replace("parameter_delay_s = 0.2", "parameter_delay_s = 0.03").Replace("save_delay_s = 0.2", "save_delay_s = 0.04").Replace("restart_delay_s = 2.0", "restart_delay_s = 0.05");
             File.WriteAllText(path, text);
             var settings = new Configuration(directory);
@@ -61,6 +70,7 @@ namespace SimHub2SimRig.Tests
                             foreach (int a in b.Axes)
                             {
                                 wire.Set(a, 0x0401, save ? 1 : 0);
+                                wire.Set(a, 0x0006, a <= 3 ? 700 : 180);
                                 wire.Set(a, 0x0113, 3); wire.Set(a, 0x0114, 321);
                             }
                             return wire;
@@ -68,30 +78,28 @@ namespace SimHub2SimRig.Tests
                         var delays = new List<double>();
                         var motion = new MotionController(settings, bus, delays.Add);
                         motion.Initialize(axis);
-                        Equal(axis <= 3 ? 7 : 9, bus.Read(axis, 0x0006)[0], "INIT uses the configured C00.06 value for axis " + axis);
-                        Equal(axis <= 3 ? 3 : 2, bus.Read(axis, 0x0113)[0], "INIT changes C01.13 only on axes 4..7, axis " + axis);
-                        Equal(axis <= 3 ? 321 : 250, bus.Read(axis, 0x0114)[0], "INIT uses raw 0.1-percent units only on axes 4..7, axis " + axis);
+                        Equal(axis <= 3 ? 700 : 180, bus.Read(axis, 0x0006)[0], "INIT preserves the existing C00.06 register for axis " + axis);
+                        Equal(!save || axis <= 3 ? 3 : 2, bus.Read(axis, 0x0113)[0], "INIT changes C01.13 only during reinitialization on axes 4..7, axis " + axis);
+                        Equal(!save || axis <= 3 ? 321 : 250, bus.Read(axis, 0x0114)[0], "INIT uses raw 0.1-percent units only on axes 4..7, axis " + axis);
                         foreach (var pair in values)
                         {
                             int address = int.Parse(pair.Key.Substring(1).Replace("_", ""), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
                             bool wide = new[] { 0x0302, 0x0304, 0x050a, 0x1004, 0x1006 }.Contains(address);
                             long actual = wide ? bus.ReadU32(axis, address) : bus.Read(axis, address)[0];
-                            Equal(wide ? (long)pair.Value : pair.Value & 65535L, actual, "Configured INIT register " + pair.Key);
+                            Equal(!save ? 0L : wide ? (long)pair.Value : pair.Value & 65535L, actual, "Configured INIT register " + pair.Key);
                         }
                         Equal(save ? 1 : 0, bus.Read(axis, 0x0a05)[0], "Saving compares the configured C04.01 target with the old register value");
-                        Check(delays.SequenceEqual(save ? new[] { .03, .04, .05 } : new[] { .03 }), "Configured INIT delays and conditional save waits");
+                        Check(delays.SequenceEqual(save ? new[] { .03, .04, .05 } : new double[0]), "Configured INIT delays and conditional save waits");
                         Equal(0, bus.Read(axis, 0x0411)[0], "INIT keeps servo off");
-                        Equal((long)settings.Units(axis, settings.Ini.Number("motion_limits", "maximum_mm")), bus.ReadU32(axis, 0x0e00, true), "Upper limit still uses axis conversion");
-                        Equal((long)settings.Units(axis, settings.Ini.Number("motion_limits", "minimum_mm")), bus.ReadU32(axis, 0x0e03, true), "Lower limit still uses signed axis conversion");
-                        Equal((long)settings.Units(axis, settings.Ini.Number("motion_limits", "homing_mm")), bus.ReadU32(axis, 0x100b, true), "Homing offset still uses axis conversion");
+                        Equal(save ? (long)settings.Units(axis, settings.Ini.Number("motion_limits", "maximum_mm")) : 0, bus.ReadU32(axis, 0x0e00, true), "Upper limit still uses axis conversion");
+                        Equal(save ? (long)settings.Units(axis, settings.Ini.Number("motion_limits", "minimum_mm")) : 0, bus.ReadU32(axis, 0x0e03, true), "Lower limit still uses signed axis conversion");
+                        Equal(save ? (long)settings.Units(axis, settings.Ini.Number("motion_limits", "homing_mm")) : 0, bus.ReadU32(axis, 0x100b, true), "Homing offset still uses axis conversion");
                         motion.StartHoming(axis, true, true, false);
                         Equal(1, bus.Read(axis, 0x1000)[0], "Homing preserves configured trigger mode");
                         Equal((long)settings.Ini.Int("a6", "homing_accel_ms"), bus.ReadU32(axis, 0x1004), "Active homing uses its dedicated acceleration");
                         Equal((long)settings.Ini.Int("a6", "homing_decel_ms"), bus.ReadU32(axis, 0x1006), "Active homing uses its dedicated deceleration");
                     }
             foreach (var invalid in new[] {
-                new[] { "c00_06_axes_1_3 = 1", "c00_06_axes_1_3 = -1" },
-                new[] { "c00_06_axes_4_7 = 2", "c00_06_axes_4_7 = 12001" },
                 new[] { "c01_13_axes_4_7 = 1", "c01_13_axes_4_7 = -1" },
                 new[] { "c01_13_axes_4_7 = 1", "c01_13_axes_4_7 = 5" },
                 new[] { "c01_14_axes_4_7 = 100", "c01_14_axes_4_7 = -1" },
@@ -108,6 +116,50 @@ namespace SimHub2SimRig.Tests
             {
                 File.WriteAllText(path, original.Replace(invalid[0], invalid[1]));
                 Throws<InvalidDataException>(() => new Configuration(directory), "Reject invalid INIT setting before connecting: " + invalid[1]);
+            }
+        }
+
+        static void InitializationPhases()
+        {
+            var settings = new Configuration(Prepare(root));
+            foreach (bool high in new[] { false, true })
+            using (var bus = new Modbus(settings))
+            {
+                VirtualWire selected = null;
+                bus.Connect(b => {
+                    var wire = new VirtualWire(b.Axes, high);
+                    if (b.Axes.Contains(1)) selected = wire;
+                    return wire;
+                });
+                var delays = new List<double>();
+                var motion = new MotionController(settings, bus, delays.Add);
+                int initialStatus = motion.PrepareParameters(1);
+                Equal(1, initialStatus, "PrepareParameters preserves the initial status");
+                Check(selected.Frames.Select(Hex).SequenceEqual(new[] { Hex(Rtu.Read(1, 0x0401)), Hex(Rtu.Write(1, 0x0411, 0)) }), "PrepareParameters reads status and switches the servo off");
+                Equal(0, delays.Count, "Prepare adds no parameter or save delay");
+                motion.SetParameters(1, new[] {
+                    new MotionController.ParameterValue(0x0114, 123),
+                    new MotionController.ParameterValue(0x0302, uint.MaxValue, true),
+                    new MotionController.ParameterValue(0x100b, -1234567, true),
+                    new MotionController.ParameterValue(0x1001, -1),
+                    new MotionController.ParameterValue(0x1006, 0, true)
+                });
+                Equal(123, bus.Read(1, 0x0114)[0], "SetParameters accepts a custom 16-bit value");
+                Equal((long)uint.MaxValue, bus.ReadU32(1, 0x0302), "SetParameters preserves unsigned 32-bit values and word order");
+                Equal(-1234567L, bus.ReadU32(1, 0x100b, true), "SetParameters preserves signed 32-bit values and word order");
+                Equal(-1, bus.ReadI16(1, 0x1001), "SetParameters preserves signed 16-bit values");
+                Check(selected.Frames.Any(frame => frame[1] == 16 && (frame[2] << 8 | frame[3]) == 0x1006 && frame[5] == 2), "Zero still uses a two-register write for a 32-bit parameter");
+                Equal(1, bus.Read(1, 0x0401)[0], "SetParameters does not write parameters absent from the list");
+                Check(!selected.Frames.Any(frame => frame[1] == 6 && (frame[2] << 8 | frame[3]) == 0x0a05), "SetParameters does not finalize or save");
+                Check(delays.SequenceEqual(new[] { settings.Ini.Number("a6_init", "parameter_delay_s") }), "SetParameters applies the configured parameter delay once");
+                int before = selected.Frames.Count;
+                Throws<ArgumentNullException>(() => motion.SetParameters(1, new[] { new MotionController.ParameterValue(0x0114, 999), null }), "Invalid parameter list is rejected before writes");
+                Equal(before, selected.Frames.Count, "Invalid list produces no partial drive writes");
+                motion.FinalizeParameters(1, false, initialStatus, true);
+                Equal(0, bus.Read(1, 0x0a05)[0], "Finalize can finish without saving");
+                motion.FinalizeParameters(1, true, initialStatus, true);
+                Equal(1, bus.Read(1, 0x0a05)[0], "Finalize can save parameters");
+                Check(delays.SequenceEqual(new[] { settings.Ini.Number("a6_init", "parameter_delay_s"), settings.Ini.Number("a6_init", "save_delay_s"), settings.Ini.Number("a6_init", "restart_delay_s") }), "Finalize preserves conditional save and restart delays");
             }
         }
     }
