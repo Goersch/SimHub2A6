@@ -34,6 +34,7 @@ namespace SimHub2SimRig.Shared
         public int[] Axes { get; set; }
         public string ParameterGroup { get; set; }
         public int Drive { get; set; }
+        public A6ParameterValue[] Parameters { get; set; }
         public double Seconds { get; set; }
     }
     public sealed class Reply
@@ -43,6 +44,7 @@ namespace SimHub2SimRig.Shared
         public string Message { get; set; }
         public string[] SkippedParameters { get; set; }
         public int ParametersRead { get; set; }
+        public int ParametersWritten { get; set; }
         public Status Status { get; set; }
         public string[] Files { get; set; }
         public Sample[] Samples { get; set; }

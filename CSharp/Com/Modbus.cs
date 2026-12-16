@@ -208,7 +208,7 @@ namespace SimHub2SimRig.Com
         readonly Dictionary<int, Bus> routes = new Dictionary<int, Bus>();
         readonly List<Bus> buses = new List<Bus>();
         readonly List<Work> queued = new List<Work>();
-        bool? highFirst;
+        readonly ConcurrentDictionary<int, bool> highFirstByAxis = new ConcurrentDictionary<int, bool>();
         public bool Connected { get { lock (gate) return buses.Count != 0; } }
         public Modbus(Configuration config) { this.config = config; }
         public void Connect(Func<BusConfig, IWire> factory, Action<BusConfig, Exception> retryOpen = null)
@@ -224,7 +224,7 @@ namespace SimHub2SimRig.Com
                         var b = new Bus { Wire = OpenWire(bc, factory, retryOpen) };
                         buses.Add(b); foreach (int axis in bc.Axes) routes.Add(axis, b); b.Start();
                     }
-                    highFirst = null;
+                    highFirstByAxis.Clear();
                 }
                 catch { Dispose(); throw; }
             }
@@ -303,7 +303,13 @@ namespace SimHub2SimRig.Com
         }
         public bool HighFirst(int axis)
         {
-            lock (orderGate) { if (!highFirst.HasValue) highFirst = (Read(axis == 0 ? 1 : axis, 0x0a06)[0] & 1) == 1; return highFirst.Value; }
+            int drive = axis == 0 ? 1 : axis;
+            lock (orderGate)
+            {
+                bool high;
+                if (!highFirstByAxis.TryGetValue(drive, out high)) highFirstByAxis[drive] = high = (Read(drive, 0x0a06)[0] & 1) == 1;
+                return high;
+            }
         }
         public int ReadI16(int axis, int address) { return unchecked((short)Read(axis, address)[0]); }
         public long ReadU32(int axis, int address, bool signed = false)
@@ -375,7 +381,7 @@ namespace SimHub2SimRig.Com
                     catch (Exception e) { error = error ?? e; }
                     finally { try { bus.Wire.Dispose(); } catch (Exception e) { error = error ?? e; } }
                 }
-                buses.Clear(); routes.Clear(); pending.Clear(); queued.Clear(); highFirst = null;
+                buses.Clear(); routes.Clear(); pending.Clear(); queued.Clear(); highFirstByAxis.Clear();
                 if (error != null) throw error;
             }
         }

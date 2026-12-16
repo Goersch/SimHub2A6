@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using SimHub2SimRig.Shared;
 
@@ -33,18 +35,13 @@ namespace SimHub2SimRig.Com
         {
             int initialStatus = PrepareParameters(axis);
             Ini ini = config.Ini;
+            var initialParameters = new List<ParameterValue> {
+                new ParameterValue(0x0022, ini.Int("a6_init", "c00_22"))
+            };
             bool save = Bus.Read(axis, 0x0401)[0] != ini.Int("a6_init", "c04_01");
             if (save)
             {
                 Log.Write("Axis " + axis + ": parameters do not match; re-initializing");
-                var initialParameters = new List<ParameterValue> {
-                    new ParameterValue(0x0022, ini.Int("a6_init", "c00_22"))
-                };
-                if (axis >= 4 && axis <= 7)
-                {
-                    initialParameters.Add(new ParameterValue(0x0113, ini.Int("a6_init", "c01_13_axes_4_7")));
-                    initialParameters.Add(new ParameterValue(0x0114, ini.Int("a6_init", "c01_14_axes_4_7")));
-                }
                 initialParameters.AddRange(new[] {
                     new ParameterValue(0x0302, ini.Int("a6_init", "c03_02"), true),
                     new ParameterValue(0x0304, ini.Int("a6_init", "c03_04"), true),
@@ -65,8 +62,36 @@ namespace SimHub2SimRig.Com
                     new ParameterValue(0x1006, ini.Int("a6_init", "c10_06"), true),
                     new ParameterValue(0x100b, config.Units(axis, ini.Number("motion_limits", "homing_mm")), true)
                 });
-                SetParameters(axis, initialParameters);
             }
+            else
+            {
+                var catalogue = Json.Read<A6SetupData>(config.PathFor("INI/A6.json"));
+                if (catalogue == null || catalogue.MaxDrives != 7 || catalogue.Parameters == null || catalogue.ParameterCount != catalogue.Parameters.Count)
+                    throw new InvalidDataException("Invalid A6 parameter catalogue");
+                string drive = axis.ToString(CultureInfo.InvariantCulture);
+                foreach (var pair in catalogue.Parameters.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    var parameter = pair.Value;
+                    long value;
+                    if (parameter == null || parameter.ActualValues == null || !parameter.ActualValues.TryGetValue(drive, out value))
+                        throw new InvalidDataException("Invalid A6 parameter catalogue");
+                    if (parameter.ReadOnly || value == parameter.Default) continue;
+                    int address;
+                    if (pair.Key.Length != 6 || pair.Key[0] != 'C' || pair.Key[3] != '.' ||
+                        !int.TryParse(pair.Key.Substring(1, 2) + pair.Key.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out address) ||
+                        !(parameter.DataType == "I16" && value >= short.MinValue && value <= short.MaxValue ||
+                          parameter.DataType == "U16" && value >= 0 && value <= ushort.MaxValue ||
+                          parameter.DataType == "I32" && value >= int.MinValue && value <= int.MaxValue ||
+                          parameter.DataType == "U32" && value >= 0 && value <= uint.MaxValue))
+                        throw new InvalidDataException("Invalid A6 parameter catalogue");
+                    // JSON contains register values; Factor is exclusively HMI metadata.
+                    initialParameters.RemoveAll(parameterValue => parameterValue.Address == address);
+                    initialParameters.Add(new ParameterValue(address, value, parameter.DataType.EndsWith("32", StringComparison.Ordinal)));
+                }
+            }
+
+            SetParameters(axis, initialParameters);
+
             FinalizeParameters(axis, save, initialStatus,true);
         }
 

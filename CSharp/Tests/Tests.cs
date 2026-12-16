@@ -874,7 +874,19 @@ namespace SimHub2SimRig.Tests
             ini = ini.Replace("udp_port = 9999", "udp_port = " + port);
             File.WriteAllText(Path.Combine(dir, "INI", "SimHub2SimRigCom.ini"), ini);
             File.Copy(Path.Combine(repository, "INI", HmiConfiguration.FileName), Path.Combine(dir, "INI", HmiConfiguration.FileName));
-            File.Copy(Path.Combine(repository, "INI", "Language.ini"), Path.Combine(dir, "INI", "Language.ini")); return dir;
+            File.Copy(Path.Combine(repository, "INI", "Language.ini"), Path.Combine(dir, "INI", "Language.ini"));
+            // INIT also consumes A6.json. Isolated tests start with catalogue
+            // defaults, independently of live downloads in the source file.
+            var catalogue = Json.Read<Dictionary<string, object>>(Path.Combine(repository, "INI", "A6.json"));
+            foreach (var value in ((Dictionary<string, object>)catalogue["parameters"]).Values)
+            {
+                var parameter = (Dictionary<string, object>)value;
+                var actual = (Dictionary<string, object>)parameter["actualValues"];
+                foreach (string drive in actual.Keys.ToArray()) actual[drive] = parameter["default"];
+                parameter.Remove("readErrors");
+            }
+            Json.Save(Path.Combine(dir, "INI", "A6.json"), catalogue);
+            return dir;
         }
         [STAThread]
         public static int Main(string[] args)
@@ -893,6 +905,7 @@ namespace SimHub2SimRig.Tests
             if (args.Contains("--initialization-only"))
             {
                 Run("Separate INIT phases and ordered custom parameter writes", InitializationPhases);
+                Run("INIT selects per-axis non-default JSON register values", InitializationJsonValues);
                 Run("Configured A6 INIT values, saving, word order and validation", InitializationSettings);
                 Oracle initializationOracle = Json.Read<Oracle>(Path.Combine(root, "CSharp", "Tests", "reference.json"));
                 Run("Default INIT telegrams match Python plus axis-group parameters for all axes and word orders", () => {
@@ -928,10 +941,18 @@ namespace SimHub2SimRig.Tests
                 Run("Event-driven SimHub sender, live mode changes and idle monitoring", SenderModes);
                 return failures == 0 ? 0 : 1;
             }
+            if (args.Contains("--a6-upload-only"))
+            {
+                Run("A6 parameter upload, exact telegram sequence and persistence", A6UploadBackend);
+                Run("A6 upload IPC, frozen UI, edited values and retry", A6UploadUi);
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Contains("--a6-only"))
             {
                 Run("A6 parameter download, register types and motion interlocks", A6DownloadBackend);
+                Run("A6 parameter upload, exact telegram sequence and persistence", A6UploadBackend);
                 Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);
+                Run("A6 upload IPC, frozen UI, edited values and retry", A6UploadUi);
                 Run("A6 setup filtering, bounded edits, highlights and no persistence", A6SetupEditing);
                 return failures == 0 ? 0 : 1;
             }
@@ -953,6 +974,7 @@ namespace SimHub2SimRig.Tests
             if (args.Contains("--ui-only"))
             {
                 Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);
+                Run("A6 upload IPC, frozen UI, edited values and retry", A6UploadUi);
                 Run("A6 setup localized controls, dynamic diagnostics and long-label layouts", A6SetupLanguage);
                 Run("A6 setup filtering, bounded edits, highlights and no persistence", A6SetupEditing);
                 Run("START waits for IPC connection before INIT", ComStartWorkflow);
@@ -973,13 +995,16 @@ namespace SimHub2SimRig.Tests
             }
             Oracle oracle = Json.Read<Oracle>(Path.Combine(root, "CSharp", "Tests", "reference.json"));
             Run("A6 parameter download, register types and motion interlocks", A6DownloadBackend);
+            Run("A6 parameter upload, exact telegram sequence and persistence", A6UploadBackend);
             Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);
+            Run("A6 upload IPC, frozen UI, edited values and retry", A6UploadUi);
             Run("A6 setup localized controls, dynamic diagnostics and long-label layouts", A6SetupLanguage);
             Run("A6 setup filtering, bounded edits, highlights and no persistence", A6SetupEditing);
             Run("Configured HMI monitor and disconnected-screen fallback", MonitorPlacement);
             Run("Independent Com and HMI configuration and IPC settings", ConfigurationSeparation);
             Run("Configured A6 INIT values, saving, word order and validation", InitializationSettings);
             Run("Separate INIT phases and ordered custom parameter writes", InitializationPhases);
+            Run("INIT selects per-axis non-default JSON register values", InitializationJsonValues);
             Run("12,000 Python RTU frame vectors", () => {
                 foreach (FrameCase c in oracle.Frames) Equal(c.Hex, Hex(c.Operation == "read" ? Rtu.Read(c.Axis, c.Address, c.Values[0]) : c.Operation == "write" ? Rtu.Write(c.Axis, c.Address, c.Values[0]) : Rtu.Multi(c.Axis, c.Address, c.Values)), "RTU " + c.Operation);
             });

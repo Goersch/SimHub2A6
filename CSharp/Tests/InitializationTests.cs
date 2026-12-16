@@ -12,33 +12,29 @@ namespace SimHub2SimRig.Tests
     {
         static string[] WithAdditionalInitParameters(string[] reference)
         {
-            // The Python reference predates the C# axis-group parameter writes.
+            // The Python reference predates the conditional JSON initialization.
             // Adapt INIT's status capture and conditional parameter writes.
             var expected = new List<string>();
+            var wordOrderRead = new HashSet<int>();
             for (int index = 0; index < reference.Length; index++)
             {
                 string frame = reference[index];
                 int axis = int.Parse(frame.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                if (frame.Substring(2, 6) == "030A06") wordOrderRead.Add(axis);
                 if (frame.Substring(2, 10) == "0604110000" && index + 1 < reference.Length && reference[index + 1].Substring(2, 10) == "0304010001")
                 {
                     int end = Array.FindIndex(reference, index, value => value.Substring(2, 6) == "060A05");
                     expected.Add(Hex(Rtu.Read(axis, 0x0401)));
                     if (reference[end].Substring(8, 4) == "0000")
                     {
-                        expected.Add(frame); expected.Add(reference[index + 1]); expected.Add(reference[end]);
+                        expected.Add(frame); expected.Add(reference[index + 1]);
+                        expected.Add(Hex(Rtu.Write(axis, 0x0022, 1))); expected.Add(reference[end]);
                         index = end; continue;
                     }
                 }
-                if (frame.Substring(2, 6) == "060022")
-                {
-                    expected.Add(frame);
-                    if (axis >= 4 && axis <= 7)
-                    {
-                        expected.Add(Hex(Rtu.Write(axis, 0x0113, 1)));
-                        expected.Add(Hex(Rtu.Write(axis, 0x0114, 100)));
-                    }
-                }
-                else expected.Add(frame);
+                // Word order is now cached per drive instead of globally.
+                if (frame.Substring(2, 2) == "10" && axis != 0 && wordOrderRead.Add(axis)) expected.Add(Hex(Rtu.Read(axis, 0x0a06)));
+                expected.Add(frame);
             }
             return expected.ToArray();
         }
@@ -79,8 +75,8 @@ namespace SimHub2SimRig.Tests
                         var motion = new MotionController(settings, bus, delays.Add);
                         motion.Initialize(axis);
                         Equal(axis <= 3 ? 700 : 180, bus.Read(axis, 0x0006)[0], "INIT preserves the existing C00.06 register for axis " + axis);
-                        Equal(!save || axis <= 3 ? 3 : 2, bus.Read(axis, 0x0113)[0], "INIT changes C01.13 only during reinitialization on axes 4..7, axis " + axis);
-                        Equal(!save || axis <= 3 ? 321 : 250, bus.Read(axis, 0x0114)[0], "INIT uses raw 0.1-percent units only on axes 4..7, axis " + axis);
+                        Equal(3, bus.Read(axis, 0x0113)[0], "INIT preserves C01.13 without a differing JSON value, axis " + axis);
+                        Equal(321, bus.Read(axis, 0x0114)[0], "INIT preserves C01.14 without a differing JSON value, axis " + axis);
                         foreach (var pair in values)
                         {
                             int address = int.Parse(pair.Key.Substring(1).Replace("_", ""), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
@@ -89,7 +85,7 @@ namespace SimHub2SimRig.Tests
                             Equal(!save ? 0L : wide ? (long)pair.Value : pair.Value & 65535L, actual, "Configured INIT register " + pair.Key);
                         }
                         Equal(save ? 1 : 0, bus.Read(axis, 0x0a05)[0], "Saving compares the configured C04.01 target with the old register value");
-                        Check(delays.SequenceEqual(save ? new[] { .03, .04, .05 } : new double[0]), "Configured INIT delays and conditional save waits");
+                        Check(delays.SequenceEqual(save ? new[] { .03, .04, .05 } : new[] { .03 }), "Configured INIT delays and conditional save waits");
                         Equal(0, bus.Read(axis, 0x0411)[0], "INIT keeps servo off");
                         Equal(save ? (long)settings.Units(axis, settings.Ini.Number("motion_limits", "maximum_mm")) : 0, bus.ReadU32(axis, 0x0e00, true), "Upper limit still uses axis conversion");
                         Equal(save ? (long)settings.Units(axis, settings.Ini.Number("motion_limits", "minimum_mm")) : 0, bus.ReadU32(axis, 0x0e03, true), "Lower limit still uses signed axis conversion");

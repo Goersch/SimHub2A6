@@ -2,6 +2,13 @@ using System.Collections.Generic;
 
 namespace SimHub2SimRig.Shared
 {
+    public sealed class A6ParameterValue
+    {
+        public int Address { get; set; }
+        public long Value { get; set; }
+        public bool Is32Bit { get; set; }
+    }
+
     public sealed class A6SetupData
     {
         public int MaxDrives { get; set; }
@@ -14,6 +21,7 @@ namespace SimHub2SimRig.Shared
         public A6SetupParameter() { Factor = 1; }
         // Display metadata used only by the HMI; register values stay unscaled.
         public int Factor { get; set; }
+        public bool ReadOnly { get; set; }
         public string Name { get; set; }
         public long ValueRangeFrom { get; set; }
         public long ValueRangeTo { get; set; }

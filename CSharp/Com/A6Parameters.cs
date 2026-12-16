@@ -14,7 +14,7 @@ namespace SimHub2SimRig.Com
 
         static bool IsA6Operation(string operation)
         {
-            return operation == "a6.setup.open" || operation == "a6.setup.close" || operation == "a6.parameters.download";
+            return operation == "a6.setup.open" || operation == "a6.setup.close" || operation == "a6.parameters.download" || operation == "a6.parameters.upload";
         }
 
         Guid A6Session(Request request)
@@ -59,6 +59,72 @@ namespace SimHub2SimRig.Com
                 // Never replay cached positions; only a fresh packet can rearm.
                 armed = false;
             }
+        }
+
+        Reply UploadA6Parameters(Request request)
+        {
+            RequireA6Owner(request);
+            if (request.Drive < 1 || request.Drive > 7 || !Config.Axes[request.Drive - 1].Enabled) throw new InvalidOperationException("Axes disabled");
+            string path = Config.PathFor("INI/A6.json");
+            string source = File.ReadAllText(path);
+            var data = Json.Decode<A6SetupData>(source);
+            if (data == null || data.MaxDrives != 7 || data.Parameters == null || data.ParameterCount != data.Parameters.Count) throw new InvalidDataException("Invalid A6 parameter catalogue");
+            if (request.Parameters == null || request.Parameters.Length == 0 || request.Parameters.Length > data.Parameters.Count) throw new InvalidOperationException("Invalid A6 parameter upload");
+            string drive = request.Drive.ToString(CultureInfo.InvariantCulture);
+            var requested = new Dictionary<string, long>();
+            var values = new List<MotionController.ParameterValue>();
+            foreach (var item in request.Parameters)
+            {
+                if (item == null || item.Address < 0 || item.Address > 65535) throw new InvalidOperationException("Invalid A6 parameter upload");
+                string key = string.Format(CultureInfo.InvariantCulture, "C{0:X2}.{1:X2}", item.Address >> 8, item.Address & 255);
+                A6SetupParameter parameter;
+                if (!data.Parameters.TryGetValue(key, out parameter) || parameter == null || parameter.ActualValues == null || !parameter.ActualValues.ContainsKey(drive)) throw new InvalidDataException("Invalid A6 parameter catalogue");
+                if (parameter.ReadOnly) throw new InvalidOperationException("A6 parameter is read-only: " + key);
+                string type = parameter.DataType;
+                if (requested.ContainsKey(key) || !new[] { "I16", "U16", "I32", "U32" }.Contains(type) || item.Is32Bit != type.EndsWith("32", StringComparison.Ordinal) ||
+                    item.Value < parameter.ValueRangeFrom || item.Value > parameter.ValueRangeTo ||
+                    type == "I16" && (item.Value < short.MinValue || item.Value > short.MaxValue) ||
+                    type == "U16" && (item.Value < 0 || item.Value > ushort.MaxValue) ||
+                    type == "I32" && (item.Value < int.MinValue || item.Value > int.MaxValue) ||
+                    type == "U32" && (item.Value < 0 || item.Value > uint.MaxValue)) throw new InvalidOperationException("Invalid A6 parameter upload");
+                requested.Add(key, item.Value);
+                values.Add(new MotionController.ParameterValue(item.Address, item.Value, item.Is32Bit));
+            }
+            lock (jobGate)
+            {
+                if (busy || shutdown || Playback.State != "stopped") throw new InvalidOperationException("An operation is already running");
+                busy = true; activity = "Parameter upload"; error = "";
+            }
+            try
+            {
+                lock (MotionGate)
+                {
+                    RequireA6Owner(request);
+                    if (Stop.IsSet || shutdown) throw new OperationCanceledException();
+                    if (!Bus.Connected) Bus.Connect(wireFactory);
+                    int initialStatus = Motion.PrepareParameters(request.Drive);
+                    Motion.SetParameters(request.Drive, values);
+                    Motion.FinalizeParameters(request.Drive, false, initialStatus, false);
+                    // Save only after the complete drive sequence succeeded.
+                    var document = Json.Decode<Dictionary<string, object>>(source);
+                    var parameters = (Dictionary<string, object>)document["parameters"];
+                    foreach (var pair in requested)
+                    {
+                        var parameter = (Dictionary<string, object>)parameters[pair.Key];
+                        ((Dictionary<string, object>)parameter["actualValues"])[drive] = pair.Value;
+                        object errorObject;
+                        if (parameter.TryGetValue("readErrors", out errorObject) && errorObject is Dictionary<string, object>)
+                        {
+                            var readErrors = (Dictionary<string, object>)errorObject;
+                            readErrors.Remove(drive);
+                            if (readErrors.Count == 0) parameter.Remove("readErrors");
+                        }
+                    }
+                    Json.Save(path, document);
+                    return new Reply { Ok = true, Message = "finished", ParametersWritten = values.Count };
+                }
+            }
+            finally { activity = ""; busy = false; }
         }
 
         Reply DownloadA6Parameters(Request request)

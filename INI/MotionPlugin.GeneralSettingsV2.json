@@ -178,11 +178,11 @@
                                                                                               "Filters":  [
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_0",
+                                                                                                                                 "Name":  "<get_Filters>b__15_0",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -192,11 +192,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_1",
+                                                                                                                                 "Name":  "<get_Filters>b__15_1",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -206,11 +206,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_2",
+                                                                                                                                 "Name":  "<get_Filters>b__15_2",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -220,11 +220,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_3",
+                                                                                                                                 "Name":  "<get_Filters>b__15_3",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -234,11 +234,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_4",
+                                                                                                                                 "Name":  "<get_Filters>b__15_4",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -248,11 +248,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_5",
+                                                                                                                                 "Name":  "<get_Filters>b__15_5",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -262,11 +262,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_6",
+                                                                                                                                 "Name":  "<get_Filters>b__15_6",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -276,11 +276,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_7",
+                                                                                                                                 "Name":  "<get_Filters>b__15_7",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -290,11 +290,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_8",
+                                                                                                                                 "Name":  "<get_Filters>b__15_8",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -304,11 +304,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_9",
+                                                                                                                                 "Name":  "<get_Filters>b__15_9",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -318,11 +318,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_10",
+                                                                                                                                 "Name":  "<get_Filters>b__15_10",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -332,11 +332,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_11",
+                                                                                                                                 "Name":  "<get_Filters>b__15_11",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -346,11 +346,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_12",
+                                                                                                                                 "Name":  "<get_Filters>b__15_12",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -360,11 +360,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_13",
+                                                                                                                                 "Name":  "<get_Filters>b__15_13",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -374,11 +374,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_14",
+                                                                                                                                 "Name":  "<get_Filters>b__15_14",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -388,11 +388,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_15",
+                                                                                                                                 "Name":  "<get_Filters>b__15_15",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -402,11 +402,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_16",
+                                                                                                                                 "Name":  "<get_Filters>b__15_16",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1073,11 +1073,11 @@
                                                                                               "Filters":  [
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_0",
+                                                                                                                                 "Name":  "<get_Filters>b__15_0",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1087,11 +1087,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_1",
+                                                                                                                                 "Name":  "<get_Filters>b__15_1",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1101,11 +1101,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_2",
+                                                                                                                                 "Name":  "<get_Filters>b__15_2",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1115,11 +1115,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_3",
+                                                                                                                                 "Name":  "<get_Filters>b__15_3",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1129,11 +1129,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_4",
+                                                                                                                                 "Name":  "<get_Filters>b__15_4",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1143,11 +1143,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_5",
+                                                                                                                                 "Name":  "<get_Filters>b__15_5",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1157,11 +1157,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_6",
+                                                                                                                                 "Name":  "<get_Filters>b__15_6",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1171,11 +1171,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_7",
+                                                                                                                                 "Name":  "<get_Filters>b__15_7",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1185,11 +1185,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_8",
+                                                                                                                                 "Name":  "<get_Filters>b__15_8",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1199,11 +1199,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_9",
+                                                                                                                                 "Name":  "<get_Filters>b__15_9",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1213,11 +1213,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_10",
+                                                                                                                                 "Name":  "<get_Filters>b__15_10",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1227,11 +1227,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_11",
+                                                                                                                                 "Name":  "<get_Filters>b__15_11",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1241,11 +1241,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_12",
+                                                                                                                                 "Name":  "<get_Filters>b__15_12",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1255,11 +1255,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_13",
+                                                                                                                                 "Name":  "<get_Filters>b__15_13",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1269,11 +1269,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_14",
+                                                                                                                                 "Name":  "<get_Filters>b__15_14",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1283,11 +1283,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_15",
+                                                                                                                                 "Name":  "<get_Filters>b__15_15",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1297,11 +1297,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_16",
+                                                                                                                                 "Name":  "<get_Filters>b__15_16",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1968,11 +1968,11 @@
                                                                                               "Filters":  [
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_0",
+                                                                                                                                 "Name":  "<get_Filters>b__15_0",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_0(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1982,11 +1982,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_1",
+                                                                                                                                 "Name":  "<get_Filters>b__15_1",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_1(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -1996,11 +1996,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_2",
+                                                                                                                                 "Name":  "<get_Filters>b__15_2",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_2(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2010,11 +2010,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_3",
+                                                                                                                                 "Name":  "<get_Filters>b__15_3",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_3(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2024,11 +2024,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_4",
+                                                                                                                                 "Name":  "<get_Filters>b__15_4",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_4(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2038,11 +2038,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_5",
+                                                                                                                                 "Name":  "<get_Filters>b__15_5",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_5(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2052,11 +2052,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_6",
+                                                                                                                                 "Name":  "<get_Filters>b__15_6",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_6(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2066,11 +2066,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_7",
+                                                                                                                                 "Name":  "<get_Filters>b__15_7",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_7(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2080,11 +2080,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_8",
+                                                                                                                                 "Name":  "<get_Filters>b__15_8",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_8(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2094,11 +2094,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_9",
+                                                                                                                                 "Name":  "<get_Filters>b__15_9",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_9(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2108,11 +2108,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_10",
+                                                                                                                                 "Name":  "<get_Filters>b__15_10",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_10(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2122,11 +2122,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_11",
+                                                                                                                                 "Name":  "<get_Filters>b__15_11",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_11(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2136,11 +2136,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_12",
+                                                                                                                                 "Name":  "<get_Filters>b__15_12",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_12(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2150,11 +2150,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_13",
+                                                                                                                                 "Name":  "<get_Filters>b__15_13",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_13(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2164,11 +2164,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_14",
+                                                                                                                                 "Name":  "<get_Filters>b__15_14",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_14(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2178,11 +2178,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_15",
+                                                                                                                                 "Name":  "<get_Filters>b__15_15",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_15(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -2192,11 +2192,11 @@
                                                                                                               },
                                                                                                               {
                                                                                                                   "Method":  {
-                                                                                                                                 "Name":  "\u003cget_Filters\u003eb__15_16",
+                                                                                                                                 "Name":  "<get_Filters>b__15_16",
                                                                                                                                  "AssemblyName":  "SimHub.Plugins.Motion, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
-                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+\u003c\u003ec",
-                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
-                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem \u003cget_Filters\u003eb__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "ClassName":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings+<>c",
+                                                                                                                                 "Signature":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
+                                                                                                                                 "Signature2":  "SimHub.Plugins.Motion.MotionCompensation._6DofData.FilterItem <get_Filters>b__15_16(SimHub.Plugins.Motion.MotionCompensation._6DofData.MotionCompensationFilterSettings)",
                                                                                                                                  "MemberType":  8,
                                                                                                                                  "GenericArguments":  null
                                                                                                                              },
@@ -3104,7 +3104,7 @@
                                                                                                                                                               "CommandDelay":  0
                                                                                                                                                           },
                                                                                                                                          "UpdateCommand":  {
-                                                                                                                                                               "Command":  "POSITIONS \u003cAxis1\u003e \u003cAxis2\u003e \u003cAxis3\u003e \u003cAxis4\u003e \u003cAxis5\u003e \u003cAxis6\u003e \u003cAxis7\u003e",
+                                                                                                                                                               "Command":  "POSITIONS <Axis1> <Axis2> <Axis3> <Axis4> <Axis5> <Axis6> <Axis7>",
                                                                                                                                                                "CommandDelay":  50
                                                                                                                                                            },
                                                                                                                                          "StopCommand":  {
@@ -3865,7 +3865,7 @@
                                                                                                                                   "CanBeBoosted":  false
                                                                                                                               },
                                                                                                          "BeltLeft":  {
-                                                                                                                          "Position":  0.33463114413779538,
+                                                                                                                          "Position":  0.3346311441377954,
                                                                                                                           "BoostedPosition":  null,
                                                                                                                           "Range":  100.0,
                                                                                                                           "Unit":  3,
@@ -3873,7 +3873,7 @@
                                                                                                                           "CanBeBoosted":  false
                                                                                                                       },
                                                                                                          "BeltRight":  {
-                                                                                                                           "Position":  0.33463114413779538,
+                                                                                                                           "Position":  0.3346311441377954,
                                                                                                                            "BoostedPosition":  null,
                                                                                                                            "Range":  100.0,
                                                                                                                            "Unit":  3,
@@ -4130,8 +4130,8 @@
                                                                                "CapturedAtUtc":  "2026-11-22T15:05:55.6757557Z",
                                                                                "Targets":  {
                                                                                                "Primary":  {
-                                                                                                               "PitchDegrees":  5.1290689833575271,
-                                                                                                               "RollDegrees":  8.5590640121085642,
+                                                                                                               "PitchDegrees":  5.129068983357527,
+                                                                                                               "RollDegrees":  8.559064012108564,
                                                                                                                "HeaveMm":  74.5,
                                                                                                                "CornerFrontLeftMm":  1.0,
                                                                                                                "CornerFrontRightMm":  1.0,
@@ -6521,7 +6521,7 @@
                                                                                   "AccelerationFilter":  {
                                                                                                              "FilterAdded":  true,
                                                                                                              "Enabled":  true,
-                                                                                                             "Acceleration":  862.23791348600457,
+                                                                                                             "Acceleration":  862.2379134860046,
                                                                                                              "AccelerationTimeIncrement":  0.01156875508543528
                                                                                                          },
                                                                                   "MaxInputRangeNegative":  20.0,

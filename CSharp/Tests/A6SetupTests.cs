@@ -23,6 +23,7 @@ namespace SimHub2SimRig.Tests
             WithRestoredSynchronizationContext(A6SetupEditingCore);
             WithRestoredSynchronizationContext(A6ChangedFilter);
             WithRestoredSynchronizationContext(A6ScaledValues);
+            WithRestoredSynchronizationContext(A6DriveColumnSelection);
         }
 
         static void A6ChangedFilter()
@@ -257,6 +258,9 @@ namespace SimHub2SimRig.Tests
             change("A6Setup", "legend", "Gelb kennzeichnet eine Abweichung vom voreingestellten Parameterwert. Ein roter Rahmen kennzeichnet Aenderungen seit dem Oeffnen. Die Aenderungen werden noch nicht gespeichert.");
             change("A6Setup", "invalid_value", "Bitte eine ganze Zahl zwischen {minimum} und {maximum} eingeben.");
             change("A6Setup", "invalid_file", "Der A6-Parameterkatalog enthaelt ungueltige Angaben.");
+            change("A6Setup", "read_only", "Dieser Parameter ist schreibgeschuetzt.");
+            change("A6Setup", "unit_none", "Ohne Einheit");
+            change("MessageTexts", "a6_parameter_read_only", "Parameter {parameter} ist schreibgeschuetzt.");
             change("A6Setup", "load_failed", "Der A6-Parameterdialog konnte nicht geladen werden: {error}");
             change("A6Setup", "selected_drive", "Ausgewaehlter A6-Servoantrieb");
             change("A6Setup", "download", "Parameter der ausgewaehlten Antriebsgruppe vom A6-Servoantrieb herunterladen");
@@ -283,6 +287,7 @@ namespace SimHub2SimRig.Tests
             // This phrase has a translated activity rule in this fixture. A manual's
             // parameter name is external catalogue data and must stay verbatim.
             ((Dictionary<string, object>)parameters["C01.20"])["name"] = "Parameter download";
+            ((Dictionary<string, object>)parameters["C00.00"])["unit"] = "0.01";
             ((Dictionary<string, object>)parameters["C06.17"])["readErrors"] = new Dictionary<string, object> {
                 { "3", new Dictionary<string, object> {
                     { "exceptionCode", 2 }, { "detail", "Modbus response on COM7, axis 3, requested axis 3, register 0x0617: Modbus exception 0x02 (function 0x03)" },
@@ -313,6 +318,9 @@ namespace SimHub2SimRig.Tests
                 var grid = Descendants(form).OfType<DataGridView>().Single(control => control.Name == "a6ParameterTable");
                 var filter = Descendants(form).OfType<ComboBox>().Single(control => control.Name == "parameterGroupFilter");
                 Equal(ui.T("A6Setup", "filter_all"), (string)filter.Items[0], "All filter follows changed language entry");
+                Equal("Ohne Einheit", grid.Rows.Cast<DataGridViewRow>().Single(row => (string)row.Cells[0].Value == "C00.00").Cells["unit"].Value, "Dimensionless unit placeholder follows the modified Language.ini entry");
+                Equal("Dieser Parameter ist schreibgeschuetzt.", grid.Rows.Cast<DataGridViewRow>().Single(row => (string)row.Cells[0].Value == "C1B.12").Cells["actualValue1"].ToolTipText, "Read-only tooltip follows the modified Language.ini entry");
+                Equal("Parameter C1B.12 ist schreibgeschuetzt.", ui.Message("A6 parameter is read-only: C1B.12"), "Read-only backend diagnostic is translated while preserving the parameter identifier");
                 Equal("Parameter download", grid.Rows.Cast<DataGridViewRow>().Single(row => (string)row.Cells[0].Value == "C01.20").Cells[0].ToolTipText, "Changed catalogue name appears verbatim even when it matches a translated activity phrase");
                 var changedOnly = Descendants(form).OfType<CheckBox>().Single(control => control.Name == "editedChangedOnlyFilter");
                 Equal(ui.T("A6Setup", "changed_only"), changedOnly.Text, "Changed-only checkbox label follows the changed Language.ini entry");

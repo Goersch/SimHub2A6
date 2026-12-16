@@ -18,22 +18,7 @@ namespace SimHub2SimRig.Tests
     {
         static string PrepareA6()
         {
-            string isolated = Prepare(root);
-            File.Copy(Path.Combine(root, "INI", "A6.json"), Path.Combine(isolated, "INI", "A6.json"));
-            // Hardware downloads can change the repository's actual readings.
-            // Make only the isolated test copy deterministic, keeping catalogue
-            // definitions and the user's real readings in the source untouched.
-            string path = Path.Combine(isolated, "INI", "A6.json");
-            var document = Json.Read<Dictionary<string, object>>(path);
-            foreach (var value in ((Dictionary<string, object>)document["parameters"]).Values)
-            {
-                var parameter = (Dictionary<string, object>)value;
-                var actual = (Dictionary<string, object>)parameter["actualValues"];
-                foreach (string drive in actual.Keys.ToArray()) actual[drive] = parameter["default"];
-                parameter.Remove("readErrors");
-            }
-            Json.Save(path, document);
-            return isolated;
+            return Prepare(root);
         }
 
         static void A6DownloadBackend()

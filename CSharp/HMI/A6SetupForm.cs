@@ -63,10 +63,11 @@ namespace SimHub2SimRig.HMI
             driveSelector.SelectedIndex = 0; filterPanel.Controls.Add(driveSelector);
             download = new Button { Name = "downloadParameters", Size = new Size(34, 28), AccessibleName = ui.T("A6Setup", "download"), Image = TransferImage(false) };
             downloadTip.SetToolTip(download, ui.T("A6Setup", "download"));
-            download.Click += async (s, e) => await DownloadParameters();
+            download.Click += async (s, e) => await TransferParameters(false);
             filterPanel.Controls.Add(download);
             upload = new Button { Name = "uploadParameters", Size = download.Size, AccessibleName = ui.T("A6Setup", "upload"), Image = TransferImage(true), Enabled = false };
             downloadTip.SetToolTip(upload, ui.T("A6Setup", "upload"));
+            upload.Click += async (s, e) => await TransferParameters(true);
             filterPanel.Controls.Add(upload); layout.Controls.Add(filterPanel, 0, 0);
             downloadTip.SetToolTip(filter, filter.GetItemText(filter.SelectedItem));
 
@@ -105,13 +106,19 @@ namespace SimHub2SimRig.HMI
             table.CellValueChanged += ValueChanged;
             table.CellEndEdit += (s, e) => { if (!reloading) { var row = table.Rows[e.RowIndex]; row.Cells[e.ColumnIndex].ErrorText = ReadErrorText(row, e.ColumnIndex); FitColumns(); QueueFilterRefresh(); } };
             table.CellClick += (s, e) => {
-                if (e.RowIndex >= 0 && e.ColumnIndex >= 5 && table.CurrentCell == table.Rows[e.RowIndex].Cells[e.ColumnIndex]) table.BeginEdit(true);
+                if (e.RowIndex >= 0 && e.ColumnIndex >= 5 && table.CurrentCell == table.Rows[e.RowIndex].Cells[e.ColumnIndex] && !table.CurrentCell.ReadOnly) table.BeginEdit(true);
             };
             table.DataError += (s, e) => {
                 e.ThrowException = false; e.Cancel = true;
                 if (e.RowIndex >= 0 && e.ColumnIndex >= 5) table.Rows[e.RowIndex].Cells[e.ColumnIndex].ErrorText = RangeMessage(table.Rows[e.RowIndex]);
             };
             table.CellPainting += PaintCell;
+            table.Paint += PaintSelectedDrive;
+            table.Scroll += (s, e) => table.Invalidate();
+            table.ColumnHeaderMouseClick += (s, e) => {
+                if (!downloading && e.Button == MouseButtons.Left && e.ColumnIndex >= 5 && CommitEdit())
+                    driveSelector.SelectedItem = e.ColumnIndex - 4;
+            };
             layout.Controls.Add(table, 0, 1);
             FitColumns();
 
@@ -124,7 +131,7 @@ namespace SimHub2SimRig.HMI
             filter.SelectedIndexChanged += FilterChanged;
             filter.SelectedIndexChanged += (s, e) => downloadTip.SetToolTip(filter, filter.GetItemText(filter.SelectedItem));
             changedOnly.CheckedChanged += FilterChanged;
-            driveSelector.SelectedIndexChanged += (s, e) => UpdateUploadAvailability();
+            driveSelector.SelectedIndexChanged += (s, e) => { UpdateUploadAvailability(); table.Invalidate(); };
             FormClosing += (s, e) => { if (downloading) e.Cancel = true; else table.CancelEdit(); };
         }
 
@@ -135,13 +142,15 @@ namespace SimHub2SimRig.HMI
                 A6SetupParameter parameter = pair.Value;
                 long[] original = Enumerable.Range(1, data.MaxDrives).Select(drive => parameter.ActualValues[drive.ToString(CultureInfo.InvariantCulture)]).ToArray();
                 object[] values = new object[5 + data.MaxDrives];
-                values[0] = pair.Key; values[1] = DisplayValue(parameter, parameter.ValueRangeFrom); values[2] = DisplayValue(parameter, parameter.ValueRangeTo); values[3] = DisplayValue(parameter, parameter.Default); values[4] = parameter.Unit;
+                values[0] = pair.Key; values[1] = DisplayValue(parameter, parameter.ValueRangeFrom); values[2] = DisplayValue(parameter, parameter.ValueRangeTo); values[3] = DisplayValue(parameter, parameter.Default); values[4] = DisplayUnit(parameter.Unit);
                 for (int i = 0; i < original.Length; i++) values[5 + i] = DisplayValue(parameter, original[i]);
                 var row = table.Rows[table.Rows.Add(values)];
                 row.Tag = new RowState { Group = pair.Key.Substring(0, 3), Parameter = parameter, Original = original };
                 row.Cells[0].ToolTipText = parameter.Name ?? "";
                 for (int col = 5; col < table.Columns.Count; col++)
                 {
+                    row.Cells[col].ReadOnly = parameter.ReadOnly;
+                    if (parameter.ReadOnly) row.Cells[col].ToolTipText = ui.T("A6Setup", "read_only");
                     StyleValue(row, col);
                     row.Cells[col].ErrorText = ReadErrorText(row, col);
                 }
@@ -155,7 +164,7 @@ namespace SimHub2SimRig.HMI
             foreach (var pair in data.Parameters)
             {
                 var p = pair.Value;
-                if (!Regex.IsMatch(pair.Key, @"^C[0-9A-F]{2}\.[0-9A-F]{2}$") || p == null || p.Factor <= 0 || p.ValueRangeFrom > p.ValueRangeTo || p.Default < p.ValueRangeFrom || p.Default > p.ValueRangeTo || p.Unit == null || p.ActualValues == null || p.ActualValues.Count != 7 ||
+                if (!Regex.IsMatch(pair.Key, @"^C[0-9A-F]{2}\.[0-9A-F]{2}$") || p == null || !new[] { "I16", "U16", "I32", "U32" }.Contains(p.DataType) || p.Factor <= 0 || p.ValueRangeFrom > p.ValueRangeTo || p.Default < p.ValueRangeFrom || p.Default > p.ValueRangeTo || p.Unit == null || p.ActualValues == null || p.ActualValues.Count != 7 ||
                     Enumerable.Range(1, 7).Any(drive => !p.ActualValues.ContainsKey(drive.ToString(CultureInfo.InvariantCulture))))
                     throw new InvalidDataException(ui.T("A6Setup", "invalid_file"));
             }
@@ -168,6 +177,12 @@ namespace SimHub2SimRig.HMI
         }
 
         static decimal DisplayValue(A6SetupParameter parameter, long raw) { return raw / (decimal)parameter.Factor; }
+
+        string DisplayUnit(string unit)
+        {
+            string displayed = Regex.Replace(unit, @"^\s*\d+(?:[.,]\d+)?\s*", "");
+            return displayed.Length == 0 ? ui.T("A6Setup", "unit_none") : displayed;
+        }
 
         static long RawValue(DataGridViewRow row, int column)
         {
@@ -211,6 +226,7 @@ namespace SimHub2SimRig.HMI
         {
             if (reloading || e.RowIndex < 0 || e.ColumnIndex < 5) return;
             var row = table.Rows[e.RowIndex]; var state = (RowState)row.Tag;
+            if (state.Parameter.ReadOnly) return;
             long raw;
             if (!TryValue(row, row.Cells[e.ColumnIndex].Value, out raw)) return;
             state.Parameter.ActualValues[(e.ColumnIndex - 4).ToString(CultureInfo.InvariantCulture)] = raw;
@@ -223,8 +239,24 @@ namespace SimHub2SimRig.HMI
         {
             var cell = row.Cells[column]; var p = ((RowState)row.Tag).Parameter;
             bool differs = RawValue(row, column) != p.Default;
-            cell.Style.BackColor = cell.Style.SelectionBackColor = differs ? Color.Yellow : Color.White;
+            cell.Style.BackColor = cell.Style.SelectionBackColor = differs ? Color.Yellow : p.ReadOnly ? Color.WhiteSmoke : Color.White;
             cell.Style.ForeColor = cell.Style.SelectionForeColor = Color.Black;
+        }
+
+        void PaintSelectedDrive(object sender, PaintEventArgs e)
+        {
+            if (driveSelector.SelectedItem == null || table.Columns.Count < 12) return;
+            int column = (int)driveSelector.SelectedItem + 4;
+            Rectangle bounds = table.GetColumnDisplayRectangle(column, true);
+            var horizontal = table.Controls.OfType<HScrollBar>().FirstOrDefault();
+            var vertical = table.Controls.OfType<VScrollBar>().FirstOrDefault();
+            var viewport = new Rectangle(1, 1, table.ClientSize.Width - 2 - (vertical != null && vertical.Visible ? vertical.Width : 0),
+                table.ClientSize.Height - 2 - (horizontal != null && horizontal.Visible ? horizontal.Height : 0));
+            bounds.Y = viewport.Y; bounds.Height = viewport.Height;
+            bounds.Intersect(viewport);
+            if (bounds.Width < 4 || bounds.Height < 4) return;
+            using (var pen = new Pen(SystemColors.Highlight, 2))
+                e.Graphics.DrawRectangle(pen, bounds.X + 1, bounds.Y + 1, bounds.Width - 3, bounds.Height - 3);
         }
 
         void PaintCell(object sender, DataGridViewCellPaintingEventArgs e)
@@ -259,7 +291,7 @@ namespace SimHub2SimRig.HMI
             // A reload can trigger a paint while Rows.Add is still preparing a
             // row and its loaded-value state has not been attached yet.
             var state = row.Tag as RowState;
-            return state != null && RawValue(row, column) != state.Original[column - 5];
+            return state != null && !state.Parameter.ReadOnly && RawValue(row, column) != state.Original[column - 5];
         }
 
         bool MatchesFilters(DataGridViewRow row)
@@ -324,9 +356,22 @@ namespace SimHub2SimRig.HMI
             return image;
         }
 
-        async System.Threading.Tasks.Task DownloadParameters()
+        async System.Threading.Tasks.Task TransferParameters(bool uploading)
         {
             if (downloading || !CommitEdit()) return;
+            int drive = (int)driveSelector.SelectedItem;
+            A6ParameterValue[] edited = null;
+            if (uploading)
+            {
+                edited = table.Rows.Cast<DataGridViewRow>().Where(row => IsEdited(row, drive + 4)).Select(row => {
+                    string key = (string)row.Cells[0].Value;
+                    return new A6ParameterValue {
+                        Address = int.Parse(key.Substring(1, 2) + key.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+                        Value = RawValue(row, drive + 4), Is32Bit = ((RowState)row.Tag).Parameter.DataType.EndsWith("32", StringComparison.Ordinal)
+                    };
+                }).ToArray();
+                if (edited.Length == 0) { UpdateUploadAvailability(); return; }
+            }
             downloading = true; layout.Enabled = false; UseWaitCursor = true; Cursor = Cursors.WaitCursor;
             UpdateUploadAvailability();
             Exception failure = null;
@@ -334,11 +379,11 @@ namespace SimHub2SimRig.HMI
             try
             {
                 var reply = await ui.Call(new Request {
-                    Operation = "a6.parameters.download", ParameterGroup = selectedGroup.Length == 0 ? "ALL" : selectedGroup,
-                    Drive = (int)driveSelector.SelectedItem
+                    Operation = uploading ? "a6.parameters.upload" : "a6.parameters.download", ParameterGroup = selectedGroup.Length == 0 ? "ALL" : selectedGroup,
+                    Drive = drive, Parameters = edited
                 }, 600000);
                 if (reply.Message != "finished") throw new InvalidOperationException(ui.T("A6Setup", "invalid_completion"));
-                ReloadParameters();
+                ReloadParameters(uploading ? drive : 0);
                 completed = reply;
             }
             catch (Exception error) { failure = error; }
@@ -349,22 +394,45 @@ namespace SimHub2SimRig.HMI
             }
             ApplyFilters();
             if (failure != null && !IsDisposed)
-                ui.ShowMessage(this, ui.F("A6Setup", "download_failed", "error", ui.Message(failure.Message)), ui.T("A6Setup", "title"));
+                ui.ShowMessage(this, ui.F("A6Setup", uploading ? "upload_failed" : "download_failed", "error", ui.Message(failure.Message)), ui.T("A6Setup", "title"));
             else if (!IsDisposed && completed != null && completed.SkippedParameters != null && completed.SkippedParameters.Length > 0)
                 ui.ShowMessage(this, ui.F("A6Setup", "download_partial", "read", completed.ParametersRead, "drive", driveSelector.SelectedItem, "skipped", completed.SkippedParameters.Length,
                     "parameters", string.Join(ui.T("Formats", "list_separator"), completed.SkippedParameters.Take(20))), ui.T("A6Setup", "title"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
-        void ReloadParameters()
+        void ReloadParameters(int uploadedDrive = 0)
         {
             var data = Json.Read<A6SetupData>(ui.Config.PathFor("INI/A6.json"));
             ValidateCatalogue(data);
+            // Upload acknowledges one drive. Keep pending edits on other drives
+            // while taking the newly saved catalogue as the comparison baseline.
+            var pending = new Dictionary<string, Dictionary<int, long>>();
+            if (uploadedDrive != 0)
+                foreach (DataGridViewRow row in table.Rows)
+                {
+                    var values = new Dictionary<int, long>();
+                    for (int drive = 1; drive <= 7; drive++)
+                        if (drive != uploadedDrive && IsEdited(row, drive + 4)) values.Add(drive, RawValue(row, drive + 4));
+                    if (values.Count > 0) pending.Add((string)row.Cells[0].Value, values);
+                }
             reloading = true;
             table.SuspendLayout();
             try
             {
                 table.CancelEdit(); table.CurrentCell = null; table.Rows.Clear();
                 Populate(data);
+                foreach (DataGridViewRow row in table.Rows)
+                {
+                    Dictionary<int, long> values;
+                    if (!pending.TryGetValue((string)row.Cells[0].Value, out values)) continue;
+                    var parameter = ((RowState)row.Tag).Parameter;
+                    foreach (var value in values)
+                    {
+                        parameter.ActualValues[value.Key.ToString(CultureInfo.InvariantCulture)] = value.Value;
+                        row.Cells[value.Key + 4].Value = DisplayValue(parameter, value.Value);
+                        StyleValue(row, value.Key + 4);
+                    }
+                }
             }
             finally { reloading = false; table.ResumeLayout(); }
             ApplyFilters();

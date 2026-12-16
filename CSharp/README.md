@@ -113,20 +113,33 @@ Parameterschreiben und Speichern sowie nach dem Speicherbefehl einstellbar.
 A6.json und SetParameters verwenden unskalierte Registerwerte. Nur die HMI
 teilt Bereichsgrenzen, Default und Antriebswerte durch `Factor`; beim Editieren
 rechnet sie exakt in den ganzzahligen Rohwert zurück. `180 / 100` wird damit
-als `1,8` angezeigt. INIT verändert C00.06 nicht und setzt die übrigen Parameter,
-wenn C04.01 vom Zielwert abweicht. Zusätzlich setzt INIT für Achsen
-4–7 `C01.13 = 1` (interner Sollwert als Geschwindigkeitsvorsteuerung) und
-`C01.14 = 10 %`. In der INI stehen dafür `c01_13_axes_4_7 = 1` und
-`c01_14_axes_4_7 = 100`; der zweite Wert wird in Registereinheiten von `0,1 %`
-angegeben. Für Achsen 1–3 bleiben diese beiden Register unverändert.
+als `1,8` angezeigt. Wenn C04.01 bereits dem konfigurierten Zielwert entspricht,
+lädt INIT für die aktuelle Achse alle Werte aus `A6.json`, die vom jeweiligen
+Default abweichen. Geschrieben werden die unveränderten Rohwerte mit der zu
+`dataType` passenden Registerbreite. C00.22 ist als INI-Basiswert vorbelegt;
+ein abweichender JSON-Wert ersetzt diesen Eintrag. C0A ist aus dem JSON-Katalog
+entfernt; notwendige Kommunikationsregister werden weiterhin intern verwendet.
+`readOnly` übernimmt die Angabe aus der Handbuchspalte „Modification Mode“.
+Solche Status-/Rückmeldwerte bleiben sichtbar und werden weiterhin gelesen,
+aber bei INIT übersprungen. Die HMI sperrt ihre Eingabezellen und COM weist
+Uploadlisten mit schreibgeschützten Parametern vor dem ersten Schreibzugriff ab.
+
+Im A6-Dialog überträgt Upload alle editierten Parameter des ausgewählten Antriebs,
+auch außerhalb der sichtbaren Parametergruppe. COM führt PrepareParameters,
+SetParameters und FinalizeParameters mit `save=false` und `init=false` aus.
+Erst nach erfolgreichem Abschluss aktualisiert COM die Rohwerte dieser Achse
+atomar in A6.json. Die HMI lädt die Datei neu und entfernt die roten Rahmen der
+bestätigten Werte. Ausstehende Änderungen anderer Antriebe bleiben erhalten;
+bei Fehlern bleiben die editierten Werte für einen erneuten Versuch erhalten.
+
 Die übrigen Standardwerte erzeugen dieselben
 Telegramme wie bisher. Die neue Sektion
 muss beim Aktualisieren einer bestehenden COM-INI übernommen werden;
 ungültige Werte werden vor dem Öffnen der Ports zurückgewiesen.
 
 Bei jedem INIT wird für alle aktivierten Achsen geprüft, ob Parameter neu gesetzt
-werden müssen. Geschrieben wird nur, wenn der zuvor gelesene Wert von
-`C04.01` vom konfigurierten `c04_01` abweicht. Das ist kein Vergleich aller
+werden müssen. Weicht der zuvor gelesene Wert von `C04.01` vom konfigurierten
+`c04_01` ab, verwendet INIT die feste INI-Parameterliste. Das ist kein Vergleich aller
 Treiberparameter. `C04.11 = 0` zum Abschalten des Servos und die Speicherbefehle
 `C0A.05 = 1/0` bleiben feste Ablaufbefehle. Weggrenzen und Referenzoffset werden
 weiterhin aus `[motion_limits]` achsabhängig umgerechnet. Die eigentliche

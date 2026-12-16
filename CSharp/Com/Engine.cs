@@ -122,6 +122,7 @@ namespace SimHub2SimRig.Com
                 case "a6.setup.open": OpenA6Setup(request); break;
                 case "a6.setup.close": CloseA6Setup(request); break;
                 case "a6.parameters.download": return DownloadA6Parameters(request);
+                case "a6.parameters.upload": return UploadA6Parameters(request);
                 case "files": return new Reply { Ok = true, Files = Recordings.Files() };
                 case "preview": return new Reply { Ok = true, Samples = Recordings.Preview(request.FileName) };
                 case "initialize": EnsureIdleForInitialization(); Log.Write("INIT request received by HMI"); StartJob("Initialization", Initialize); break;
@@ -323,7 +324,7 @@ namespace SimHub2SimRig.Com
                 AxesTo(4, 7, 0); Timing.Sleep(1); WaitAxes(4, 7, false);
                 foreach (int a in Config.Enabled(4, 7)) Motion.Parameters(a, 200, 300, 300);
                 Timing.Sleep(.2); foreach (int a in Config.Enabled(1, 3)) Motion.PlannerStart(a);
-                if (home.Length > 0) AxesTo(1, 7, Config.RawMax);
+                // if (home.Length > 0) AxesTo(1, 7, Config.RawMax);
                 AxesTo(1, 7, Config.RawMax / 2);
                 foreach (int a in Config.Enabled()) Motion.Parameters(a, Config.SpeedRpm(a, Config.Axes[a - 1].Speed), 300, 300);
                 initialized = true; Log.Write("Initialization complete");
