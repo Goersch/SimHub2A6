@@ -83,7 +83,7 @@
                                                                    "ProfilesCycleMode":  0,
                                                                    "CurrentProfileGame":  {
                                                                                               "Family":  1,
-                                                                                              "CurrentGame":  "FH6"
+                                                                                              "CurrentGame":  "FH5"
                                                                                           },
                                                                    "Profiles":  [
                                                                                     {
@@ -3459,7 +3459,7 @@
                                                                                                   9
                                                                                               ]
                                                                                  },
-                                                        "LastChange":  "2026-12-15T14:55:42.6146087Z",
+                                                        "LastChange":  "2026-12-16T05:14:44.0740823Z",
                                                         "MotionTarget":  0
                                                     },
                         "SecondaryAutoMotionStateSettings":  {
@@ -3637,7 +3637,7 @@
                                                                                                            9
                                                                                                        ]
                                                                                           },
-                                                                 "LastChange":  "2026-12-15T14:55:42.6146087Z",
+                                                                 "LastChange":  "2026-12-16T05:14:44.0740823Z",
                                                                  "MotionTarget":  1
                                                              },
                         "QuickMotionTest":  {
@@ -3984,10 +3984,10 @@
                                                                                             "PrimaryOverflowPercent":  0.0,
                                                                                             "PitchOverflowPercent":  0.0,
                                                                                             "RollOverflowPercent":  0.0,
-                                                                                            "AngularSpikeLimiterHits":  0,
-                                                                                            "StrokeSpikeLimiterHits":  0,
-                                                                                            "AngularSpikeLimiterTime":  0.0,
-                                                                                            "StrokeSpikeLimiterTime":  0.0,
+                                                                                            "AngularSpikeLimiterHits":  9210,
+                                                                                            "StrokeSpikeLimiterHits":  125905,
+                                                                                            "AngularSpikeLimiterTime":  18.63361639999994,
+                                                                                            "StrokeSpikeLimiterTime":  111.21310770000073,
                                                                                             "MotionCompensationTopSwayAxis":  0.0,
                                                                                             "MotionCompensationFloorSwayAxis":  0.0,
                                                                                             "MotionCompensationExternalYaw":  null,
@@ -4119,7 +4119,7 @@
                         "ProfilesCycleMode":  0,
                         "CurrentProfileGame":  {
                                                    "Family":  1,
-                                                   "CurrentGame":  "FH6"
+                                                   "CurrentGame":  "FH5"
                                                },
                         "Profiles":  [
                                          {
