@@ -243,7 +243,7 @@ class ConfigAndMotionTests(unittest.TestCase):
             patch.object(SimHubCommands, "wait_for_homing") as wait_for_homing,
             patch.object(SimHubCommands, "axis_to_position"),
             patch.object(SimHubCommands, "wait_for_axis_to_reach_position"),
-            patch.object(SimHubCommands, "all_axis_to_position"),
+            patch.object(SimHubCommands, "all_axis_to_position") as move_all,
             patch.object(SimHubCommands.Leveling, "load_leveling_offsets", return_value=False),
             patch.object(SimHubCommands.time, "sleep"),
         ):
@@ -253,6 +253,7 @@ class ConfigAndMotionTests(unittest.TestCase):
             controller.start_homing.call_args_list,
             [call(2, ignore_status=True, trigger=False)],
         )
+        move_all.assert_called_once_with(SimHubCommands.maxPos // 2)
         controller.trigger_homing.assert_called_once_with(0)
         self.assertLess(
             controller.mock_calls.index(

@@ -525,11 +525,7 @@ def _run_initialization():
     for axis in enabled_axes(1, 3):
         motion_controller.planner_start(axis)
 
-    if axes_to_home:
-        logger.info("Moving to opposite position")
-        all_axis_to_position(maxPos)
-        logger.info("All axes reached opposite position")
-
+    # Match the C# startup sequence: center directly without a full-stroke move.
     logger.info("Centering all axes")
     all_axis_to_position(int(maxPos/2))
     logger.info("All axes centered")

@@ -24,8 +24,15 @@ namespace SimHub2SimRig.Tests
                 var upload = Descendants(form).OfType<Button>().Single(control => control.Name == "uploadParameters");
                 Func<string, DataGridViewRow> rowFor = key => grid.Rows.Cast<DataGridViewRow>().Single(row => (string)row.Cells[0].Value == key);
                 Action<int> clickHeader = column => {
-                    Rectangle bounds = grid.GetCellDisplayRectangle(column, -1, false);
+                    // Finish pending layout after filtering before targeting a native click.
+                    Application.DoEvents();
+                    if (!grid.Columns[column].Displayed) grid.FirstDisplayedScrollingColumnIndex = column;
+                    Rectangle bounds = grid.GetCellDisplayRectangle(column, -1, true);
+                    var hit = grid.HitTest(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+                    Equal(DataGridViewHitTestType.ColumnHeader, hit.Type, "Header is visible");
+                    Equal(column, hit.ColumnIndex, "Click targets the requested column");
                     var point = new IntPtr((bounds.Left + bounds.Width / 2) | ((bounds.Top + bounds.Height / 2) << 16));
+                    A6SendMessage(grid.Handle, 0x0200, IntPtr.Zero, point); // WM_MOUSEMOVE before button down
                     A6SendMessage(grid.Handle, 0x0201, new IntPtr(1), point);
                     A6SendMessage(grid.Handle, 0x0202, IntPtr.Zero, point);
                     Application.DoEvents();

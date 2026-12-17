@@ -26,7 +26,7 @@ namespace SimHub2SimRig.HMI
             this.ui = ui; Text = ui.T("Analysis", "title"); Font = new Font("Segoe UI", 9); Size = new Size(1350, 780); MinimumSize = new Size(1000, 600); StartPosition = FormStartPosition.CenterParent;
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, Padding = new Padding(16) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 235)); layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 100)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 65)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 45)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); Controls.Add(layout);
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 100)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 65)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); Controls.Add(layout);
             files.Dock = DockStyle.Fill; files.SelectedIndexChanged += async (s, e) => await LoadPreview(); layout.Controls.Add(files, 0, 0); layout.SetRowSpan(files, 5);
             var selectors = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true };
             selectors.Controls.Add(UiContext.Button(ui.T("Analysis", "deselect_all_axes"), () => { foreach (var a in axes) a.Checked = false; }));
@@ -38,7 +38,8 @@ namespace SimHub2SimRig.HMI
             string[] keys = { "signal_target", "signal_calculated_actual", "signal_actual", "signal_ground_deviation" };
             for (int i = 0; i < 4; i++) { signals[i] = new CheckBox { Text = ui.T("Analysis", keys[i]), Checked = i == 0, AutoSize = true }; signals[i].CheckedChanged += (s, e) => Draw(); signalFlow.Controls.Add(signals[i]); }
             layout.Controls.Add(signalFlow, 1, 2);
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill };
+            // Let wrapped playback controls take height from the chart at narrow widths.
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
             play = UiContext.Button(ui.T("Analysis", "play"), async () => {
                 if (files.SelectedItem == null) return;
                 await ui.Command(this, new Request { Operation = "playback.play", FileName = (string)files.SelectedItem, Axes = Enumerable.Range(1, 7).Where(a => axes[a - 1].Checked).ToArray() });
@@ -47,7 +48,7 @@ namespace SimHub2SimRig.HMI
             stop = UiContext.Button(ui.T("Analysis", "stop"), async () => await ui.Command(this, new Request { Operation = "playback.stop" }));
             buttons.Controls.AddRange(new Control[] { play, pause, stop });
             int[] deltas = { -60, -10, 10, 60 };
-            for (int i = 0; i < 4; i++) { int delta = deltas[i]; seek[i] = UiContext.Button(ui.F("Analysis", "seek", "seconds", delta), async () => await ui.Command(this, new Request { Operation = "playback.seek", Seconds = delta })); seek[i].MinimumSize = new Size(60, 32); buttons.Controls.Add(seek[i]); }
+            for (int i = 0; i < 4; i++) { int delta = deltas[i]; seek[i] = UiContext.Button(ui.F("Analysis", "seek", "seconds", delta), async () => await ui.Command(this, new Request { Operation = "playback.seek", Seconds = delta })); seek[i].MinimumSize = new Size(60, 32); seek[i].Width = 60; buttons.Controls.Add(seek[i]); }
             layout.Controls.Add(buttons, 1, 3); status.AutoSize = true; layout.Controls.Add(status, 1, 4);
             Shown += async (s, e) => {
                 try
