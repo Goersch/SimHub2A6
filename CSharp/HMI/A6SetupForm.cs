@@ -115,8 +115,9 @@ namespace SimHub2SimRig.HMI
             table.CellPainting += PaintCell;
             table.Paint += PaintSelectedDrive;
             table.Scroll += (s, e) => table.Invalidate();
-            table.ColumnHeaderMouseClick += (s, e) => {
-                if (!downloading && e.Button == MouseButtons.Left && e.ColumnIndex >= 5 && CommitEdit())
+            // Select from the pressed header before focus or capture can change on mouse-up.
+            table.CellMouseDown += (s, e) => {
+                if (!downloading && e.RowIndex == -1 && e.Button == MouseButtons.Left && e.ColumnIndex >= 5 && CommitEdit())
                     driveSelector.SelectedItem = e.ColumnIndex - 4;
             };
             layout.Controls.Add(table, 0, 1);

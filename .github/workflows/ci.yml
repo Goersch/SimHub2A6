@@ -21,11 +21,29 @@ jobs:
             Python/requirements-dev.txt
       - name: Install dependencies
         run: python -m pip install -r Python/requirements.txt -r Python/requirements-dev.txt
+      - name: Provide a local-only room light for tests and reference generation
+        shell: python
+        run: |
+          with open("INI/room_light.ini", "x", encoding="utf-8") as config:
+              config.write("[room_light]\nuri=http://127.0.0.1:1/{status}\nrequest_timeout_s=1\n")
       - name: Run tests
         run: python CSharp/Tests/run_python_tests.py
       - name: Build C# applications and compare Python Modbus telegrams
         shell: powershell
         run: ./CSharp/build.ps1 -Test
+      - name: Report failed C# test groups
+        if: failure() && hashFiles('CSharp/Tests/test-results.json') != ''
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+
+          report = Path("CSharp/Tests/test-results.json")
+          for group in json.loads(report.read_text(encoding="utf-8-sig"))["Results"]:
+              if not group["Passed"]:
+                  details = " ".join(group["Error"].splitlines()[:3])
+                  message = f'{group["Name"]} — {details}'.replace("%", "%25")
+                  print(f"::error::{message}")
       - name: Run Ruff
         run: python -m ruff check --config Python/pyproject.toml Python CSharp/Tests
       - name: Run Pyright

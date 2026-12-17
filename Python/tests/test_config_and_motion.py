@@ -1,4 +1,5 @@
 import unittest
+from configparser import ConfigParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, call, patch
@@ -14,6 +15,23 @@ from Python.LIB.config import (
     ConfigurationError,
     load_configuration,
 )
+
+
+def load_test_config(overrides):
+    parser = ConfigParser(interpolation=None)
+    parser.read(CONFIG_PATH, encoding="utf-8")
+    for section, options in overrides.items():
+        parser[section].update(options)
+    with TemporaryDirectory() as directory:
+        test_ini = Path(directory) / "test.ini"
+        with test_ini.open("w", encoding="utf-8") as stream:
+            parser.write(stream)
+        return load_configuration(test_ini)
+
+
+def planner_call(axis, rpm):
+    settings = RIG_CONFIG.axis(axis)
+    return call(axis, rpm, settings.acc_time_ms, settings.dec_time_ms)
 
 
 class ConfigAndMotionTests(unittest.TestCase):
@@ -65,14 +83,7 @@ class ConfigAndMotionTests(unittest.TestCase):
         self.assertEqual(len(shared_parameters), 1)
 
     def test_axis_acceleration_times_come_from_ini(self):
-        source = CONFIG_PATH.read_text(encoding="utf-8")
-        with TemporaryDirectory() as directory:
-            test_ini = Path(directory) / "axis_times.ini"
-            test_ini.write_text(
-                source.replace("accTime = 400", "accTime = 425", 1),
-                encoding="utf-8",
-            )
-            loaded = load_configuration(test_ini)
+        loaded = load_test_config({"axis_1": {"accTime": "425", "decTime": "400"}})
 
         self.assertEqual(loaded.rig.axis(1).acc_time_ms, 425)
         self.assertEqual(loaded.rig.axis(1).dec_time_ms, 400)
@@ -213,17 +224,10 @@ class ConfigAndMotionTests(unittest.TestCase):
                 load_configuration(com_path, hmi_path)
 
     def test_disabled_axes_are_removed_from_active_modbus_connections(self):
-        source = CONFIG_PATH.read_text(encoding="utf-8")
-        with TemporaryDirectory() as directory:
-            test_ini = Path(directory) / "three_axes.ini"
-            test_ini.write_text(
-                source.replace(
-                    "[axes_4_7]\naxes = 4, 5, 6, 7\nenabled = yes",
-                    "[axes_4_7]\naxes = 4, 5, 6, 7\nenabled = no",
-                ),
-                encoding="utf-8",
-            )
-            loaded = load_configuration(test_ini)
+        loaded = load_test_config({
+            "axes_4_7": {"enabled": "no"},
+            "modbus_connection_1": {"port": "COM9"},
+        })
 
         self.assertEqual(
             [(connection.port, connection.axes) for connection in loaded.modbus.connections],
@@ -239,7 +243,7 @@ class ConfigAndMotionTests(unittest.TestCase):
             patch.object(SimHubCommands, "wait_for_homing") as wait_for_homing,
             patch.object(SimHubCommands, "axis_to_position"),
             patch.object(SimHubCommands, "wait_for_axis_to_reach_position"),
-            patch.object(SimHubCommands, "all_axis_to_position"),
+            patch.object(SimHubCommands, "all_axis_to_position") as move_all,
             patch.object(SimHubCommands.Leveling, "load_leveling_offsets", return_value=False),
             patch.object(SimHubCommands.time, "sleep"),
         ):
@@ -249,6 +253,7 @@ class ConfigAndMotionTests(unittest.TestCase):
             controller.start_homing.call_args_list,
             [call(2, ignore_status=True, trigger=False)],
         )
+        move_all.assert_called_once_with(SimHubCommands.maxPos // 2)
         controller.trigger_homing.assert_called_once_with(0)
         self.assertLess(
             controller.mock_calls.index(
@@ -314,10 +319,7 @@ class ConfigAndMotionTests(unittest.TestCase):
         )
         self.assertEqual(
             controller.planner_set_parameters.call_args_list,
-            [
-                call(axis, 75, 400, 400)
-                for axis in range(4, 8)
-            ],
+            [planner_call(axis, 75) for axis in range(4, 8)],
         )
         self.assertEqual(
             controller.set_servo_enabled.call_args_list,
@@ -365,7 +367,7 @@ class ConfigAndMotionTests(unittest.TestCase):
         controller.planner_start.assert_called_once_with(2, 12.0)
         self.assertEqual(
             controller.planner_set_parameters.call_args_list,
-            [call(2, 100, 400, 400), call(2, 100, 400, 400)],
+            [planner_call(2, 100)] * 2,
         )
 
     def test_grease_preparation_starts_only_missing_maintenance_planners(self):
@@ -463,7 +465,7 @@ class ConfigAndMotionTests(unittest.TestCase):
 
         self.assertEqual(
             controller.planner_set_parameters.call_args_list,
-            [call(1, 100, 400, 400), call(3, 100, 400, 400)],
+            [planner_call(1, 100), planner_call(3, 100)],
         )
 
     def test_maintenance_rejects_movement_when_an_axis_is_not_homed(self):
