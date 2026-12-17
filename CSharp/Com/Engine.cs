@@ -294,7 +294,11 @@ namespace SimHub2SimRig.Com
             Log.Write(activity + ": " + failure.Message);
             // Closing Com must interrupt the delay and release any ports that
             // were already opened before this port failed.
-            if (Stop.Wait(TimeSpan.FromSeconds(10))) throw new OperationCanceledException();
+            // Windows waits may expire early relative to the monotonic clock.
+            double deadline = Timing.Now + 10;
+            double remaining;
+            while ((remaining = deadline - Timing.Now) > 0)
+                if (Stop.Wait((int)Math.Ceiling(remaining * 1000))) throw new OperationCanceledException();
             activity = "Initialization"; error = "";
             Log.Write("Retrying COM port " + bus.Port);
         }
