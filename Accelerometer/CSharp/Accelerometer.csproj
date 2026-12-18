@@ -7,6 +7,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <LangVersion>5</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ApplicationIcon>..\Assets\Accelerometer.ico</ApplicationIcon>
   </PropertyGroup>
   <Import Project="..\..\CSharp\Framework.Build.props" />
   <ItemGroup>

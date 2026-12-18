@@ -1,0 +1,9 @@
+{
+  "generator": "Built-in image_gen",
+  "source": "Accelerometer.png",
+  "icon": "Accelerometer.ico",
+  "sizes": [16, 20, 24, 32, 40, 48, 64, 96, 128, 256],
+  "converter": "Build-ApplicationIcon.ps1",
+  "transparent_background": true,
+  "prompt": "Use case: logo-brand. Asset type: Windows desktop application icon for a 3-axis accelerometer and vibration measurement tool. Create one polished square icon, not an icon sheet or mockup. Center a clear 3-axis sensor/gyroscope symbol with a compact measurement chip, all inside a deep navy rounded-square badge. Match a professional engineering app with cyan and steel-blue accents. Strong simple silhouette and generous internal spacing that remain readable at 16 and 32 pixels. Restrained premium dimensional finish, crisp edges, subtle cyan light, high contrast, beautiful at larger sizes without fine mechanical clutter. Rounded-square badge fills about 90 percent of image; surrounding corners truly transparent, no external shadow or cast shadow. No text, letters, numerals, watermark, border frame, background scenery, or extra icons."
+}
