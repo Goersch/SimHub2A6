@@ -17,7 +17,7 @@ namespace SimHub2SimRig.Shared
             string path = Path.Combine(directory, LocalFileName);
             if (File.Exists(path)) return path;
 
-            string template = Path.Combine(directory, TemplateFileName);
+            string template = Path.Combine(directory, "Templates", TemplateFileName);
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {

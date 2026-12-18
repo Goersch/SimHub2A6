@@ -1,6 +1,7 @@
 import unittest
-from configparser import ConfigParser, Error as ConfigParserError
 from concurrent.futures import ThreadPoolExecutor
+from configparser import ConfigParser
+from configparser import Error as ConfigParserError
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -9,14 +10,15 @@ from unittest.mock import MagicMock, call, patch
 from Python import Maintenance, SimHubCommands
 from Python.LIB.a6_motion import app_units_from_mm, rpm_from_mm_per_second
 from Python.LIB.config import (
-    CONFIG_PATH,
-    MODBUS_CONFIG_PATH,
-    RIG_CONFIG_PATH,
     A6_CONFIG_PATH,
+    CONFIG_PATH,
     GREASE_CONFIG,
     HMI_CONFIG_PATH,
+    INI_DIR,
     MODBUS_CONFIG,
+    MODBUS_CONFIG_PATH,
     RIG_CONFIG,
+    RIG_CONFIG_PATH,
     ConfigurationError,
     load_configuration,
 )
@@ -24,9 +26,11 @@ from Python.LIB.config import (
 
 def copy_com_configs(directory):
     paths = []
+    templates = Path(directory) / "Templates"
+    templates.mkdir(exist_ok=True)
     for source in (CONFIG_PATH, MODBUS_CONFIG_PATH, RIG_CONFIG_PATH, A6_CONFIG_PATH):
         target = Path(directory) / source.name
-        copyfile(source.with_suffix(".template.ini"), target)
+        copyfile(INI_DIR / "Templates" / source.with_suffix(".template.ini").name, target)
         paths.append(target)
     return paths
 
@@ -51,18 +55,86 @@ def planner_call(axis, rpm):
 
 
 class ConfigAndMotionTests(unittest.TestCase):
+    def test_motion_raw_max_uses_simhub_position_max(self):
+        config = load_test_config({"simhub": {"position_max": "120000"}})
+        self.assertEqual(config.simhub.position_max, 120000)
+        parser = ConfigParser(interpolation=None)
+        parser.read(INI_DIR / "Templates" / RIG_CONFIG_PATH.with_suffix(".template.ini").name, encoding="utf-8")
+        self.assertFalse(parser.has_section("motion_limits"))
+
+    def test_reference_conversion_parameters_are_loaded_from_control(self):
+        config = load_test_config({
+            "control": {
+                "reference_spindle_pitch_mm": "20",
+                "reference_app_units_per_mm": "250",
+            },
+        })
+
+        self.assertEqual(config.control.reference_spindle_pitch_mm, 20)
+        self.assertEqual(config.control.reference_app_units_per_mm, 250)
+
+    def test_move_and_maintenance_parameters_use_their_own_settings(self):
+        config = load_test_config({
+            "control": {
+                "move_rpm": "125",
+                "move_accel_ms": "350",
+                "move_decel_ms": "450",
+            },
+            "maintenance": {
+                "maintenance_middle_rpm": "110",
+                "maintenance_hub_rpm": "80",
+            },
+        })
+
+        self.assertEqual(
+            (
+                config.a6.move_rpm,
+                config.a6.move_accel_ms,
+                config.a6.move_decel_ms,
+            ),
+            (125, 350, 450),
+        )
+        self.assertEqual(
+            (
+                config.maintenance.maintenance_middle_rpm,
+                config.maintenance.maintenance_hub_rpm,
+            ),
+            (110, 80),
+        )
+        parser = ConfigParser(interpolation=None)
+        parser.read(
+            INI_DIR / "Templates" / CONFIG_PATH.with_suffix(".template.ini").name,
+            encoding="utf-8",
+        )
+        self.assertFalse(parser.has_option("control", "center_rpm"))
+        self.assertFalse(parser.has_option("control", "center_accel_ms"))
+        self.assertFalse(parser.has_option("control", "center_decel_ms"))
+        self.assertFalse(parser.has_option("control", "maintenance_middle_rpm"))
+        self.assertFalse(parser.has_option("control", "maintenance_hub_rpm"))
+
+    def test_hub_axis_range_and_homing_timeout_use_their_own_sections(self):
+        config = load_test_config({
+            "rig": {"hub_axis_from": "4", "hub_axis_to": "7"},
+            "HOMING": {"homing_wait_timeout_s": "75"},
+        })
+
+        self.assertEqual((config.rig.hub_axis_from, config.rig.hub_axis_to), (4, 7))
+        self.assertEqual(config.a6.homing_wait_timeout_s, 75)
+
     def test_com_templates_initialize_missing_files_and_preserve_local_settings(self):
         with TemporaryDirectory() as directory:
             sources = (CONFIG_PATH, MODBUS_CONFIG_PATH, RIG_CONFIG_PATH, A6_CONFIG_PATH)
+            templates = Path(directory) / "Templates"
+            templates.mkdir()
             for source in sources:
-                copyfile(source.with_suffix(".template.ini"), Path(directory) / source.with_suffix(".template.ini").name)
+                copyfile(INI_DIR / "Templates" / source.with_suffix(".template.ini").name, templates / source.with_suffix(".template.ini").name)
             general = Path(directory) / CONFIG_PATH.name
             with ThreadPoolExecutor(max_workers=8) as pool:
                 configs = list(pool.map(lambda _: load_configuration(general), range(8)))
             self.assertTrue(all(config.modbus.baud == 115200 for config in configs))
             for source in sources:
                 local = Path(directory) / source.name
-                template = local.with_suffix(".template.ini")
+                template = Path(directory) / "Templates" / local.with_suffix(".template.ini").name
                 self.assertEqual(local.read_bytes(), template.read_bytes())
                 local.write_text(local.read_text(encoding="utf-8") + "\n; local settings\n", encoding="utf-8")
                 existing = local.read_bytes()
@@ -71,7 +143,7 @@ class ConfigAndMotionTests(unittest.TestCase):
                 self.assertEqual(existing, local.read_bytes())
             missing = Path(directory) / MODBUS_CONFIG_PATH.name
             missing.unlink()
-            missing.with_suffix(".template.ini").write_text("invalid template", encoding="utf-8")
+            (Path(directory) / "Templates" / missing.with_suffix(".template.ini").name).write_text("invalid template", encoding="utf-8")
             with self.assertRaises(ConfigParserError):
                 load_configuration(general)
             self.assertFalse(missing.exists())
@@ -119,7 +191,7 @@ class ConfigAndMotionTests(unittest.TestCase):
         self.assertEqual(CONTROL_CONFIG.actual_position_poll_interval_s, 0.05)
 
     def test_axes_four_to_seven_share_one_parameter_section(self):
-        source = RIG_CONFIG_PATH.with_suffix(".template.ini").read_text(encoding="utf-8")
+        source = (INI_DIR / "Templates" / RIG_CONFIG_PATH.with_suffix(".template.ini").name).read_text(encoding="utf-8")
         self.assertIn("[axis_4_7]", source)
         self.assertNotIn("[axis_4]", source)
 
@@ -128,7 +200,9 @@ class ConfigAndMotionTests(unittest.TestCase):
             (
                 axis.enabled,
                 axis.spindle_pitch_mm,
-                axis.stroke_mm,
+                axis.minimum_mm,
+                axis.maximum_mm,
+                axis.homing_mm,
                 axis.zero_offset_mm,
                 axis.speed_mm_s,
                 axis.acc_time_ms,
@@ -137,6 +211,57 @@ class ConfigAndMotionTests(unittest.TestCase):
             for axis in grouped_axes
         }
         self.assertEqual(len(shared_parameters), 1)
+
+    def test_travel_limits_and_homing_offset_are_configured_per_axis_definition(self):
+        config = load_test_config({
+            "axis_1": {
+                "minimum_mm": "-80",
+                "maximum_mm": "140",
+                "homing_mm": "-70",
+            },
+            "axis_4_7": {
+                "minimum_mm": "-60",
+                "maximum_mm": "110",
+                "homing_mm": "-50",
+            },
+        })
+
+        self.assertEqual(
+            (config.rig.axis(1).minimum_mm, config.rig.axis(1).maximum_mm, config.rig.axis(1).homing_mm),
+            (-80, 140, -70),
+        )
+        for axis_id in range(4, 8):
+            axis = config.rig.axis(axis_id)
+            self.assertEqual(
+                (axis.minimum_mm, axis.maximum_mm, axis.homing_mm),
+                (-60, 110, -50),
+            )
+        self.assertEqual(
+            config.rig.axis(1).maximum_mm - config.rig.axis(1).minimum_mm,
+            220,
+        )
+
+    def test_motion_scaling_uses_each_axis_minimum_and_maximum(self):
+        rig = load_test_config({
+            "axis_1": {
+                "minimum_mm": "-80",
+                "maximum_mm": "140",
+            },
+            "axis_4_7": {
+                "minimum_mm": "-60",
+                "maximum_mm": "90",
+            },
+        }).rig
+        with (
+            patch.object(SimHubCommands, "RIG_CONFIG", rig),
+            patch.object(SimHubCommands, "zeroOffset", [0.0] * 7),
+            patch.object(SimHubCommands, "levelingOffset", [0.0] * 7),
+            patch.object(SimHubCommands, "maxPos", 120_000),
+        ):
+            self.assertEqual(SimHubCommands.target_position_mm(1, 0), -80)
+            self.assertEqual(SimHubCommands.target_position_mm(1, 120_000), 140)
+            self.assertEqual(SimHubCommands.target_position_mm(4, 0), -60)
+            self.assertEqual(SimHubCommands.target_position_mm(4, 120_000), 90)
 
     def test_axis_acceleration_times_come_from_ini(self):
         loaded = load_test_config({"axis_1": {"accTime": "425", "decTime": "400"}})
@@ -261,7 +386,7 @@ class ConfigAndMotionTests(unittest.TestCase):
             com_path = Path(directory) / "Com.ini"
             hmi_path = Path(directory) / "HMI.ini"
             com_path.write_text(
-                CONFIG_PATH.with_suffix(".template.ini").read_text(encoding="utf-8").replace(
+                (INI_DIR / "Templates" / CONFIG_PATH.with_suffix(".template.ini").name).read_text(encoding="utf-8").replace(
                     "axis_status_refresh_ms = 1000", "axis_status_refresh_ms = 1500"
                 ),
                 encoding="utf-8",
@@ -568,7 +693,7 @@ class ConfigAndMotionTests(unittest.TestCase):
         wait_for_homing.assert_called_once_with(4, 7)
         self.assertEqual(
             state.previous_positions[3:7],
-            [RIG_CONFIG.limits.homing_mm] * 4,
+            [RIG_CONFIG.axis(axis).homing_mm for axis in range(4, 8)],
         )
 
     def test_maintenance_homing_status_checks_all_groups(self):
@@ -604,7 +729,7 @@ class ConfigAndMotionTests(unittest.TestCase):
         )
         controller.trigger_homing.assert_not_called()
         wait_for_homing.assert_called_once_with(2, 2)
-        self.assertEqual(state.previous_positions[1], RIG_CONFIG.limits.homing_mm)
+        self.assertEqual(state.previous_positions[1], RIG_CONFIG.axis(2).homing_mm)
 
     def test_shutdown_disconnects_when_safe_positioning_fails(self):
         controller = MagicMock()

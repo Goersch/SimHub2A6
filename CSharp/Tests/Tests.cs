@@ -336,7 +336,8 @@ namespace SimHub2SimRig.Tests
             Sample[] preview = recordings.Preview("large.csv"); Check(preview.Length <= 6000, "Preview memory bound"); Near(0, preview[0].Seconds, "Preview start"); Near(249.99, preview.Last().Seconds, "Preview end");
             for (int a = 1; a <= 7; a++) for (int raw = 0; raw <= config.RawMax; raw += 997)
             {
-                double offset = -1.2345, mm = config.Axes[a - 1].Stroke / config.RawMax * raw - config.Axes[a - 1].Stroke / 2 + offset;
+                var axis = config.Axes[a - 1];
+                double offset = -1.2345, mm = (axis.Maximum - axis.Minimum) / config.RawMax * raw + axis.Minimum + offset;
                 Equal(raw, Playback.RawFromTarget(config, a, mm, offset), "Playback zero/leveling inverse");
             }
         }
@@ -881,10 +882,12 @@ namespace SimHub2SimRig.Tests
         static string Prepare(string repository)
         {
             string dir = Path.Combine(repository, "CSharp", "Tests", "work", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(Path.Combine(dir, "INI"));
+            string templateDirectory = Path.Combine(dir, "INI", "Templates");
+            Directory.CreateDirectory(templateDirectory);
             foreach (string file in new[] { Configuration.ModbusFileName, Configuration.RigFileName, Configuration.A6FileName, Configuration.FileName })
             {
                 string template = ComConfigurationFiles.TemplateFileName(file);
-                File.Copy(Path.Combine(repository, "INI", template), Path.Combine(dir, "INI", template));
+                File.Copy(Path.Combine(repository, "INI", "Templates", template), Path.Combine(templateDirectory, template));
             }
             ComConfigurationFiles.EnsureLocal(dir);
             string ini = File.ReadAllText(Path.Combine(dir, "INI", Configuration.FileName));
@@ -895,7 +898,7 @@ namespace SimHub2SimRig.Tests
             File.Copy(Path.Combine(repository, "INI", "Language.ini"), Path.Combine(dir, "INI", "Language.ini"));
             // A clean checkout contains only the versioned template, never the
             // ignored local drive readings. Bootstrap exactly as HMI/COM do.
-            File.Copy(Path.Combine(repository, "INI", A6ParameterFiles.TemplateFileName), Path.Combine(dir, "INI", A6ParameterFiles.TemplateFileName));
+            File.Copy(Path.Combine(repository, "INI", "Templates", A6ParameterFiles.TemplateFileName), Path.Combine(templateDirectory, A6ParameterFiles.TemplateFileName));
             A6ParameterFiles.EnsureLocal(dir);
             return dir;
         }

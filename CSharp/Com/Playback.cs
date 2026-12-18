@@ -54,7 +54,7 @@ namespace SimHub2SimRig.Com
         }
         public static int RawFromTarget(Configuration config, int axis, double target, double offset)
         {
-            var a = config.Axes[axis - 1]; double value = Math.Round((target - offset + a.Stroke / 2) / a.Stroke * config.RawMax, MidpointRounding.ToEven);
+            var a = config.Axes[axis - 1]; double value = Math.Round((target - offset - a.Minimum) / (a.Maximum - a.Minimum) * config.RawMax, MidpointRounding.ToEven);
             return (int)Math.Max(0, Math.Min(config.RawMax, value));
         }
         void Run(string name, int[] axes)

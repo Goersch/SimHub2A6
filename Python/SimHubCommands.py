@@ -13,7 +13,13 @@ from . import Grease, Leveling
 from .LIB.a6_motion import rpm_from_mm_per_second
 from .LIB.a6_motion_controller import motion_controller
 from .LIB.a6_simu import a6_simulator
-from .LIB.config import CONTROL_CONFIG, RIG_CONFIG, SIMHUB_CONFIG
+from .LIB.config import (
+    A6_CONFIG,
+    CONTROL_CONFIG,
+    MAINTENANCE_CONFIG,
+    RIG_CONFIG,
+    SIMHUB_CONFIG,
+)
 from .LIB.logging_config import get_logger
 
 logger = get_logger("simhub.commands")
@@ -21,13 +27,13 @@ logger = get_logger("simhub.commands")
 AXIS_COUNT = RIG_CONFIG.axis_count
 MAX_AXIS = len(RIG_CONFIG.axes)
 ENABLED_AXES = [int(axis.enabled) for axis in RIG_CONFIG.axes]
-MAX_STROKE_MM = [axis.stroke_mm for axis in RIG_CONFIG.axes]
+MAX_STROKE_MM = [axis.maximum_mm - axis.minimum_mm for axis in RIG_CONFIG.axes]
 ZERO_OFFSET_MM = [axis.zero_offset_mm for axis in RIG_CONFIG.axes]
 levelingOffset = Leveling.levelingOffset
 SPEED_MM_S = [axis.speed_mm_s for axis in RIG_CONFIG.axes]
 ACC_TIME_MS = [axis.acc_time_ms for axis in RIG_CONFIG.axes]
 DEC_TIME_MS = [axis.dec_time_ms for axis in RIG_CONFIG.axes]
-MAX_RAW_POSITION = RIG_CONFIG.limits.raw_position_max
+MAX_RAW_POSITION = SIMHUB_CONFIG.position_max
 
 # Compatibility aliases for existing UI/service modules.
 axisCount = AXIS_COUNT
@@ -39,20 +45,20 @@ maxSpeed = SPEED_MM_S
 accTime = ACC_TIME_MS
 decTime = DEC_TIME_MS
 maxPos = MAX_RAW_POSITION
-HUB_AXIS_FROM = CONTROL_CONFIG.hub_axis_from
-HUB_AXIS_TO = CONTROL_CONFIG.hub_axis_to
+HUB_AXIS_FROM = RIG_CONFIG.hub_axis_from
+HUB_AXIS_TO = RIG_CONFIG.hub_axis_to
 HUB_STATUS_POLL_INTERVAL = CONTROL_CONFIG.hub_status_poll_interval_s
 DYNAMIC_ACCEL_STEP_MS = CONTROL_CONFIG.dynamic_accel_step_ms
 DYNAMIC_PARAMETER_UPDATE_INTERVAL_S = (
     CONTROL_CONFIG.dynamic_parameter_update_interval_s
 )
-CENTER_RPM = CONTROL_CONFIG.center_rpm
-CENTER_ACCEL_MS = CONTROL_CONFIG.center_accel_ms
-CENTER_DECEL_MS = CONTROL_CONFIG.center_decel_ms
-MAINTENANCE_MIDDLE_RPM = CONTROL_CONFIG.maintenance_middle_rpm
-MAINTENANCE_HUB_RPM = CONTROL_CONFIG.maintenance_hub_rpm
+MOVE_RPM = A6_CONFIG.move_rpm
+MOVE_ACCEL_MS = A6_CONFIG.move_accel_ms
+MOVE_DECEL_MS = A6_CONFIG.move_decel_ms
+MAINTENANCE_MIDDLE_RPM = MAINTENANCE_CONFIG.maintenance_middle_rpm
+MAINTENANCE_HUB_RPM = MAINTENANCE_CONFIG.maintenance_hub_rpm
 AXIS_WAIT_TIMEOUT_S = CONTROL_CONFIG.axis_wait_timeout_s
-HOMING_WAIT_TIMEOUT_S = CONTROL_CONFIG.homing_wait_timeout_s
+HOMING_WAIT_TIMEOUT_S = A6_CONFIG.homing_wait_timeout_s
 WAIT_POLL_INTERVAL_S = CONTROL_CONFIG.wait_poll_interval_s
 SHUTDOWN_CENTER_SETTLE_S = 2.0
 
@@ -148,12 +154,12 @@ def center_all_axes():
     with runtime_state.position_lock:
         for axis in enabled_axes():
             # A6_planner_set_parameters converts the requested motor speed
-            # internally with pitch_rpm_from_rpm(axis, CENTER_RPM).
+            # internally with pitch_rpm_from_rpm(axis, MOVE_RPM).
             motion_controller.planner_set_parameters(
                 axis,
-                CENTER_RPM,
-                CENTER_ACCEL_MS,
-                CENTER_DECEL_MS,
+                MOVE_RPM,
+                MOVE_ACCEL_MS,
+                MOVE_DECEL_MS,
             )
         all_axis_to_position(int(maxPos / 2))
 
@@ -313,7 +319,7 @@ def home_axes_for_maintenance(first_axis:int, last_axis:int):
             motion_controller.trigger_homing(0)
         wait_for_homing(first_axis, last_axis)
         for axis in requested_axes:
-            runtime_state.previous_positions[axis - 1] = RIG_CONFIG.limits.homing_mm
+            runtime_state.previous_positions[axis - 1] = RIG_CONFIG.axis(axis).homing_mm
             runtime_state.previous_raw_positions[axis - 1] = SIMHUB_CONFIG.position_min
 
 
@@ -345,9 +351,9 @@ def _center_hub_axes_after_fault(hub_axes):
         try:
             motion_controller.planner_set_parameters(
                 axis,
-                CENTER_RPM,
-                CENTER_ACCEL_MS,
-                CENTER_DECEL_MS,
+                MOVE_RPM,
+                MOVE_ACCEL_MS,
+                MOVE_DECEL_MS,
             )
             position_updated |= go_to_pos(axis, center_position, trigger=False)
         except Exception:
@@ -625,7 +631,9 @@ def _CAN_BE_DELETED_handle_pos(axis:int, value:int):
     go_to_pos(axis,value)
 
 def target_position_mm(axis:int, value:int):
-    pos = maxStroke[axis - 1] / maxPos * value - maxStroke[axis - 1] / 2
+    config = RIG_CONFIG.axis(axis)
+    span = config.maximum_mm - config.minimum_mm
+    pos = span / maxPos * value + config.minimum_mm
     pos += zeroOffset[axis - 1]
     pos += levelingOffset[axis - 1]
     return pos

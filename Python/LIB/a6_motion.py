@@ -2,15 +2,15 @@
 
 """Pure A6 motion-unit and spindle-speed conversions."""
 
-from .config import RIG_CONFIG
+from .config import CONTROL_CONFIG, RIG_CONFIG
 
 MAX_AXIS = len(RIG_CONFIG.axes)
 SPINDLE_PITCH_MM = tuple(axis.spindle_pitch_mm for axis in RIG_CONFIG.axes)
-REFERENCE_SPINDLE_PITCH_MM = RIG_CONFIG.limits.reference_spindle_pitch_mm
-REFERENCE_APP_UNITS_PER_MM = RIG_CONFIG.limits.reference_app_units_per_mm
-MIN_POSITION_MM = RIG_CONFIG.limits.minimum_mm
-MAX_POSITION_MM = RIG_CONFIG.limits.maximum_mm
-HOMING_POSITION_MM = RIG_CONFIG.limits.homing_mm
+REFERENCE_SPINDLE_PITCH_MM = CONTROL_CONFIG.reference_spindle_pitch_mm
+REFERENCE_APP_UNITS_PER_MM = CONTROL_CONFIG.reference_app_units_per_mm
+MIN_POSITION_MM = tuple(axis.minimum_mm for axis in RIG_CONFIG.axes)
+MAX_POSITION_MM = tuple(axis.maximum_mm for axis in RIG_CONFIG.axes)
+HOMING_POSITION_MM = tuple(axis.homing_mm for axis in RIG_CONFIG.axes)
 
 # Compatibility name used by existing code.
 spindlePitchMM = SPINDLE_PITCH_MM
@@ -46,15 +46,15 @@ def pitch_rpm_from_rpm(axis: int, rpm) -> int:
 
 
 def min_position_app_units(axis: int) -> int:
-    return app_units_from_mm(axis, MIN_POSITION_MM)
+    return app_units_from_mm(axis, RIG_CONFIG.axis(axis).minimum_mm)
 
 
 def max_position_app_units(axis: int) -> int:
-    return app_units_from_mm(axis, MAX_POSITION_MM)
+    return app_units_from_mm(axis, RIG_CONFIG.axis(axis).maximum_mm)
 
 
 def homing_position_app_units(axis: int) -> int:
-    return app_units_from_mm(axis, HOMING_POSITION_MM)
+    return app_units_from_mm(axis, RIG_CONFIG.axis(axis).homing_mm)
 
 
 minPosition = [min_position_app_units(axis) for axis in range(1, MAX_AXIS + 1)]

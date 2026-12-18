@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from configparser import ConfigParser
 from dataclasses import dataclass, replace
 from pathlib import Path
-import os
-import tempfile
 
 from .paths import INI_DIR
 
@@ -45,7 +45,9 @@ class AxisConfig:
     axis_id: int
     enabled: bool
     spindle_pitch_mm: float
-    stroke_mm: float
+    minimum_mm: float
+    maximum_mm: float
+    homing_mm: float
     zero_offset_mm: float
     speed_mm_s: float
     acc_time_ms: int
@@ -53,19 +55,10 @@ class AxisConfig:
 
 
 @dataclass(frozen=True)
-class MotionLimits:
-    minimum_mm: float
-    maximum_mm: float
-    homing_mm: float
-    reference_spindle_pitch_mm: float
-    reference_app_units_per_mm: int
-    raw_position_max: int
-
-
-@dataclass(frozen=True)
 class RigConfig:
     axes: tuple[AxisConfig, ...]
-    limits: MotionLimits
+    hub_axis_from: int
+    hub_axis_to: int
     distance_front_drives_left_to_right_mm: float
     distance_rear_drives_left_to_right_mm: float
     distance_front_to_rear_drives_mm: float
@@ -87,6 +80,7 @@ class RigConfig:
 class A6Config:
     poll_interval_s: float
     homing_start_observation_s: float
+    homing_wait_timeout_s: float
     operation_timeout_s: float
     invert_digital_inputs: bool
     homing_initial_rpm: int
@@ -116,20 +110,20 @@ class SimHubConfig:
 
 @dataclass(frozen=True)
 class ControlConfig:
-    hub_axis_from: int
-    hub_axis_to: int
+    reference_spindle_pitch_mm: float
+    reference_app_units_per_mm: int
     hub_status_poll_interval_s: float
     actual_position_poll_interval_s: float
     dynamic_accel_step_ms: int
     dynamic_parameter_update_interval_s: float
-    center_rpm: int
-    center_accel_ms: int
-    center_decel_ms: int
+    axis_wait_timeout_s: float
+    wait_poll_interval_s: float
+
+
+@dataclass(frozen=True)
+class MaintenanceConfig:
     maintenance_middle_rpm: int
     maintenance_hub_rpm: int
-    axis_wait_timeout_s: float
-    homing_wait_timeout_s: float
-    wait_poll_interval_s: float
 
 
 @dataclass(frozen=True)
@@ -201,6 +195,7 @@ class ApplicationConfig:
     a6: A6Config
     simhub: SimHubConfig
     control: ControlConfig
+    maintenance: MaintenanceConfig
     leveling: LevelingConfig
     grease: GreaseConfig
     ui: UiConfig
@@ -269,7 +264,7 @@ def _axis_parameter_sections(
 def _ensure_local_com_file(path: Path) -> None:
     if path.exists():
         return
-    template = path.with_suffix(".template.ini")
+    template = path.parent / "Templates" / path.with_suffix(".template.ini").name
     if not template.is_file():
         return  # The normal loader reports the missing local file.
     temporary = None
@@ -358,7 +353,9 @@ def load_configuration(
                 spindle_pitch_mm=parser.getfloat(
                     axis_sections[index], "spindle_pitch_mm"
                 ),
-                stroke_mm=parser.getfloat(axis_sections[index], "stroke_mm"),
+                minimum_mm=parser.getfloat(axis_sections[index], "minimum_mm"),
+                maximum_mm=parser.getfloat(axis_sections[index], "maximum_mm"),
+                homing_mm=parser.getfloat(axis_sections[index], "homing_mm"),
                 zero_offset_mm=parser.getfloat(
                     axis_sections[index], "zero_offset_mm"
                 ),
@@ -370,21 +367,10 @@ def load_configuration(
             )
             for index in range(1, maximum_axes + 1)
         )
-        limits = MotionLimits(
-            minimum_mm=parser.getfloat("motion_limits", "minimum_mm"),
-            maximum_mm=parser.getfloat("motion_limits", "maximum_mm"),
-            homing_mm=parser.getfloat("motion_limits", "homing_mm"),
-            reference_spindle_pitch_mm=parser.getfloat(
-                "motion_limits", "reference_spindle_pitch_mm"
-            ),
-            reference_app_units_per_mm=parser.getint(
-                "motion_limits", "reference_app_units_per_mm"
-            ),
-            raw_position_max=parser.getint("motion_limits", "raw_position_max"),
-        )
         rig_config = RigConfig(
             axes=axes,
-            limits=limits,
+            hub_axis_from=parser.getint("rig", "hub_axis_from"),
+            hub_axis_to=parser.getint("rig", "hub_axis_to"),
             distance_front_drives_left_to_right_mm=parser.getfloat(
                 "rig", "DistanceFrontDrivesLeft2Right"
             ),
@@ -409,6 +395,9 @@ def load_configuration(
             poll_interval_s=parser.getfloat("control", "poll_interval_s"),
             homing_start_observation_s=parser.getfloat(
                 "HOMING", "homing_start_observation_s"
+            ),
+            homing_wait_timeout_s=parser.getfloat(
+                "HOMING", "homing_wait_timeout_s"
             ),
             operation_timeout_s=parser.getfloat("control", "operation_timeout_s"),
             invert_digital_inputs=parser.getboolean(
@@ -445,8 +434,12 @@ def load_configuration(
             data_retention_days=parser.getint("simhub", "data_retention_days"),
         )
         control_config = ControlConfig(
-            hub_axis_from=parser.getint("control", "hub_axis_from"),
-            hub_axis_to=parser.getint("control", "hub_axis_to"),
+            reference_spindle_pitch_mm=parser.getfloat(
+                "control", "reference_spindle_pitch_mm"
+            ),
+            reference_app_units_per_mm=parser.getint(
+                "control", "reference_app_units_per_mm"
+            ),
             hub_status_poll_interval_s=parser.getfloat(
                 "control", "hub_status_poll_interval_s"
             ),
@@ -459,23 +452,19 @@ def load_configuration(
             dynamic_parameter_update_interval_s=parser.getfloat(
                 "control", "dynamic_parameter_update_interval_s"
             ),
-            center_rpm=parser.getint("control", "center_rpm"),
-            center_accel_ms=parser.getint("control", "center_accel_ms"),
-            center_decel_ms=parser.getint("control", "center_decel_ms"),
-            maintenance_middle_rpm=parser.getint(
-                "control", "maintenance_middle_rpm"
-            ),
-            maintenance_hub_rpm=parser.getint(
-                "control", "maintenance_hub_rpm"
-            ),
             axis_wait_timeout_s=parser.getfloat(
                 "control", "axis_wait_timeout_s"
             ),
-            homing_wait_timeout_s=parser.getfloat(
-                "control", "homing_wait_timeout_s"
-            ),
             wait_poll_interval_s=parser.getfloat(
                 "control", "wait_poll_interval_s"
+            ),
+        )
+        maintenance_config = MaintenanceConfig(
+            maintenance_middle_rpm=parser.getint(
+                "maintenance", "maintenance_middle_rpm"
+            ),
+            maintenance_hub_rpm=parser.getint(
+                "maintenance", "maintenance_hub_rpm"
             ),
         )
         leveling_stages = tuple(
@@ -616,15 +605,13 @@ def load_configuration(
         if connection.axes & enabled_axes
     )
     modbus_config = replace(modbus_config, connections=active_connections)
-    if limits.minimum_mm >= limits.maximum_mm:
-        raise ConfigurationError("minimum_mm must be smaller than maximum_mm")
     if not 1 <= simhub_config.udp_port <= 65535:
         raise ConfigurationError("udp_port must be between 1 and 65535")
     if simhub_config.position_count != len(axes):
         raise ConfigurationError("position_count must equal the configured axis count")
     if simhub_config.position_min >= simhub_config.position_max:
         raise ConfigurationError("position_min must be smaller than position_max")
-    if not 1 <= control_config.hub_axis_from <= control_config.hub_axis_to <= len(axes):
+    if not 1 <= rig_config.hub_axis_from <= rig_config.hub_axis_to <= len(axes):
         raise ConfigurationError("The configured hub axis range is invalid")
     if not leveling_config.offset_axes:
         raise ConfigurationError("At least one leveling offset axis is required")
@@ -653,16 +640,17 @@ def load_configuration(
         "serial_timeout_s": modbus_config.serial_timeout_s,
         "inter_frame_delay_s": modbus_config.inter_frame_delay_s,
         "operation_timeout_s": a6_config.operation_timeout_s,
+        "homing_wait_timeout_s": a6_config.homing_wait_timeout_s,
         "sender_cycle_s": simhub_config.sender_cycle_s,
         "simulation_interval_s": simhub_config.simulation_interval_s,
         "actual_position_poll_interval_s": (
             control_config.actual_position_poll_interval_s
         ),
-        "maintenance_middle_rpm": control_config.maintenance_middle_rpm,
-        "maintenance_hub_rpm": control_config.maintenance_hub_rpm,
+        "maintenance_middle_rpm": maintenance_config.maintenance_middle_rpm,
+        "maintenance_hub_rpm": maintenance_config.maintenance_hub_rpm,
         "data_retention_days": simhub_config.data_retention_days,
-        "reference_spindle_pitch_mm": limits.reference_spindle_pitch_mm,
-        "reference_app_units_per_mm": limits.reference_app_units_per_mm,
+        "reference_spindle_pitch_mm": control_config.reference_spindle_pitch_mm,
+        "reference_app_units_per_mm": control_config.reference_app_units_per_mm,
         "DistanceFrontDrivesLeft2Right": (
             rig_config.distance_front_drives_left_to_right_mm
         ),
@@ -680,6 +668,10 @@ def load_configuration(
     for axis in axes:
         _positive(f"axis_{axis.axis_id}.spindle_pitch_mm", axis.spindle_pitch_mm)
         _positive(f"axis_{axis.axis_id}.speed_mm_s", axis.speed_mm_s)
+        if axis.minimum_mm >= axis.maximum_mm:
+            raise ConfigurationError(
+                f"axis_{axis.axis_id} minimum_mm must be smaller than maximum_mm"
+            )
         if axis.acc_time_ms < 100 or axis.dec_time_ms < 100:
             raise ConfigurationError(
                 f"axis_{axis.axis_id} accTime and decTime must be at least 100 ms"
@@ -691,6 +683,7 @@ def load_configuration(
         a6=a6_config,
         simhub=simhub_config,
         control=control_config,
+        maintenance=maintenance_config,
         leveling=leveling_config,
         grease=grease_config,
         ui=ui_config,
@@ -704,6 +697,7 @@ RIG_CONFIG = APP_CONFIG.rig
 A6_CONFIG = APP_CONFIG.a6
 SIMHUB_CONFIG = APP_CONFIG.simhub
 CONTROL_CONFIG = APP_CONFIG.control
+MAINTENANCE_CONFIG = APP_CONFIG.maintenance
 LEVELING_CONFIG = APP_CONFIG.leveling
 GREASE_CONFIG = APP_CONFIG.grease
 UI_CONFIG = APP_CONFIG.ui

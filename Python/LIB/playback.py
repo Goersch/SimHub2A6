@@ -66,9 +66,14 @@ class PlaybackController:
                     return
                 for axis, mm in enumerate(signals["target"], 1):
                     cfg = RIG_CONFIG.axis(axis)
+                    span = cfg.maximum_mm - cfg.minimum_mm
                     raw = round(
-                        (mm - shcmd.levelingOffset[axis - 1] + cfg.stroke_mm / 2)
-                        / cfg.stroke_mm
+                        (
+                            mm
+                            - shcmd.levelingOffset[axis - 1]
+                            - cfg.minimum_mm
+                        )
+                        / span
                         * shcmd.maxPos
                     )
                     shcmd.handle_pos_2(axis, max(0, min(shcmd.maxPos, raw)), trigger=False)

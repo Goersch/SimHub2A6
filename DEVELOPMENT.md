@@ -63,6 +63,35 @@ settings. Axis-status polling belongs to `[control]` in the Com INI. HMI receive
 position ranges and grease thresholds through Com status messages. The retained
 Python reference loads all four Com files and the HMI file.
 
+`[simhub] position_max` also defines the raw maximum for motion scaling,
+centering, maintenance and playback. Travel minimum, maximum and homing offset
+are configured in each axis section in the RIG INI. Reference conversion
+factors are in `[control]` in the General INI.
+
 The four local Com INIs are ignored by Git. Their `*.template.ini` counterparts
-are versioned and packaged. COM creates each missing local file from its template
-at startup without overwriting existing settings. Tests use isolated template copies.
+are versioned in `INI/Templates/` and packaged in that directory. COM creates each
+missing local file from its template at startup without overwriting existing
+settings. Tests use isolated template copies.
+
+Configuration structure changes must also update the matching template in
+`INI/Templates/`. Every `CSharp/build.ps1` invocation runs
+`CSharp/Tests/check_config_templates.ps1`: it compares INI sections and keys in
+both directions and recursively compares A6 JSON object fields, including
+parameter IDs and drive IDs. A6 `parameterCount` must match the catalogue size
+in each file. Values, comments, ordering and JSON array contents (such as notes
+and page lists) may differ. INI names are case insensitive; JSON fields are case
+sensitive. The check never writes configuration files or transfers local values
+into distribution defaults.
+
+Ignored local files may be absent on a clean checkout. Available local files
+must match their templates; all standard templates remain required and are
+parsed even without local files. When a stale local configuration blocks a
+build, reconcile its structure with the template and preserve the intended
+local values. Run the check and its isolated regression tests directly with:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File CSharp/Tests/check_config_templates.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File CSharp/Tests/test_config_templates.ps1
+```
+
+The regression tests also run during `CSharp/build.ps1 -Test` or `-UiTest`.

@@ -1,5 +1,17 @@
 # Repository instructions
 
+## Configuration templates
+
+- When adding or removing sections, parameters or data fields in `INI/A6.json`
+  or `INI/SimHub2SimRigCom_*.ini`, update the corresponding file under
+  `INI/Templates/` in the same change. Keep A6 `parameterCount` consistent.
+- Local values may differ from template defaults. Never copy local settings or
+  drive readings wholesale into templates to satisfy the structure check.
+- Run `CSharp/Tests/check_config_templates.ps1` and
+  `CSharp/Tests/test_config_templates.ps1`. The build always runs the structure
+  check; `-Test` and `-UiTest` also run its regression tests. Missing ignored
+  local files are allowed on a clean checkout; existing files must match.
+
 ## HMI language agent
 
 - After changing `CSharp/HMI/`, or changing other code that produces HMI text,

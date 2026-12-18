@@ -805,7 +805,8 @@ class AnalyseDialog(tk.Toplevel):
                     # to zero_offset_mm.  Add the offset back through the
                     # inverse conversion only once; subtract leveling offset
                     # because it is included in the recorded target.
-                    raw = round((mm - shcmd.levelingOffset[axis - 1] + cfg.stroke_mm / 2) / cfg.stroke_mm * shcmd.maxPos)
+                    span = cfg.maximum_mm - cfg.minimum_mm
+                    raw = round((mm - shcmd.levelingOffset[axis - 1] - cfg.minimum_mm) / span * shcmd.maxPos)
                     values.append(max(0, min(shcmd.maxPos, raw)))
                 for axis, value in enumerate(values, start=1):
                     shcmd.handle_pos_2(axis, value, trigger=False)

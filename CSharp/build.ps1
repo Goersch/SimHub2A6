@@ -7,6 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+& (Join-Path $PSScriptRoot 'Tests/check_config_templates.ps1') -RepositoryRoot $root
 & (Join-Path $PSScriptRoot 'Tests/check_hmi_language.ps1') -RepositoryRoot $root
 $out = if ($OutputDirectory) { [System.IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $PSScriptRoot 'bin' }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -66,6 +67,7 @@ foreach ($name in $runtimeNames) {
 }
 if ($Test -and $HmiOnly) { throw 'Use -UiTest with -HmiOnly; full integration tests require both freshly built executables.' }
 if ($Test -or $UiTest) {
+    & (Join-Path $PSScriptRoot 'Tests/test_config_templates.ps1')
     if ($Test) {
         & python (Join-Path $PSScriptRoot 'Tests/generate_reference.py')
         if ($LASTEXITCODE -ne 0) { throw 'Python reference generation failed.' }

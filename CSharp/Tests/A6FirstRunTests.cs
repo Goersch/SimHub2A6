@@ -20,7 +20,7 @@ namespace SimHub2SimRig.Tests
         static void A6FirstRunCore()
         {
             string directory = Prepare(root), path = Path.Combine(directory, "INI", A6ParameterFiles.LocalFileName);
-            string template = Path.Combine(directory, "INI", A6ParameterFiles.TemplateFileName);
+            string template = Path.Combine(directory, "INI", "Templates", A6ParameterFiles.TemplateFileName);
             var defaults = Json.Read<A6SetupData>(template);
             Equal(defaults.ParameterCount, defaults.Parameters.Count, "Versioned template has a consistent catalogue count");
             foreach (var parameter in defaults.Parameters.Values)
@@ -67,7 +67,7 @@ namespace SimHub2SimRig.Tests
             File.WriteAllText(template, "{}");
             Throws<InvalidDataException>(() => A6ParameterFiles.EnsureLocal(directory), "Invalid template is rejected before publishing the local file");
             Check(!File.Exists(path) && Directory.GetFiles(Path.GetDirectoryName(path), "*.tmp").Length == 0, "Invalid template is cleaned up without leaving an unusable local file");
-            File.Copy(Path.Combine(root, "INI", A6ParameterFiles.TemplateFileName), template, true);
+            File.Copy(Path.Combine(root, "INI", "Templates", A6ParameterFiles.TemplateFileName), template, true);
             FileAttributes templateAttributes = File.GetAttributes(template);
             try
             {

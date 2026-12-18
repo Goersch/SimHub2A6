@@ -7,15 +7,15 @@ from tkinter import font, messagebox
 from typing import cast
 
 from . import Grease
-from .LIB.config import CONTROL_CONFIG, GREASE_CONFIG, SIMHUB_CONFIG
+from .LIB.config import GREASE_CONFIG, RIG_CONFIG, SIMHUB_CONFIG
 from .LIB.language import text as language_text
 from .LIB.logging_config import get_logger
 from .LIB.ui_panels import GreasePanel
 
 logger = get_logger("ui.maintenance")
 
-HUB_AXIS_FROM = CONTROL_CONFIG.hub_axis_from
-HUB_AXIS_TO = CONTROL_CONFIG.hub_axis_to
+HUB_AXIS_FROM = RIG_CONFIG.hub_axis_from
+HUB_AXIS_TO = RIG_CONFIG.hub_axis_to
 FRONT_AXIS = 1
 MIDDLE_AXIS = 2
 REAR_AXIS = 3

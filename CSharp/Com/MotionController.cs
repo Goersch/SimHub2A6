@@ -35,6 +35,7 @@ namespace SimHub2SimRig.Com
         {
             int initialStatus = PrepareParameters(axis);
             Ini ini = config.Ini;
+            AxisConfig limits = config.Axes[axis - 1];
             var initialParameters = new List<ParameterValue> {
                 new ParameterValue(0x0022, ini.Int("a6_init", "c00_22"))
             };
@@ -54,13 +55,13 @@ namespace SimHub2SimRig.Com
                     new ParameterValue(0x041c, ini.Int("a6_init", "c04_1c")),
                     new ParameterValue(0x050a, ini.Int("a6_init", "c05_0a"), true),
                     new ParameterValue(0x050c, ini.Int("a6_init", "c05_0c")),
-                    new ParameterValue(0x0e00, config.Units(axis, ini.Number("motion_limits", "maximum_mm")), true),
-                    new ParameterValue(0x0e03, config.Units(axis, ini.Number("motion_limits", "minimum_mm")), true),
+                    new ParameterValue(0x0e00, config.Units(axis, limits.Maximum), true),
+                    new ParameterValue(0x0e03, config.Units(axis, limits.Minimum), true),
                     new ParameterValue(0x1000, ini.Int("a6_init", "c10_00")),
                     new ParameterValue(0x1001, ini.Int("a6_init", "c10_01")),
                     new ParameterValue(0x1004, ini.Int("a6_init", "c10_04"), true),
                     new ParameterValue(0x1006, ini.Int("a6_init", "c10_06"), true),
-                    new ParameterValue(0x100b, config.Units(axis, ini.Number("motion_limits", "homing_mm")), true)
+                    new ParameterValue(0x100b, config.Units(axis, limits.Homing), true)
                 });
             }
             else
@@ -137,7 +138,7 @@ namespace SimHub2SimRig.Com
                 Bus.Write(axis, 0x1002, config.PitchRpm(axis, config.Ini.Int("HOMING", "homing_initial_rpm")));
                 Bus.Write(axis, 0x1003, config.PitchRpm(axis, config.Ini.Int("HOMING", "homing_end_rpm")));
                 Bus.U32(axis, 0x1004, config.Ini.Int("HOMING", "homing_accel_ms")); Bus.U32(axis, 0x1006, config.Ini.Int("HOMING", "homing_decel_ms"));
-                Bus.U32(axis, 0x100a, 0); Bus.U32(axis, 0x100b, config.Units(axis, config.Ini.Number("motion_limits", "homing_mm")));
+                Bus.U32(axis, 0x100a, 0); Bus.U32(axis, 0x100b, config.Units(axis, config.Axes[axis - 1].Homing));
             }
             Servo(axis, true); if (trigger) TriggerHoming(axis);
         }

@@ -229,7 +229,7 @@ namespace SimHub2SimRig.Com
             var a = Config.Axes[axis - 1];
             // Keep the Python operation order (multiplication/division changes
             // at half-unit boundaries would change the resulting RTU payload).
-            return a.Stroke / Config.RawMax * raw - a.Stroke / 2 + a.Zero + Offsets[axis - 1];
+            return (a.Maximum - a.Minimum) / Config.RawMax * raw + a.Minimum + a.Zero + Offsets[axis - 1];
         }
         public bool Go(int axis, int raw, bool trigger = true, bool queued = false)
         {
@@ -267,7 +267,7 @@ namespace SimHub2SimRig.Com
             }
             return !fault;
         }
-        void CenterParameters(int axis) { Motion.Parameters(axis, Config.Ini.Int("control", "center_rpm"), Config.Ini.Int("control", "center_accel_ms"), Config.Ini.Int("control", "center_decel_ms")); }
+        void CenterParameters(int axis) { Motion.Parameters(axis, Config.Ini.Int("control", "move_rpm"), Config.Ini.Int("control", "move_accel_ms"), Config.Ini.Int("control", "move_decel_ms")); }
         public void Center() { foreach (int axis in Config.Enabled()) CenterParameters(axis); AxesTo(1, 7, Config.RawMax / 2); }
         void AxesTo(int first, int last, int raw)
         {
@@ -277,7 +277,9 @@ namespace SimHub2SimRig.Com
         }
         void WaitAxes(int first, int last, bool homing)
         {
-            double deadline = Timing.Now + Config.Ini.Number("control", homing ? "homing_wait_timeout_s" : "axis_wait_timeout_s");
+            string timeoutSection = homing ? "HOMING" : "control";
+            string timeoutKey = homing ? "homing_wait_timeout_s" : "axis_wait_timeout_s";
+            double deadline = Timing.Now + Config.Ini.Number(timeoutSection, timeoutKey);
             while (Timing.Now < deadline)
             {
                 // Materialize every check; don't short-circuit remaining axes.
@@ -358,7 +360,7 @@ namespace SimHub2SimRig.Com
             {
                 double current = Motion.PositionMm(a);
                 if (!maintenancePlanners.Contains(a)) { Motion.PlannerStart(a, current); maintenancePlanners.Add(a); }
-                Motion.Parameters(a, Config.Ini.Int("control", a <= 3 ? "maintenance_middle_rpm" : "maintenance_hub_rpm"), Config.Axes[a - 1].Accel, Config.Axes[a - 1].Decel); Previous[a - 1] = current;
+                Motion.Parameters(a, Config.Ini.Int("maintenance", a <= 3 ? "maintenance_middle_rpm" : "maintenance_hub_rpm"), Config.Axes[a - 1].Accel, Config.Axes[a - 1].Decel); Previous[a - 1] = current;
             }
             if (first == 4 && last == 7) { try { ServoGroup(axes, true); AxesTo(first, last, raw); } finally { ServoGroup(axes, false); } }
             else AxesTo(first, last, raw);
@@ -372,7 +374,7 @@ namespace SimHub2SimRig.Com
             foreach (int a in axes) Motion.StartHoming(a, true, true, !shared);
             if (shared) { Timing.Sleep(1); Motion.TriggerHoming(0); }
             WaitAxes(first, last, true);
-            foreach (int a in axes) Previous[a - 1] = Config.Ini.Number("motion_limits", "homing_mm");
+            foreach (int a in axes) Previous[a - 1] = Config.Axes[a - 1].Homing;
         }
         void RestorePlanners()
         {
@@ -635,7 +637,7 @@ namespace SimHub2SimRig.Com
             try
             {
                 Playback.Stop();
-                if (job != null && !job.Wait(TimeSpan.FromSeconds(Config.Ini.Number("control", "homing_wait_timeout_s") + 10))) throw new TimeoutException("Operation did not stop before shutdown");
+                if (job != null && !job.Wait(TimeSpan.FromSeconds(Config.Ini.Number("HOMING", "homing_wait_timeout_s") + 10))) throw new TimeoutException("Operation did not stop before shutdown");
                 if (udp != null) udp.Close();
                 if (!Task.WaitAll(loops.ToArray(), TimeSpan.FromSeconds(15))) throw new TimeoutException("Background workers did not stop");
                 senderWake.Dispose();

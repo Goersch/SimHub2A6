@@ -61,7 +61,7 @@ namespace SimHub2SimRig.Shared
     {
         public int Id;
         public bool Enabled;
-        public double Pitch, Stroke, Zero, Speed;
+        public double Pitch, Minimum, Maximum, Homing, Zero, Speed;
         public int Accel, Decel;
     }
     public sealed class BusConfig { public string Port; public int[] Axes; }
@@ -78,7 +78,7 @@ namespace SimHub2SimRig.Shared
                 string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    File.Copy(Path.Combine(root, "INI", TemplateFileName(file)), temporary);
+                    File.Copy(Path.Combine(root, "INI", "Templates", TemplateFileName(file)), temporary);
                     File.SetAttributes(temporary, File.GetAttributes(temporary) & ~FileAttributes.ReadOnly);
                     new Ini(temporary);
                     // Publish a complete copy; a concurrent start may win.
@@ -124,11 +124,11 @@ namespace SimHub2SimRig.Shared
                 if (Ini.Has(section)) { Require(!sections.ContainsKey(i), "Individual and grouped axis parameters overlap"); sections[i] = section; }
                 Require(sections.ContainsKey(i), "Missing axis " + i);
                 section = sections[i];
-                var a = new AxisConfig { Id = i, Enabled = Ini.Bool(section, "enabled"), Pitch = Ini.Number(section, "spindle_pitch_mm"), Stroke = Ini.Number(section, "stroke_mm"), Zero = Ini.Number(section, "zero_offset_mm"), Speed = Ini.Number(section, "speed_mm_s"), Accel = Ini.Int(section, "accTime"), Decel = Ini.Int(section, "decTime") };
-                Require(a.Pitch > 0 && a.Stroke > 0 && a.Speed > 0 && a.Accel >= 100 && a.Decel >= 100, "Invalid axis parameters: " + i);
+                var a = new AxisConfig { Id = i, Enabled = Ini.Bool(section, "enabled"), Pitch = Ini.Number(section, "spindle_pitch_mm"), Minimum = Ini.Number(section, "minimum_mm"), Maximum = Ini.Number(section, "maximum_mm"), Homing = Ini.Number(section, "homing_mm"), Zero = Ini.Number(section, "zero_offset_mm"), Speed = Ini.Number(section, "speed_mm_s"), Accel = Ini.Int(section, "accTime"), Decel = Ini.Int(section, "decTime") };
+                Require(a.Pitch > 0 && a.Minimum < a.Maximum && a.Speed > 0 && a.Accel >= 100 && a.Decel >= 100, "Invalid axis parameters: " + i);
                 Axes[i - 1] = a;
             }
-            RawMax = Ini.Int("motion_limits", "raw_position_max");
+            RawMax = Ini.Int("simhub", "position_max");
             var buses = new List<BusConfig>();
             var ports = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var routed = new HashSet<int>();
@@ -148,7 +148,6 @@ namespace SimHub2SimRig.Shared
             Require(Ini.Int("simhub", "position_count") == count && RawMax > 0, "Invalid position count/range");
             Require(Ini.Int("simhub", "position_min") < Ini.Int("simhub", "position_max"), "Invalid SimHub range");
             Require(Ini.Int("simhub", "udp_port") >= 1 && Ini.Int("simhub", "udp_port") <= 65535, "Invalid UDP port");
-            Require(Ini.Number("motion_limits", "minimum_mm") < Ini.Number("motion_limits", "maximum_mm"), "Invalid motion limits");
             RequireInitRange("c01_13_axes_4_7", 0, 4);
             RequireInitRange("c01_14_axes_4_7", 0, 2000);
             foreach (string key in new[] { "c00_22", "c04_01", "c04_05" }) RequireInitRange(key, 0, 1);
@@ -161,9 +160,9 @@ namespace SimHub2SimRig.Shared
             foreach (string key in new[] { "c05_0a", "c10_04", "c10_06" }) RequireInitRange(key, 0, 3600000);
             foreach (string key in new[] { "parameter_delay_s", "save_delay_s", "restart_delay_s" })
                 Require(Ini.Number("a6_init", key) >= 0, "Must be nonnegative: a6_init." + key);
-            int hf = Ini.Int("control", "hub_axis_from"), ht = Ini.Int("control", "hub_axis_to");
+            int hf = Ini.Int("rig", "hub_axis_from"), ht = Ini.Int("rig", "hub_axis_to");
             Require(hf == 4 && ht == 7, "Hub geometry requires axes 4..7");
-            foreach (var pair in new[] { "modbus:baud", "modbus:serial_timeout_s", "modbus:inter_frame_delay_s", "modbus:response_poll_delay_s", "modbus:queue_drain_timeout_s", "modbus:task_wait_timeout_s", "modbus:worker_join_timeout_s", "simhub:sender_cycle_s", "simhub:disconnect_timeout_s", "simulation:simulation_interval_s", "control:actual_position_poll_interval_s", "control:axis_status_refresh_ms", "control:axis_wait_timeout_s", "control:homing_wait_timeout_s", "control:wait_poll_interval_s", "control:operation_timeout_s", "control:poll_interval_s", "motion_limits:reference_spindle_pitch_mm", "motion_limits:reference_app_units_per_mm", "rig:DistanceFrontDrivesLeft2Right", "rig:DistanceRearDrivesLeft2Right", "rig:DistanceFront2RearDrives", "rig:CenterOfGravityHeight", "leveling:load_rate_units_per_percent", "grease:position_poll_interval_s", "grease:move_timeout_s" })
+            foreach (var pair in new[] { "modbus:baud", "modbus:serial_timeout_s", "modbus:inter_frame_delay_s", "modbus:response_poll_delay_s", "modbus:queue_drain_timeout_s", "modbus:task_wait_timeout_s", "modbus:worker_join_timeout_s", "simhub:sender_cycle_s", "simhub:disconnect_timeout_s", "simulation:simulation_interval_s", "control:actual_position_poll_interval_s", "control:axis_status_refresh_ms", "control:axis_wait_timeout_s", "control:wait_poll_interval_s", "control:operation_timeout_s", "control:poll_interval_s", "control:reference_spindle_pitch_mm", "control:reference_app_units_per_mm", "HOMING:homing_wait_timeout_s", "rig:DistanceFrontDrivesLeft2Right", "rig:DistanceRearDrivesLeft2Right", "rig:DistanceFront2RearDrives", "rig:CenterOfGravityHeight", "leveling:load_rate_units_per_percent", "grease:position_poll_interval_s", "grease:move_timeout_s" })
             { string[] p = pair.Split(':'); Require(Ini.Number(p[0], p[1]) > 0, "Must be positive: " + pair); }
             Require(Ini.Int("leveling", "load_rate_samples") > 0 && Ini.Int("leveling", "verify_batches") > 0 && Ini.Int("leveling", "settle_checks") > 0, "Invalid leveling sample counts");
             Require(Ini.Ints("leveling", "offset_axes").SequenceEqual(new[] { 4, 5, 6, 7 }), "Leveling requires four hub axes");
@@ -183,9 +182,9 @@ namespace SimHub2SimRig.Shared
         static void Require(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
         public string PathFor(string relative) { return Path.Combine(Root, relative); }
         public int[] Enabled(int first = 1, int last = 7) { return Axes.Where(a => a.Enabled && a.Id >= first && a.Id <= last).Select(a => a.Id).ToArray(); }
-        public double UnitsPerMm(int axis) { return Ini.Number("motion_limits", "reference_app_units_per_mm") * Ini.Number("motion_limits", "reference_spindle_pitch_mm") / Axes[axis - 1].Pitch; }
+        public double UnitsPerMm(int axis) { return Ini.Number("control", "reference_app_units_per_mm") * Ini.Number("control", "reference_spindle_pitch_mm") / Axes[axis - 1].Pitch; }
         public int Units(int axis, double mm) { return checked((int)Math.Round(mm * UnitsPerMm(axis), MidpointRounding.ToEven)); }
-        public int PitchRpm(int axis, int rpm) { return (int)(rpm * Ini.Number("motion_limits", "reference_spindle_pitch_mm") / Axes[axis - 1].Pitch); }
+        public int PitchRpm(int axis, int rpm) { return (int)(rpm * Ini.Number("control", "reference_spindle_pitch_mm") / Axes[axis - 1].Pitch); }
         public int SpeedRpm(int axis, double speed) { return (int)(speed * 60.0 / Axes[axis - 1].Pitch); }
         public static string FindRoot(string[] args, string fileName = FileName)
         {
@@ -199,7 +198,7 @@ namespace SimHub2SimRig.Shared
             while (dir != null)
             {
                 if (File.Exists(Path.Combine(dir.FullName, "INI", fileName)) ||
-                    (fileName == FileName && File.Exists(Path.Combine(dir.FullName, "INI", ComConfigurationFiles.TemplateFileName(fileName))))) return dir.FullName;
+                    (fileName == FileName && File.Exists(Path.Combine(dir.FullName, "INI", "Templates", ComConfigurationFiles.TemplateFileName(fileName))))) return dir.FullName;
                 dir = dir.Parent;
             }
             throw new DirectoryNotFoundException("INI/" + fileName + " not found; pass --root <directory>");

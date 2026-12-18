@@ -19,7 +19,7 @@ namespace SimHub2SimRig.Tests
             foreach (string file in files)
             {
                 string path = Path.Combine(directory, "INI", file);
-                string template = Path.Combine(directory, "INI", ComConfigurationFiles.TemplateFileName(file));
+                string template = Path.Combine(directory, "INI", "Templates", ComConfigurationFiles.TemplateFileName(file));
                 Check(File.ReadAllBytes(template).SequenceEqual(File.ReadAllBytes(path)), "COM creates a complete local copy of " + file);
                 File.AppendAllText(path, "\n; local settings must survive\n");
                 byte[] existing = File.ReadAllBytes(path);
@@ -41,7 +41,7 @@ namespace SimHub2SimRig.Tests
                 File.WriteAllText(template, "invalid template");
                 Throws<InvalidDataException>(() => new Configuration(directory), "Malformed template is rejected before publication");
                 Check(!File.Exists(path) && Directory.GetFiles(Path.Combine(directory, "INI"), "*.tmp").Length == 0, "Failed template creation leaves no incomplete files");
-                File.Copy(Path.Combine(root, "INI", ComConfigurationFiles.TemplateFileName(file)), template, true);
+                File.Copy(Path.Combine(root, "INI", "Templates", ComConfigurationFiles.TemplateFileName(file)), template, true);
                 File.SetAttributes(template, File.GetAttributes(template) | FileAttributes.ReadOnly);
                 new Configuration(directory);
                 Check((File.GetAttributes(path) & FileAttributes.ReadOnly) == 0, "A read-only template produces a writable local file");
@@ -49,7 +49,7 @@ namespace SimHub2SimRig.Tests
             foreach (string file in files) File.Delete(Path.Combine(directory, "INI", file));
             System.Threading.Tasks.Parallel.For(0, 8, _ => new Configuration(directory));
             foreach (string file in files)
-                Check(File.ReadAllBytes(Path.Combine(directory, "INI", file)).SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "INI", ComConfigurationFiles.TemplateFileName(file)))), "Concurrent starts publish a complete file: " + file);
+                Check(File.ReadAllBytes(Path.Combine(directory, "INI", file)).SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "INI", "Templates", ComConfigurationFiles.TemplateFileName(file)))), "Concurrent starts publish a complete file: " + file);
             Equal(0, Directory.GetFiles(Path.Combine(directory, "INI"), "*.tmp").Length, "Concurrent starts leave no temporary files");
         }
         static void SplitComConfiguration()
@@ -60,22 +60,34 @@ namespace SimHub2SimRig.Tests
             var generalPath = Path.Combine(directory, "INI", Configuration.FileName);
             var a6Path = Path.Combine(directory, "INI", Configuration.A6FileName);
             Check(new Ini(modbusPath).Sections.SequenceEqual(new[] { "modbus", "modbus_connection_1", "modbus_connection_2", "modbus_connection_3" }), "Modbus file owns only bus settings");
-            Check(new Ini(rigPath).Sections.SequenceEqual(new[] { "rig", "motion_limits", "axis_1", "axis_2", "axis_3", "axis_4_7" }), "Rig file owns geometry, limits and axis settings");
+            Check(new Ini(rigPath).Sections.SequenceEqual(new[] { "rig", "axis_1", "axis_2", "axis_3", "axis_4_7" }), "Rig file owns geometry and axis settings");
             Check(new Ini(a6Path).Sections.SequenceEqual(new[] { "a6_init" }), "A6 file owns only drive initialization settings");
             Check(!new Ini(generalPath).Has("a6_init"), "General file contains no drive initialization section");
             File.WriteAllText(modbusPath, File.ReadAllText(modbusPath).Replace("baud = 115200", "baud = 57600"));
             File.WriteAllText(rigPath, File.ReadAllText(rigPath).Replace("speed_mm_s = 200.0", "speed_mm_s = 180.0"));
-            File.WriteAllText(generalPath, File.ReadAllText(generalPath).Replace("axis_status_refresh_ms = 1000", "axis_status_refresh_ms = 1500"));
+            File.WriteAllText(generalPath, File.ReadAllText(generalPath)
+                .Replace("axis_status_refresh_ms = 1000", "axis_status_refresh_ms = 1500")
+                .Replace("reference_spindle_pitch_mm = 10.0", "reference_spindle_pitch_mm = 20.0")
+                .Replace("reference_app_units_per_mm = 1000", "reference_app_units_per_mm = 250")
+                .Replace("homing_wait_timeout_s = 60.0", "homing_wait_timeout_s = 75.0"));
             File.WriteAllText(a6Path, File.ReadAllText(a6Path).Replace("c10_04 = 100", "c10_04 = 1234"));
             var config = new Configuration(directory);
             Equal(57600, config.Ini.Int("modbus", "baud"), "Modbus changes are loaded from their file");
             Near(180, config.Axes[6].Speed, "Renamed grouped rig section supplies axes 4 through 7");
             Equal(1500, config.Ini.Int("control", "axis_status_refresh_ms"), "General changes are loaded from their file");
+            Near(20, config.Ini.Number("control", "reference_spindle_pitch_mm"), "Reference spindle pitch is loaded from General control settings");
+            Equal(250, config.Ini.Int("control", "reference_app_units_per_mm"), "Reference app units are loaded from General control settings");
+            Near(500, config.UnitsPerMm(1), "Unit conversion reads reference values from control");
+            Equal(4, config.Ini.Int("rig", "hub_axis_from"), "Hub axis range is loaded from Rig settings");
+            Equal(7, config.Ini.Int("rig", "hub_axis_to"), "Hub axis range is loaded from Rig settings");
+            Check(!config.Ini.Has("control", "hub_axis_from") && !config.Ini.Has("control", "hub_axis_to"), "Hub axis range is absent from Control settings");
+            Near(75, config.Ini.Number("HOMING", "homing_wait_timeout_s"), "Homing timeout is loaded from HOMING settings");
+            Check(!config.Ini.Has("motion_limits"), "The empty motion_limits section is removed");
             Equal(1234, config.Ini.Int("a6_init", "c10_04"), "A6 changes are loaded from their file");
             foreach (string file in new[] { modbusPath, rigPath, a6Path, generalPath })
             {
                 string contents = File.ReadAllText(file);
-                string templatePath = Path.Combine(directory, "INI", ComConfigurationFiles.TemplateFileName(Path.GetFileName(file)));
+                string templatePath = Path.Combine(directory, "INI", "Templates", ComConfigurationFiles.TemplateFileName(Path.GetFileName(file)));
                 string templateContents = File.ReadAllText(templatePath);
                 File.Delete(file);
                 File.Delete(templatePath);
@@ -115,11 +127,20 @@ namespace SimHub2SimRig.Tests
                 .Replace("warning_after_operating_hours = 80.0", "warning_after_operating_hours = 77.0").Replace("alarm_after_operating_hours = 100.0", "alarm_after_operating_hours = 99.0");
             File.WriteAllText(comPath, comText);
             var com = new Configuration(comRoot);
+            Equal(120000, com.RawMax, "Motion scaling uses simhub.position_max");
+            Check(!com.Ini.Has("motion_limits", "raw_position_max"), "The obsolete motion range key is absent");
             Check(!com.Ini.Has("ui"), "Com configuration has no display settings");
             Equal(1000, com.Ini.Int("control", "axis_status_refresh_ms"), "Axis-status polling belongs to Com");
             Throws<FileNotFoundException>(() => new HmiConfiguration(comRoot), "HMI requires its own INI");
             Status settings;
-            using (var engine = new Engine(com, true)) settings = Json.Decode<Status>(Json.Encode(engine.Snapshot()));
+            using (var engine = new Engine(com, true))
+            {
+                settings = Json.Decode<Status>(Json.Encode(engine.Snapshot()));
+                var axis = com.Axes[0];
+                Near(axis.Minimum + axis.Zero, engine.TargetMm(1, 0), "Zero remains the lower motion endpoint");
+                Near((axis.Minimum + axis.Maximum) / 2 + axis.Zero, engine.TargetMm(1, 60000), "SimHub range midpoint maps to the motion center");
+                Near(axis.Maximum + axis.Zero, engine.TargetMm(1, 120000), "SimHub maximum maps to the upper motion endpoint");
+            }
             Equal(100, settings.SimHubPositionMin, "IPC exports the configured input minimum");
             Equal(120000, settings.SimHubPositionMax, "IPC exports the configured input maximum");
             Equal(com.RawMax, settings.RawPositionMax, "IPC exports the maintenance position range");
@@ -127,7 +148,7 @@ namespace SimHub2SimRig.Tests
             Near(99, settings.GreaseAlarmHours, "IPC exports the configured grease alarm");
 
             File.Delete(Path.Combine(hmiRoot, "INI", Configuration.FileName));
-            File.Delete(Path.Combine(hmiRoot, "INI", ComConfigurationFiles.TemplateFileName(Configuration.FileName)));
+            File.Delete(Path.Combine(hmiRoot, "INI", "Templates", ComConfigurationFiles.TemplateFileName(Configuration.FileName)));
             var hmi = new HmiConfiguration(hmiRoot);
             Check(hmi.Ini.Sections.SequenceEqual(new[] { "ui" }), "HMI configuration contains only its own display settings");
             Equal(100, hmi.Ini.Int("ui", "refresh_ms"), "HMI retains the configured refresh interval");

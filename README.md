@@ -150,9 +150,9 @@ python -m pip install -r Python/requirements.txt
 ```
 
 COM creates missing local `INI/SimHub2SimRigCom_*.ini` files from the corresponding
-`*.template.ini` files at startup. Existing files are preserved. Before initializing the drives, verify every
-`port`, `axes`, geometry, spindle pitch, stroke, zero offset, speed, and
-acceleration/deceleration value.
+`INI/Templates/*.template.ini` files at startup. Existing files are preserved. Before initializing the drives, verify every
+`port`, `axes`, geometry, spindle pitch, per-axis minimum/maximum/homing
+positions, zero offset, speed, and acceleration/deceleration values.
 
 Run the Python application from the repository directory:
 
@@ -264,7 +264,7 @@ remove servo power before troubleshooting.
 ## Configuration and generated data
 
 The four local COM INI files below are ignored by Git. Only their matching
-`*.template.ini` files are versioned and packaged. Restart Com after editing local settings.
+`INI/Templates/*.template.ini` files are versioned and packaged. Restart Com after editing local settings.
 
 - `INI/SimHub2SimRigCom_MODBUS.ini` contains serial settings and bus axis assignments.
 - `INI/SimHub2SimRigCom_RIG.ini` contains geometry, motion limits and axis parameters.

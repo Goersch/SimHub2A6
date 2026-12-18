@@ -123,7 +123,7 @@ ein abweichender JSON-Wert ersetzt diesen Eintrag. C0A ist aus dem JSON-Katalog
 entfernt; notwendige Kommunikationsregister werden weiterhin intern verwendet.
 
 `INI/A6.json` enthält lokale Antriebswerte und wird nicht versioniert. Beim ersten
-HMI-Start wird eine fehlende Datei automatisch aus `INI/A6.template.json` angelegt.
+HMI-Start wird eine fehlende Datei automatisch aus `INI/Templates/A6.template.json` angelegt.
 Die versionierte Vorlage enthält für alle sieben Antriebe ausschließlich die
 Default-Werte und keine Lesefehler. Bestehende Dateien werden nicht überschrieben.
 Auch COM kann die Datei bei INIT oder Parameterübertragungen selbst anlegen.
@@ -151,10 +151,19 @@ Bei jedem INIT wird für alle aktivierten Achsen geprüft, ob Parameter neu gese
 werden müssen. Weicht der zuvor gelesene Wert von `C04.01` vom konfigurierten
 `c04_01` ab, verwendet INIT die feste INI-Parameterliste. Das ist kein Vergleich aller
 Treiberparameter. `C04.11 = 0` zum Abschalten des Servos und die Speicherbefehle
-`C0A.05 = 1/0` bleiben feste Ablaufbefehle. Weggrenzen und Referenzoffset werden
-weiterhin aus `[motion_limits]` achsabhängig umgerechnet. Die eigentliche
-Referenzfahrt übernimmt `c10_00`, verwendet für Beschleunigungs- und Bremszeit
-aber die Werte `homing_accel_ms` und `homing_decel_ms` aus `[HOMING]`.
+`C0A.05 = 1/0` bleiben feste Ablaufbefehle. Minimum, Maximum und Homing-Offset
+stehen in jeder Achsdefinition (Achsen 4–7 gemeinsam in `[axis_4_7]`) und werden
+achsabhängig umgerechnet. Die Referenz-Umrechnungswerte stehen unter `[control]`
+in der General-INI. Die eigentliche Referenzfahrt übernimmt `c10_00`,
+verwendet für Beschleunigungs- und Bremszeit aber `homing_accel_ms` und
+`homing_decel_ms` aus `[HOMING]`.
+
+Bei bestehenden INIs die Grenz- und Homingwerte aus `[motion_limits]` in jede
+vorhandene RIG-Achssektion (`[axis_1]` bis `[axis_3]` und `[axis_4_7]`)
+übernehmen. Die Referenz-Umrechnungswerte aus `[motion_limits]` kommen nach
+`[control]` in die General-INI; die leere Sektion `[motion_limits]` entfällt.
+`stroke_mm` entfällt; der Bewegungsbereich ergibt sich aus
+`maximum_mm - minimum_mm`.
 
 Com lädt `INI/SimHub2SimRigCom_MODBUS.ini`, `INI/SimHub2SimRigCom_RIG.ini`, `INI/SimHub2SimRigCom_A6.ini` und `INI/SimHub2SimRigCom_General.ini`, HMI sucht `INI/SimHub2SimRigHMI.ini`, jeweils ausgehend vom EXE-Verzeichnis in den übergeordneten Verzeichnissen. Jedes Programm lädt nur seine eigene Konfiguration. Alternativ lässt sich das Datenverzeichnis explizit angeben:
 
@@ -297,7 +306,7 @@ Hintergrund zur kurzen Windows-Frist für Konsolen-Close-Handler:
 .\CSharp\bin\SimHub2SimRigHMI.exe --root <separates-Testverzeichnis>
 ```
 
-In das Testverzeichnis vorher alle vier `INI/SimHub2SimRigCom_*.template.ini`, `INI/SimHub2SimRigHMI.ini` und `INI/Language.ini` kopieren. `--simulate` konstruiert keine seriellen Ports. Die simulierten Antriebe verarbeiten echte RTU-Bytefolgen; Com, UDP, HMI, Aufzeichnung und Playback laufen ansonsten unverändert. Das HMI kennzeichnet diesen Betrieb mit `SIMULATION`. Die Antriebssimulation quittiert Bewegungen unmittelbar; die separat aufgezeichnete Trapezsimulation entspricht der Python-Berechnung.
+In das Testverzeichnis vorher die vier Vorlagen aus `INI/Templates/` in dessen Unterordner `INI/Templates/`, außerdem `INI/SimHub2SimRigHMI.ini` und `INI/Language.ini` kopieren. `--simulate` konstruiert keine seriellen Ports. Die simulierten Antriebe verarbeiten echte RTU-Bytefolgen; Com, UDP, HMI, Aufzeichnung und Playback laufen ansonsten unverändert. Das HMI kennzeichnet diesen Betrieb mit `SIMULATION`. Die Antriebssimulation quittiert Bewegungen unmittelbar; die separat aufgezeichnete Trapezsimulation entspricht der Python-Berechnung.
 
 Simulation schreibt ebenfalls JSON-Zustand und CSV-Dateien und wendet die Aufbewahrungsfrist an. Ein eigenes Testverzeichnis hält diese Daten vom produktiven Zustand getrennt. Pro Windows-Benutzer darf genau eine Com-Instanz laufen, einschließlich Simulation.
 
@@ -306,7 +315,7 @@ Simulation schreibt ebenfalls JSON-Zustand und CSV-Dateien und wendet die Aufbew
 Die bestehenden Formate werden weiterverwendet:
 
 - `INI/SimHub2SimRigCom_MODBUS.ini`: Ports, Modbus-Einstellungen und Buszuordnung.
-- `INI/SimHub2SimRigCom_RIG.ini`: Geometrie, Weggrenzen und Achsenparameter; `[axis_4_7]` fasst Achsen 4 bis 7 zusammen.
+- `INI/SimHub2SimRigCom_RIG.ini`: Geometrie und Achsenparameter einschließlich achsbezogener Weggrenzen und Homing-Offsets; `[axis_4_7]` fasst Achsen 4 bis 7 zusammen.
 - `INI/SimHub2SimRigCom_A6.ini`: Treiberparameter und Wartezeiten aus `[a6_init]`.
 - `INI/SimHub2SimRigCom_General.ini`: Bewegung, Homing, Aufzeichnung, Leveling, Schmierung und Telemetrie. `axis_status_refresh_ms` steht unter `[control]`.
 - `INI/SimHub2SimRigHMI.ini`: Anzeigeaktualisierung, Diagramme, Farben und optionale Raumlicht-Einstellungen. Positionierungsbereiche und Schmierungswarnschwellen liefert Com per IPC; HMI benötigt keine Com-INI.
@@ -323,9 +332,10 @@ Die bestehenden Formate werden weiterverwendet:
 - `INI/room_light.ini`: private Lichtkonfiguration; alternativ `[room_light]` in der HMI-INI. Der Platzhalter `{status}` wird durch `0` oder `1` ersetzt. Nur das HMI ruft die URL auf.
 
 Die vier lokalen COM-INI-Dateien sind von Git ausgeschlossen. Versioniert und
-ausgeliefert werden die gleichnamigen Vorlagen mit der Endung `.template.ini`.
-COM legt fehlende lokale Dateien beim Start als vollständige Kopien ihrer Vorlagen
-an; vorhandene Einstellungen bleiben erhalten. Die Vorlagen bleiben verfügbar.
+ausgeliefert werden die gleichnamigen Vorlagen mit der Endung `.template.ini` in
+`INI/Templates/`. COM legt fehlende lokale Dateien beim Start als vollständige
+Kopien ihrer Vorlagen an; vorhandene Einstellungen bleiben erhalten. Die Vorlagen
+bleiben verfügbar.
 
 Die Spalte **State** wertet `U40.43` wie die Python-Version aus: `0` und `5`
 werden als `OK` angezeigt, `1` als `Servo off`, `2` als `Ready / stopped`,
@@ -431,4 +441,4 @@ Eine zusätzliche Kontrolle an realen RS-485-Adaptern und Antrieben wurde bei de
 powershell -NoProfile -ExecutionPolicy Bypass -File .\CSharp\package.ps1
 ```
 
-Das Skript erstellt unter `CSharp/dist/` ein neues Verzeichnis mit genau zwei Anwendungs-EXEs, gemeinsamer DLL, Laufzeitkonfiguration und Vorlagen `SimHub2SimRigCom_*.template.ini` und `A6.template.json` sowie die HMI- und Sprachdateien. Die vier lokalen COM-INIs und `A6.json` werden beim ersten Start aus ihren Vorlagen erzeugt; lokale COM-Konfigurationen werden nicht paketiert. Es ersetzt keine vorhandene Installation. Private Lichtkonfiguration und vorhandene Kalibrierungs-/Wartungsdateien werden nicht automatisch in ein neues Paket kopiert; bei Übernahme einer bestehenden Installation deren lokale Dateien beibehalten.
+Das Skript erstellt unter `CSharp/dist/` ein neues Verzeichnis mit genau zwei Anwendungs-EXEs, gemeinsamer DLL, Laufzeitkonfiguration und Vorlagen `INI/Templates/SimHub2SimRigCom_*.template.ini` und `INI/Templates/A6.template.json` sowie die HMI- und Sprachdateien. Die vier lokalen COM-INIs und `A6.json` werden beim ersten Start aus ihren Vorlagen erzeugt; lokale COM-Konfigurationen werden nicht paketiert. Es ersetzt keine vorhandene Installation. Private Lichtkonfiguration und vorhandene Kalibrierungs-/Wartungsdateien werden nicht automatisch in ein neues Paket kopiert; bei Übernahme einer bestehenden Installation deren lokale Dateien beibehalten.
