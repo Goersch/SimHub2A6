@@ -281,7 +281,7 @@ The four local COM INI files below are ignored by Git. Only their matching
 
 Set room-light options under `[room_light]` in the HMI INI or in the private
 `INI/room_light.ini` override. Use `uri` for the endpoint (with `{status}` for
-on/off) and `request_timeout_s` for its timeout.
+on/off) and `request_timeout_ms` for its timeout.
 
 ## UDP protocol
 

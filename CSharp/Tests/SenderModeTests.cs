@@ -17,7 +17,7 @@ namespace SimHub2SimRig.Tests
             string isolated = Prepare(root), path = Path.Combine(isolated, "INI", "SimHub2SimRigCom_General.ini");
             // A long polling period makes an accidental timeout-driven send
             // distinguishable from a real event wake-up.
-            File.WriteAllText(path, File.ReadAllText(path).Replace("sender_cycle_s = 0.01", "sender_cycle_s = 0.5"));
+            File.WriteAllText(path, File.ReadAllText(path).Replace("sender_cycle_ms = 10", "sender_cycle_ms = 500"));
             var c = new Configuration(isolated);
             var initializedField = typeof(Engine).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic);
             var busyField = typeof(Engine).GetField("busy", BindingFlags.Instance | BindingFlags.NonPublic);

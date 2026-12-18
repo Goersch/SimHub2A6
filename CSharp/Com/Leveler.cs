@@ -69,7 +69,7 @@ namespace SimHub2SimRig.Com
             for (int n = 0; n < count; n++)
             {
                 Check(); for (int i = 0; i < requested.Length; i++) { Check(); samples[i].Add(engine.Motion.Load(requested[i])); }
-                if (n < count - 1) Wait(ini.Number("leveling", "load_rate_sample_delay_s"));
+                if (n < count - 1) Wait(ini.Number("leveling", "load_rate_sample_delay_ms") / 1000.0);
             }
             return samples.Select(list => {
                 list.Sort(); int m = list.Count / 2;
@@ -78,10 +78,10 @@ namespace SimHub2SimRig.Com
         }
         bool Settle()
         {
-            Wait(ini.Number("leveling", "settle_time_s")); double[] previous = ReadLoads();
+            Wait(ini.Number("leveling", "settle_time_ms") / 1000.0); double[] previous = ReadLoads();
             for (int n = 0; n < ini.Int("leveling", "settle_checks"); n++)
             {
-                Wait(ini.Number("leveling", "settle_check_delay_s")); double[] current = ReadLoads();
+                Wait(ini.Number("leveling", "settle_check_delay_ms") / 1000.0); double[] current = ReadLoads();
                 double delta = current.Select((v, i) => Math.Abs(v - previous[i])).Max();
                 if (delta <= ini.Number("leveling", "settle_load_delta")) return true;
                 previous = current;

@@ -151,8 +151,8 @@ namespace SimHub2SimRig.Com
             // Match pyserial's default line states, including adapters that
             // derive their enable/power state from RTS or DTR.
             port.DtrEnable = true; port.RtsEnable = true;
-            port.ReadTimeout = port.WriteTimeout = Math.Max(1, (int)(ini.Number("modbus", "serial_timeout_s") * 1000));
-            gap = ini.Number("modbus", "inter_frame_delay_s"); poll = ini.Number("modbus", "response_poll_delay_s");
+            port.ReadTimeout = port.WriteTimeout = Math.Max(1, (int)ini.Number("modbus", "serial_timeout_ms"));
+            gap = ini.Number("modbus", "inter_frame_delay_ms") / 1000.0; poll = ini.Number("modbus", "response_poll_delay_ms") / 1000.0;
             try { port.Open(); delay = new PrecisionWait(); } catch { port.Dispose(); throw; }
         }
         public byte[] Exchange(byte[] frame, int expected, double timeout, bool wait)
@@ -254,7 +254,7 @@ namespace SimHub2SimRig.Com
             }
             catch (AggregateException e) { throw e.GetBaseException(); }
         }
-        double Budget(Work w) { return Math.Max(config.Ini.Number("modbus", "task_wait_timeout_s"), w.Wait ? w.Timeout + config.Ini.Number("modbus", "serial_timeout_s") + 1 : 0); }
+        double Budget(Work w) { return Math.Max(config.Ini.Number("modbus", "task_wait_timeout_s"), w.Wait ? w.Timeout + config.Ini.Number("modbus", "serial_timeout_ms") / 1000.0 + 1 : 0); }
         void Drain()
         {
             // Track all asynchronous operations; synchronous operations are also
@@ -376,7 +376,7 @@ namespace SimHub2SimRig.Com
                     try
                     {
                         if (error != null) bus.Wire.Dispose();
-                        if (!bus.Worker.Wait(TimeSpan.FromSeconds(config.Ini.Number("modbus", "worker_join_timeout_s")))) error = error ?? new TimeoutException("Modbus worker did not stop");
+                        if (!bus.Worker.Wait(TimeSpan.FromMilliseconds(config.Ini.Number("modbus", "worker_join_timeout_ms")))) error = error ?? new TimeoutException("Modbus worker did not stop");
                     }
                     catch (Exception e) { error = error ?? e; }
                     finally { try { bus.Wire.Dispose(); } catch (Exception e) { error = error ?? e; } }

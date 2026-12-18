@@ -21,7 +21,7 @@ namespace SimHub2SimRig.Tests
             readonly double gap, baud;
             readonly PrecisionWait delay = new PrecisionWait();
             double next;
-            public TimedWire(BusConfig bus, Configuration c) { inner = new VirtualWire(bus.Axes); gap = c.Ini.Number("modbus", "inter_frame_delay_s"); baud = c.Ini.Number("modbus", "baud"); }
+            public TimedWire(BusConfig bus, Configuration c) { inner = new VirtualWire(bus.Axes); gap = c.Ini.Number("modbus", "inter_frame_delay_ms") / 1000.0; baud = c.Ini.Number("modbus", "baud"); }
             public byte[] Exchange(byte[] frame, int expected, double timeout, bool wait)
             {
                 delay.Wait(next - Timing.Now);

@@ -190,6 +190,68 @@ class ConfigAndMotionTests(unittest.TestCase):
 
         self.assertEqual(CONTROL_CONFIG.actual_position_poll_interval_s, 0.05)
 
+    def test_hub_status_refresh_interval_uses_milliseconds(self):
+        config = load_test_config({
+            "control": {"hub_status_refresh_ms": "750"},
+        })
+
+        self.assertEqual(config.control.hub_status_refresh_ms, 750)
+        parser = ConfigParser(interpolation=None)
+        parser.read(
+            INI_DIR / "Templates" / CONFIG_PATH.with_suffix(".template.ini").name,
+            encoding="utf-8",
+        )
+        self.assertTrue(parser.has_option("control", "hub_status_refresh_ms"))
+        self.assertFalse(
+            parser.has_option("control", "hub_status_poll_interval_s")
+        )
+
+    def test_short_duration_settings_convert_milliseconds_to_seconds(self):
+        config = load_test_config({
+            "modbus": {
+                "serial_timeout_ms": "250",
+                "inter_frame_delay_ms": "1.75",
+                "response_poll_delay_ms": "1",
+                "worker_join_timeout_ms": "2500",
+            },
+            "HOMING": {"homing_start_observation_ms": "2500"},
+            "simhub": {
+                "disconnect_timeout_ms": "4000",
+                "sender_cycle_ms": "20",
+            },
+            "simulation": {"simulation_interval_ms": "25"},
+            "control": {
+                "poll_interval_ms": "200",
+                "actual_position_poll_interval_ms": "50",
+                "dynamic_parameter_update_interval_ms": "250",
+                "wait_poll_interval_ms": "50",
+            },
+            "leveling": {
+                "load_rate_sample_delay_ms": "75",
+                "settle_time_ms": "2000",
+                "settle_check_delay_ms": "400",
+            },
+            "grease": {"position_poll_interval_ms": "50"},
+        })
+
+        self.assertEqual(config.modbus.serial_timeout_s, 0.25)
+        self.assertEqual(config.modbus.inter_frame_delay_s, 0.00175)
+        self.assertEqual(config.modbus.response_poll_delay_s, 0.001)
+        self.assertEqual(config.modbus.worker_join_timeout_s, 2.5)
+        self.assertEqual(config.a6.poll_interval_s, 0.2)
+        self.assertEqual(config.a6.homing_start_observation_s, 2.5)
+        self.assertEqual(config.simhub.disconnect_timeout_s, 4.0)
+        self.assertEqual(config.simhub.sender_cycle_s, 0.02)
+        self.assertEqual(config.simhub.simulation_interval_s, 0.025)
+        self.assertEqual(config.control.actual_position_poll_interval_s, 0.05)
+        self.assertEqual(config.control.dynamic_parameter_update_interval_s, 0.25)
+        self.assertEqual(config.control.wait_poll_interval_s, 0.05)
+        self.assertEqual(config.leveling.load_rate_sample_delay_s, 0.075)
+        self.assertEqual(config.leveling.settle_time_s, 2.0)
+        self.assertEqual(config.leveling.settle_check_delay_s, 0.4)
+        self.assertEqual(config.grease.position_poll_interval_s, 0.05)
+        self.assertEqual(config.room_light.request_timeout_s, 5.0)
+
     def test_axes_four_to_seven_share_one_parameter_section(self):
         source = (INI_DIR / "Templates" / RIG_CONFIG_PATH.with_suffix(".template.ini").name).read_text(encoding="utf-8")
         self.assertIn("[axis_4_7]", source)

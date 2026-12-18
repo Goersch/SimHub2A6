@@ -112,7 +112,7 @@ class SimHubConfig:
 class ControlConfig:
     reference_spindle_pitch_mm: float
     reference_app_units_per_mm: int
-    hub_status_poll_interval_s: float
+    hub_status_refresh_ms: int
     actual_position_poll_interval_s: float
     dynamic_accel_step_ms: int
     dynamic_parameter_update_interval_s: float
@@ -228,6 +228,12 @@ def _positive(name: str, value: float) -> float:
     return value
 
 
+def _seconds_from_milliseconds(
+    parser: ConfigParser, section: str, option: str
+) -> float:
+    return parser.getfloat(section, option) / 1000.0
+
+
 def _axis_parameter_sections(
     parser: ConfigParser, maximum_axes: int
 ) -> dict[int, str]:
@@ -330,17 +336,21 @@ def load_configuration(
         modbus_config = ModbusConfig(
             connections=connections,
             baud=parser.getint("modbus", "baud"),
-            serial_timeout_s=parser.getfloat("modbus", "serial_timeout_s"),
-            inter_frame_delay_s=parser.getfloat("modbus", "inter_frame_delay_s"),
-            response_poll_delay_s=parser.getfloat(
-                "modbus", "response_poll_delay_s"
+            serial_timeout_s=_seconds_from_milliseconds(
+                parser, "modbus", "serial_timeout_ms"
+            ),
+            inter_frame_delay_s=_seconds_from_milliseconds(
+                parser, "modbus", "inter_frame_delay_ms"
+            ),
+            response_poll_delay_s=_seconds_from_milliseconds(
+                parser, "modbus", "response_poll_delay_ms"
             ),
             queue_drain_timeout_s=parser.getfloat(
                 "modbus", "queue_drain_timeout_s"
             ),
             task_wait_timeout_s=parser.getfloat("modbus", "task_wait_timeout_s"),
-            worker_join_timeout_s=parser.getfloat(
-                "modbus", "worker_join_timeout_s"
+            worker_join_timeout_s=_seconds_from_milliseconds(
+                parser, "modbus", "worker_join_timeout_ms"
             ),
         )
 
@@ -392,9 +402,11 @@ def load_configuration(
         )
 
         a6_config = A6Config(
-            poll_interval_s=parser.getfloat("control", "poll_interval_s"),
-            homing_start_observation_s=parser.getfloat(
-                "HOMING", "homing_start_observation_s"
+            poll_interval_s=_seconds_from_milliseconds(
+                parser, "control", "poll_interval_ms"
+            ),
+            homing_start_observation_s=_seconds_from_milliseconds(
+                parser, "HOMING", "homing_start_observation_ms"
             ),
             homing_wait_timeout_s=parser.getfloat(
                 "HOMING", "homing_wait_timeout_s"
@@ -421,12 +433,14 @@ def load_configuration(
         simhub_config = SimHubConfig(
             udp_ip=parser.get("simhub", "udp_ip"),
             udp_port=parser.getint("simhub", "udp_port"),
-            disconnect_timeout_s=parser.getfloat(
-                "simhub", "disconnect_timeout_s"
+            disconnect_timeout_s=_seconds_from_milliseconds(
+                parser, "simhub", "disconnect_timeout_ms"
             ),
-            sender_cycle_s=parser.getfloat("simhub", "sender_cycle_s"),
-            simulation_interval_s=parser.getfloat(
-                "simulation", "simulation_interval_s"
+            sender_cycle_s=_seconds_from_milliseconds(
+                parser, "simhub", "sender_cycle_ms"
+            ),
+            simulation_interval_s=_seconds_from_milliseconds(
+                parser, "simulation", "simulation_interval_ms"
             ),
             position_count=parser.getint("simhub", "position_count"),
             position_min=parser.getint("simhub", "position_min"),
@@ -440,23 +454,23 @@ def load_configuration(
             reference_app_units_per_mm=parser.getint(
                 "control", "reference_app_units_per_mm"
             ),
-            hub_status_poll_interval_s=parser.getfloat(
-                "control", "hub_status_poll_interval_s"
+            hub_status_refresh_ms=parser.getint(
+                "control", "hub_status_refresh_ms"
             ),
-            actual_position_poll_interval_s=parser.getfloat(
-                "control", "actual_position_poll_interval_s"
+            actual_position_poll_interval_s=_seconds_from_milliseconds(
+                parser, "control", "actual_position_poll_interval_ms"
             ),
             dynamic_accel_step_ms=parser.getint(
                 "control", "dynamic_accel_step_ms"
             ),
-            dynamic_parameter_update_interval_s=parser.getfloat(
-                "control", "dynamic_parameter_update_interval_s"
+            dynamic_parameter_update_interval_s=_seconds_from_milliseconds(
+                parser, "control", "dynamic_parameter_update_interval_ms"
             ),
             axis_wait_timeout_s=parser.getfloat(
                 "control", "axis_wait_timeout_s"
             ),
-            wait_poll_interval_s=parser.getfloat(
-                "control", "wait_poll_interval_s"
+            wait_poll_interval_s=_seconds_from_milliseconds(
+                parser, "control", "wait_poll_interval_ms"
             ),
         )
         maintenance_config = MaintenanceConfig(
@@ -504,13 +518,15 @@ def load_configuration(
                 parser.get("leveling", "load_bias_by_axis")
             ),
             load_rate_samples=parser.getint("leveling", "load_rate_samples"),
-            load_rate_sample_delay_s=parser.getfloat(
-                "leveling", "load_rate_sample_delay_s"
+            load_rate_sample_delay_s=_seconds_from_milliseconds(
+                parser, "leveling", "load_rate_sample_delay_ms"
             ),
-            settle_time_s=parser.getfloat("leveling", "settle_time_s"),
+            settle_time_s=_seconds_from_milliseconds(
+                parser, "leveling", "settle_time_ms"
+            ),
             settle_checks=parser.getint("leveling", "settle_checks"),
-            settle_check_delay_s=parser.getfloat(
-                "leveling", "settle_check_delay_s"
+            settle_check_delay_s=_seconds_from_milliseconds(
+                parser, "leveling", "settle_check_delay_ms"
             ),
             settle_load_delta=parser.getfloat(
                 "leveling", "settle_load_delta"
@@ -533,8 +549,8 @@ def load_configuration(
             positive_mm=parser.getfloat("grease", "positive_mm"),
             center_mm=parser.getfloat("grease", "center_mm"),
             move_timeout_s=parser.getfloat("grease", "move_timeout_s"),
-            position_poll_interval_s=parser.getfloat(
-                "grease", "position_poll_interval_s"
+            position_poll_interval_s=_seconds_from_milliseconds(
+                parser, "grease", "position_poll_interval_ms"
             ),
             warning_after_operating_hours=parser.getfloat(
                 "grease", "warning_after_operating_hours"
@@ -573,8 +589,8 @@ def load_configuration(
 
         room_light_config = RoomLightConfig(
             uri=room_light_parser.get("room_light", "uri"),
-            request_timeout_s=room_light_parser.getfloat(
-                "room_light", "request_timeout_s"
+            request_timeout_s=_seconds_from_milliseconds(
+                room_light_parser, "room_light", "request_timeout_ms"
             ),
         )
     except Exception as exc:
@@ -646,6 +662,7 @@ def load_configuration(
         "actual_position_poll_interval_s": (
             control_config.actual_position_poll_interval_s
         ),
+        "hub_status_refresh_ms": control_config.hub_status_refresh_ms,
         "maintenance_middle_rpm": maintenance_config.maintenance_middle_rpm,
         "maintenance_hub_rpm": maintenance_config.maintenance_hub_rpm,
         "data_retention_days": simhub_config.data_retention_days,

@@ -392,7 +392,7 @@ namespace SimHub2SimRig.HMI
                 await Task.Run(() => {
                     string local = ui.Config.PathFor("INI/room_light.ini"); Ini source = File.Exists(local) ? new Ini(local) : ui.Config.Ini;
                     string url = source.Get("room_light", "uri").Replace("{status}", enabled ? "1" : "0");
-                    var request = WebRequest.Create(url); request.Timeout = (int)(source.Number("room_light", "request_timeout_s") * 1000);
+                    var request = WebRequest.Create(url); request.Timeout = (int)source.Number("room_light", "request_timeout_ms");
                     using (var response = request.GetResponse()) { }
                 });
             }

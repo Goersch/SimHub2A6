@@ -166,17 +166,17 @@ namespace SimHub2SimRig.Tests
         static void PortOpenRecovery()
         {
             string directory = Prepare(root), path = Path.Combine(directory, "INI", Configuration.ModbusFileName);
-            string original = File.ReadAllText(path).Replace("port_open_retry_delay_s = 5.0", "port_open_retry_delay_s = 10.0");
+            string original = File.ReadAllText(path).Replace("port_open_retry_delay_ms = 5000", "port_open_retry_delay_ms = 10000");
             File.WriteAllText(path, original);
             Near(10, new Configuration(directory).PortOpenRetryDelaySeconds, "Default port retry delay is ten seconds");
-            File.WriteAllText(path, original.Replace("port_open_retry_delay_s = 10.0", ""));
+            File.WriteAllText(path, original.Replace("port_open_retry_delay_ms = 10000", ""));
             Near(10, new Configuration(directory).PortOpenRetryDelaySeconds, "Older INIs retain ten-second retry delay");
             foreach (string invalid in new[] { "0", "-1", "NaN", "Infinity" })
             {
-                File.WriteAllText(path, original.Replace("port_open_retry_delay_s = 10.0", "port_open_retry_delay_s = " + invalid));
+                File.WriteAllText(path, original.Replace("port_open_retry_delay_ms = 10000", "port_open_retry_delay_ms = " + invalid));
                 Throws<InvalidDataException>(() => new Configuration(directory), "Invalid retry delay is rejected");
             }
-            File.WriteAllText(path, original.Replace("port_open_retry_delay_s = 10.0", "port_open_retry_delay_s = 1.5"));
+            File.WriteAllText(path, original.Replace("port_open_retry_delay_ms = 10000", "port_open_retry_delay_ms = 1500"));
             var c = new Configuration(directory); string blockedPort = c.Buses[1].Port;
             int attempts = 0; var attemptTimes = new List<double>();
             using (var engine = new Engine(c, true, bus => {
@@ -359,7 +359,7 @@ namespace SimHub2SimRig.Tests
                 Check(measured >= 100 && measured < 1000, "Receive interval measures elapsed milliseconds between UDP datagrams");
                 Status retained = engine.Snapshot();
                 Check(!retained.Connected && !retained.GameRunning && !retained.Initialized, "Receive timing does not bypass INIT interlocks");
-                Thread.Sleep((int)(c.Ini.Number("simhub", "disconnect_timeout_s") * 1000) + 650);
+                Thread.Sleep((int)c.Ini.Number("simhub", "disconnect_timeout_ms") + 650);
                 send(); Thread.Sleep(100);
                 Equal(1, engine.Snapshot().SimHubIntervals.Length, "First datagram after disconnect starts a new interval sequence");
                 for (int batch = 1; batch <= 59; batch++)
@@ -380,7 +380,7 @@ namespace SimHub2SimRig.Tests
         {
             // Shorten only test settling/measurement settings in the isolated INI.
             string iniPath = config.PathFor("INI/SimHub2SimRigCom_General.ini"); string text = File.ReadAllText(iniPath);
-            text = text.Replace("load_rate_samples = 11", "load_rate_samples = 1").Replace("verify_batches = 5", "verify_batches = 1").Replace("settle_time_s = 2.0", "settle_time_s = 0.01").Replace("settle_check_delay_s = 0.4", "settle_check_delay_s = 0.01");
+            text = text.Replace("load_rate_samples = 11", "load_rate_samples = 1").Replace("verify_batches = 5", "verify_batches = 1").Replace("settle_time_ms = 2000", "settle_time_ms = 10").Replace("settle_check_delay_ms = 400", "settle_check_delay_ms = 10");
             File.WriteAllText(iniPath, text); var c = new Configuration(testRoot);
             var wires = new Dictionary<string, VirtualWire>();
             int[] loadReads = new int[7], stateReads = new int[7], actualReads = new int[7], servoReads = new int[7];

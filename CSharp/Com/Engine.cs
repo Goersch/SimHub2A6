@@ -254,7 +254,7 @@ namespace SimHub2SimRig.Com
         {
             int[] axes = Config.Enabled(4, 7); if (axes.Length == 0) return true;
             double now = Timing.Now;
-            if (now - lastHubCheck < Config.Ini.Number("control", "hub_status_poll_interval_s") / axes.Length) return faultAxes.Count == 0;
+            if (now - lastHubCheck < Config.Ini.Int("control", "hub_status_refresh_ms") / 1000.0 / axes.Length) return faultAxes.Count == 0;
             lastHubCheck = now; int axis = axes[hubIndex++ % axes.Length]; bool was = faultAxes.Count > 0;
             try { if (Motion.ServoStatus(axis) == 3) faultAxes.Add(axis); else faultAxes.Remove(axis); }
             catch (Exception e) { faultAxes.Add(axis); Log.Write(e.Message); }
@@ -285,7 +285,7 @@ namespace SimHub2SimRig.Com
                 // Materialize every check; don't short-circuit remaining axes.
                 bool[] done = Config.Enabled(first, last).Select(a => homing ? Motion.HomingComplete(a) : Motion.PositionReached(a, true)).ToArray();
                 if (done.All(v => v)) return;
-                Timing.Sleep(Config.Ini.Number("control", "wait_poll_interval_s"));
+                Timing.Sleep(Config.Ini.Number("control", "wait_poll_interval_ms") / 1000.0);
             }
             throw new TimeoutException(homing ? "Homing timeout" : "Position timeout");
         }
@@ -444,8 +444,8 @@ namespace SimHub2SimRig.Com
                 catch (SocketException e)
                 {
                     if (e.SocketErrorCode != SocketError.TimedOut) { if (!Stop.IsSet) Report(e); break; }
-                    if (Timing.Now - previousReceive >= Config.Ini.Number("simhub", "disconnect_timeout_s")) previousReceive = 0;
-                    if (connected && Timing.Now - last >= Config.Ini.Number("simhub", "disconnect_timeout_s")) { connected = false; SetGame(false); }
+                    if (Timing.Now - previousReceive >= Config.Ini.Number("simhub", "disconnect_timeout_ms") / 1000.0) previousReceive = 0;
+                    if (connected && Timing.Now - last >= Config.Ini.Number("simhub", "disconnect_timeout_ms") / 1000.0) { connected = false; SetGame(false); }
                 }
                 catch (ObjectDisposedException) { break; }
                 catch (Exception e) { Report(e); }
@@ -454,7 +454,7 @@ namespace SimHub2SimRig.Com
         }
         void SenderLoop()
         {
-            double next = Timing.Now, previous = 0, cycle = Config.Ini.Number("simhub", "sender_cycle_s");
+            double next = Timing.Now, previous = 0, cycle = Config.Ini.Number("simhub", "sender_cycle_ms") / 1000.0;
             long sentVersion = 0;
             bool sendRequested = false;
             string activeMode = senderMode;
@@ -508,7 +508,7 @@ namespace SimHub2SimRig.Com
         }
         void RecorderLoop()
         {
-            double interval = Config.Ini.Number("simulation", "simulation_interval_s"), previous = Timing.Now, next = previous, lastSave = previous, playtimeAt = previous;
+            double interval = Config.Ini.Number("simulation", "simulation_interval_ms") / 1000.0, previous = Timing.Now, next = previous, lastSave = previous, playtimeAt = previous;
             bool was = false;
             using (var wait = new PrecisionWait(Stop))
             while (!Stop.IsSet)
@@ -558,7 +558,7 @@ namespace SimHub2SimRig.Com
                     }
                     catch (Exception e) { Log.Write("Telemetry axis " + axis + ": " + e.Message); }
                 }
-                Stop.Wait(TimeSpan.FromSeconds(Config.Ini.Number("control", "actual_position_poll_interval_s")));
+                Stop.Wait(TimeSpan.FromMilliseconds(Config.Ini.Number("control", "actual_position_poll_interval_ms")));
             }
         }
         public Status Snapshot()
@@ -608,7 +608,7 @@ namespace SimHub2SimRig.Com
             {
                 if (OperationStop.IsSet && !waitOnStop) return;
                 if (axes.Select(a => Motion.PositionReached(a, true)).ToArray().All(v => v)) return;
-                Timing.Sleep(Config.Ini.Number("grease", "position_poll_interval_s"));
+                Timing.Sleep(Config.Ini.Number("grease", "position_poll_interval_ms") / 1000.0);
             }
             throw new TimeoutException("Grease movement timed out");
         }

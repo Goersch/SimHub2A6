@@ -68,7 +68,7 @@ namespace SimHub2SimRig.Tests
             foreach (var pair in values)
                 text = System.Text.RegularExpressions.Regex.Replace(text, @"(?m)^" + pair.Key + @" = [^\r\n]+", pair.Key + " = " + pair.Value.ToString(CultureInfo.InvariantCulture));
             text = text.Replace("c01_13_axes_4_7 = 1", "c01_13_axes_4_7 = 2").Replace("c01_14_axes_4_7 = 100", "c01_14_axes_4_7 = 250")
-                .Replace("parameter_delay_s = 0.2", "parameter_delay_s = 0.03").Replace("save_delay_s = 0.2", "save_delay_s = 0.04").Replace("restart_delay_s = 2.0", "restart_delay_s = 0.05");
+                .Replace("parameter_delay_ms = 200", "parameter_delay_ms = 30").Replace("save_delay_ms = 200", "save_delay_ms = 40").Replace("restart_delay_ms = 2000", "restart_delay_ms = 50");
             File.WriteAllText(path, text);
             var settings = new Configuration(directory);
             using (var engine = new Engine(settings, true))
@@ -132,8 +132,8 @@ namespace SimHub2SimRig.Tests
                 new[] { "c05_0c = 10", "c05_0c = 4" },
                 new[] { "c10_01 = 17", "c10_01 = -3" },
                 new[] { "c10_04 = 100", "c10_04 = 3600001" },
-                new[] { "save_delay_s = 0.2", "save_delay_s = -0.1" },
-                new[] { "save_delay_s = 0.2", "save_delay_s = NaN" }
+                new[] { "save_delay_ms = 200", "save_delay_ms = -100" },
+                new[] { "save_delay_ms = 200", "save_delay_ms = NaN" }
             })
             {
                 File.WriteAllText(path, original.Replace(invalid[0], invalid[1]));
@@ -173,7 +173,7 @@ namespace SimHub2SimRig.Tests
                 Check(selected.Frames.Any(frame => frame[1] == 16 && (frame[2] << 8 | frame[3]) == 0x1006 && frame[5] == 2), "Zero still uses a two-register write for a 32-bit parameter");
                 Equal(1, bus.Read(1, 0x0401)[0], "SetParameters does not write parameters absent from the list");
                 Check(!selected.Frames.Any(frame => frame[1] == 6 && (frame[2] << 8 | frame[3]) == 0x0a05), "SetParameters does not finalize or save");
-                Check(delays.SequenceEqual(new[] { settings.Ini.Number("a6_init", "parameter_delay_s") }), "SetParameters applies the configured parameter delay once");
+                Check(delays.SequenceEqual(new[] { settings.Ini.Number("a6_init", "parameter_delay_ms") / 1000.0 }), "SetParameters applies the configured parameter delay once");
                 int before = selected.Frames.Count;
                 Throws<ArgumentNullException>(() => motion.SetParameters(1, new[] { new MotionController.ParameterValue(0x0114, 999), null }), "Invalid parameter list is rejected before writes");
                 Equal(before, selected.Frames.Count, "Invalid list produces no partial drive writes");
@@ -181,7 +181,7 @@ namespace SimHub2SimRig.Tests
                 Equal(0, bus.Read(1, 0x0a05)[0], "Finalize can finish without saving");
                 motion.FinalizeParameters(1, true, initialStatus, true);
                 Equal(1, bus.Read(1, 0x0a05)[0], "Finalize can save parameters");
-                Check(delays.SequenceEqual(new[] { settings.Ini.Number("a6_init", "parameter_delay_s"), settings.Ini.Number("a6_init", "save_delay_s"), settings.Ini.Number("a6_init", "restart_delay_s") }), "Finalize preserves conditional save and restart delays");
+                Check(delays.SequenceEqual(new[] { settings.Ini.Number("a6_init", "parameter_delay_ms") / 1000.0, settings.Ini.Number("a6_init", "save_delay_ms") / 1000.0, settings.Ini.Number("a6_init", "restart_delay_ms") / 1000.0 }), "Finalize preserves conditional save and restart delays");
             }
         }
     }

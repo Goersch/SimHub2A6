@@ -47,7 +47,7 @@ decTime = DEC_TIME_MS
 maxPos = MAX_RAW_POSITION
 HUB_AXIS_FROM = RIG_CONFIG.hub_axis_from
 HUB_AXIS_TO = RIG_CONFIG.hub_axis_to
-HUB_STATUS_POLL_INTERVAL = CONTROL_CONFIG.hub_status_poll_interval_s
+HUB_STATUS_REFRESH_MS = CONTROL_CONFIG.hub_status_refresh_ms
 DYNAMIC_ACCEL_STEP_MS = CONTROL_CONFIG.dynamic_accel_step_ms
 DYNAMIC_PARAMETER_UPDATE_INTERVAL_S = (
     CONTROL_CONFIG.dynamic_parameter_update_interval_s
@@ -373,9 +373,9 @@ def _hub_axes_accept_simhub_positions():
         return True
 
     # Poll one hub axis at a time.  Every axis is still checked once per
-    # HUB_STATUS_POLL_INTERVAL, but four reads no longer block one sender
+    # HUB_STATUS_REFRESH_MS, but four reads no longer block one sender
     # cycle as a single burst.
-    pollStep = HUB_STATUS_POLL_INTERVAL / len(hubAxes)
+    pollStep = HUB_STATUS_REFRESH_MS / 1000.0 / len(hubAxes)
     if now - runtime_state.hub_fault_last_check < pollStep:
         return not runtime_state.hub_fault_active
 

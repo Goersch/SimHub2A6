@@ -106,8 +106,8 @@ namespace SimHub2SimRig.Shared
             Root = Path.GetFullPath(root);
             ComConfigurationFiles.EnsureLocal(Root);
             Ini = new Ini(Path.Combine(Root, "INI", ModbusFileName), Path.Combine(Root, "INI", RigFileName), Path.Combine(Root, "INI", A6FileName), Path.Combine(Root, "INI", FileName));
-            PortOpenRetryDelaySeconds = Ini.Has("modbus", "port_open_retry_delay_s") ? Ini.Number("modbus", "port_open_retry_delay_s") : 10.0;
-            Require(PortOpenRetryDelaySeconds > 0, "Must be positive: modbus:port_open_retry_delay_s");
+            PortOpenRetryDelaySeconds = Ini.Has("modbus", "port_open_retry_delay_ms") ? Ini.Number("modbus", "port_open_retry_delay_ms") / 1000.0 : 10.0;
+            Require(PortOpenRetryDelaySeconds > 0, "Must be positive: modbus:port_open_retry_delay_ms");
             int count = Ini.Int("rig", "maximum_axes");
             if (count != 7) throw new InvalidDataException("Seven axes are required by the recording and geometry contracts");
             Axes = new AxisConfig[count];
@@ -158,11 +158,11 @@ namespace SimHub2SimRig.Shared
             RequireInitRange("c10_00", 0, 3);
             RequireInitRange("c10_01", -2, 35);
             foreach (string key in new[] { "c05_0a", "c10_04", "c10_06" }) RequireInitRange(key, 0, 3600000);
-            foreach (string key in new[] { "parameter_delay_s", "save_delay_s", "restart_delay_s" })
+            foreach (string key in new[] { "parameter_delay_ms", "save_delay_ms", "restart_delay_ms" })
                 Require(Ini.Number("a6_init", key) >= 0, "Must be nonnegative: a6_init." + key);
             int hf = Ini.Int("rig", "hub_axis_from"), ht = Ini.Int("rig", "hub_axis_to");
             Require(hf == 4 && ht == 7, "Hub geometry requires axes 4..7");
-            foreach (var pair in new[] { "modbus:baud", "modbus:serial_timeout_s", "modbus:inter_frame_delay_s", "modbus:response_poll_delay_s", "modbus:queue_drain_timeout_s", "modbus:task_wait_timeout_s", "modbus:worker_join_timeout_s", "simhub:sender_cycle_s", "simhub:disconnect_timeout_s", "simulation:simulation_interval_s", "control:actual_position_poll_interval_s", "control:axis_status_refresh_ms", "control:axis_wait_timeout_s", "control:wait_poll_interval_s", "control:operation_timeout_s", "control:poll_interval_s", "control:reference_spindle_pitch_mm", "control:reference_app_units_per_mm", "HOMING:homing_wait_timeout_s", "rig:DistanceFrontDrivesLeft2Right", "rig:DistanceRearDrivesLeft2Right", "rig:DistanceFront2RearDrives", "rig:CenterOfGravityHeight", "leveling:load_rate_units_per_percent", "grease:position_poll_interval_s", "grease:move_timeout_s" })
+            foreach (var pair in new[] { "modbus:baud", "modbus:serial_timeout_ms", "modbus:inter_frame_delay_ms", "modbus:response_poll_delay_ms", "modbus:queue_drain_timeout_s", "modbus:task_wait_timeout_s", "modbus:worker_join_timeout_ms", "simhub:sender_cycle_ms", "simhub:disconnect_timeout_ms", "simulation:simulation_interval_ms", "control:actual_position_poll_interval_ms", "control:axis_status_refresh_ms", "control:axis_wait_timeout_s", "control:wait_poll_interval_ms", "control:operation_timeout_s", "control:poll_interval_ms", "control:reference_spindle_pitch_mm", "control:reference_app_units_per_mm", "HOMING:homing_wait_timeout_s", "rig:DistanceFrontDrivesLeft2Right", "rig:DistanceRearDrivesLeft2Right", "rig:DistanceFront2RearDrives", "rig:CenterOfGravityHeight", "leveling:load_rate_units_per_percent", "grease:position_poll_interval_ms", "grease:move_timeout_s" })
             { string[] p = pair.Split(':'); Require(Ini.Number(p[0], p[1]) > 0, "Must be positive: " + pair); }
             Require(Ini.Int("leveling", "load_rate_samples") > 0 && Ini.Int("leveling", "verify_batches") > 0 && Ini.Int("leveling", "settle_checks") > 0, "Invalid leveling sample counts");
             Require(Ini.Ints("leveling", "offset_axes").SequenceEqual(new[] { 4, 5, 6, 7 }), "Leveling requires four hub axes");

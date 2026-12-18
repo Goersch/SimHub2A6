@@ -100,7 +100,8 @@ nachgeholt. Das Beenden von Com über Konsole oder IPC bleibt möglich.
 
 Kann Com einen seriellen Port nicht öffnen (zum Beispiel weil er belegt oder
 nicht verfügbar ist), wird derselbe Port nach der unter `[modbus]` in
-`INI/SimHub2SimRigCom_MODBUS.ini` konfigurierten Wartezeit `port_open_retry_delay_s`
+`INI/SimHub2SimRigCom_MODBUS.ini` konfigurierten Wartezeit `port_open_retry_delay_ms`
+(in Millisekunden)
 erneut geöffnet (Standard: **10 Sekunden**, auch ohne Eintrag),
 bis der Zugriff gelingt oder Com beendet wird. Konsole, Log und HMI-Status
 zeigen dabei zum Beispiel `COM Error (COM6) - I try again in 10 seconds` und
@@ -208,7 +209,7 @@ Unter **Mode** wählen zwei separate Menüeinträge unterhalb einer Trennlinie d
 Sendertakt, unabhängig von **Active** bis **Inactive**:
 
 - **Oversampling** (Voreinstellung): Der Sender arbeitet wie bisher unabhängig
-  im über `sender_cycle_s` eingestellten Takt und übernimmt die neuesten Daten.
+  im über `sender_cycle_ms` eingestellten Takt und übernimmt die neuesten Daten.
 - **SimHub Cycle**: Jedes übernommene gültige `POSITIONS`-Telegramm weckt den
   ModBus-Thread unmittelbar. Dieser übernimmt den neuesten vollständigen
   Datensatz und sendet erforderliche Positionsänderungen samt Trigger an die
@@ -389,7 +390,7 @@ Beispiel für eine lokale Lichtkonfiguration:
 ```ini
 [room_light]
 uri = http://127.0.0.1/light?status={status}
-request_timeout_s = 5.0
+request_timeout_ms = 5000
 ```
 
 Bei Playback müssen die vier Hubachsen gemeinsam ausgewählt werden. Einzelne Achsen 1–3 bleiben separat auswählbar. Die C#-Version behebt die bisherige Zuordnung ausgewählter Playback-Achsen: Eine Auswahl von Achse 3 wird tatsächlich an Achse 3 gesendet. Auch eine Pause innerhalb eines langen Abstands zwischen zwei Samples hält die Ausgabe an.

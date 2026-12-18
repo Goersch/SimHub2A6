@@ -108,7 +108,7 @@ namespace SimHub2SimRig.Com
             if (values == null) throw new ArgumentNullException("values");
             ParameterValue[] requested = values.ToArray();
             if (requested.Any(value => value == null)) throw new ArgumentNullException("values");
-            sleep(config.Ini.Number("a6_init", "parameter_delay_s"));
+            sleep(config.Ini.Number("a6_init", "parameter_delay_ms") / 1000.0);
             foreach (ParameterValue parameter in requested)
             {
                 if (parameter.Is32Bit) Bus.U32(axis, parameter.Address, parameter.Value);
@@ -119,7 +119,7 @@ namespace SimHub2SimRig.Com
         public void FinalizeParameters(int axis, bool save, int initialStatus, bool init)
         {
             Ini ini = config.Ini;
-            if (save) { sleep(ini.Number("a6_init", "save_delay_s")); Bus.Write(axis, 0x0a05, 1); sleep(ini.Number("a6_init", "restart_delay_s")); Log.Write("Axis " + axis + ": restart required; check ALF1.0 and press SET"); }
+            if (save) { sleep(ini.Number("a6_init", "save_delay_ms") / 1000.0); Bus.Write(axis, 0x0a05, 1); sleep(ini.Number("a6_init", "restart_delay_ms") / 1000.0); Log.Write("Axis " + axis + ": restart required; check ALF1.0 and press SET"); }
             else Bus.Write(axis, 0x0a05, 0);
             if (!init) Bus.Write(axis, 0x0411, initialStatus);
         }
@@ -241,7 +241,7 @@ namespace SimHub2SimRig.Com
                 {
                     long pos = Bus.ReadU32(axis, 0x4016, true); int speed = Bus.Read(axis, 0x4000)[0];
                     if (Math.Abs(pos - target) <= tolerance && Math.Abs(speed) < 10) { reached = true; break; }
-                    sleep(config.Ini.Number("control", "poll_interval_s"));
+                    sleep(config.Ini.Number("control", "poll_interval_ms") / 1000.0);
                 }
             }
             finally { Bus.Write(axis, 0x0415, 0); Servo(axis, false); }

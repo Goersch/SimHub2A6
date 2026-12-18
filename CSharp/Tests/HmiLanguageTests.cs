@@ -88,7 +88,7 @@ namespace SimHub2SimRig.Tests
             Equal("CSV-Dateinamen aus LOG/SimHubData auswaehlen", ui.Message("Select a CSV file name from SimHubData"), "Recording selection diagnostic uses the configurable relocated path wording");
             Equal("System.ArgumentException: CSV-Dateinamen aus LOG/SimHubData auswaehlen", ui.Message("System.ArgumentException: Select a CSV file name from SimHubData"), "Recording selection localizes inside exception context");
             Equal("Ungueltiger Treiberparameter aus Sprachdatei: a6_init.c03_02", ui.Message("Invalid A6 initialization parameter: a6_init.c03_02"), "INIT validation is configurable while the setting identifier stays intact");
-            Equal("Wartezeit muss mindestens null sein: a6_init.save_delay_s", ui.Message("Must be nonnegative: a6_init.save_delay_s"), "INIT wait validation comes from Language.ini");
+            Equal("Wartezeit muss mindestens null sein: a6_init.save_delay_ms", ui.Message("Must be nonnegative: a6_init.save_delay_ms"), "INIT wait validation comes from Language.ini");
             Equal("Konfigurationswert muss positiv sein: control:operation_timeout_s", ui.Message("Must be positive: control:operation_timeout_s"), "Moved configuration settings retain their identifiers inside translated diagnostics");
             string duplicatePath = Path.Combine(isolated, "INI", "duplicate-section-test.ini");
             File.WriteAllText(duplicatePath, "[axis_4_7]\naxes = 4,5,6,7\n");
