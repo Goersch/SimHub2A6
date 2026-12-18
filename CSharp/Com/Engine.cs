@@ -289,16 +289,17 @@ namespace SimHub2SimRig.Com
         }
         void RetryPortOpen(BusConfig bus, Exception failure)
         {
-            activity = "COM Error (" + bus.Port + ") - I try again in 10 seconds";
+            double delay = Config.PortOpenRetryDelaySeconds;
+            activity = "COM Error (" + bus.Port + ") - I try again in " + delay.ToString(System.Globalization.CultureInfo.InvariantCulture) + " seconds";
             error = failure.Message;
             Log.Write(activity + ": " + failure.Message);
             // Closing Com must interrupt the delay and release any ports that
             // were already opened before this port failed.
             // Windows waits may expire early relative to the monotonic clock.
-            double deadline = Timing.Now + 10;
+            double deadline = Timing.Now + delay;
             double remaining;
             while ((remaining = deadline - Timing.Now) > 0)
-                if (Stop.Wait((int)Math.Ceiling(remaining * 1000))) throw new OperationCanceledException();
+                if (Stop.Wait((int)Math.Min(int.MaxValue, Math.Ceiling(remaining * 1000)))) throw new OperationCanceledException();
             activity = "Initialization"; error = "";
             Log.Write("Retrying COM port " + bus.Port);
         }

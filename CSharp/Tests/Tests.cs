@@ -165,7 +165,18 @@ namespace SimHub2SimRig.Tests
         }
         static void PortOpenRecovery()
         {
-            var c = new Configuration(Prepare(root)); string blockedPort = c.Buses[1].Port;
+            string directory = Prepare(root), path = Path.Combine(directory, "INI", Configuration.FileName);
+            string original = File.ReadAllText(path);
+            Near(10, new Configuration(directory).PortOpenRetryDelaySeconds, "Default port retry delay is ten seconds");
+            File.WriteAllText(path, original.Replace("port_open_retry_delay_s = 10.0", ""));
+            Near(10, new Configuration(directory).PortOpenRetryDelaySeconds, "Older INIs retain ten-second retry delay");
+            foreach (string invalid in new[] { "0", "-1", "NaN", "Infinity" })
+            {
+                File.WriteAllText(path, original.Replace("port_open_retry_delay_s = 10.0", "port_open_retry_delay_s = " + invalid));
+                Throws<InvalidDataException>(() => new Configuration(directory), "Invalid retry delay is rejected");
+            }
+            File.WriteAllText(path, original.Replace("port_open_retry_delay_s = 10.0", "port_open_retry_delay_s = 1.5"));
+            var c = new Configuration(directory); string blockedPort = c.Buses[1].Port;
             int attempts = 0; var attemptTimes = new List<double>();
             using (var engine = new Engine(c, true, bus => {
                 if (bus.Port == blockedPort)
@@ -183,7 +194,7 @@ namespace SimHub2SimRig.Tests
                 {
                     engine.Start(); server.Start(); var client = new ComClient(pipeName);
                     Check(client.Send(new Request { Operation = "initialize" }).Ok, "HMI explicitly requests initialization before port recovery");
-                    Until(() => engine.Snapshot().Activity.Contains("I try again in 10 seconds"), "Port error is visible while waiting");
+                    Until(() => engine.Snapshot().Activity.Contains("I try again in 1.5 seconds"), "Configured port retry delay is visible while waiting");
                     Check(engine.Snapshot().Messages.Any(m => m.EndsWith("INIT request received by HMI")), "Com reports accepted HMI INIT request");
                     var watch = Stopwatch.StartNew(); Status status = client.Send(new Request { Operation = "status" }).Status;
                     Check(watch.Elapsed.TotalSeconds < 2, "IPC remains responsive during port retry delay");
@@ -198,7 +209,7 @@ namespace SimHub2SimRig.Tests
                     Until(() => engine.Snapshot().Initialized && !engine.Snapshot().Busy, "Initialization resumes after the port becomes available", 30);
                     Equal(3, Volatile.Read(ref attempts), "Failed port is retried until it opens");
                     lock (attemptTimes)
-                        for (int i = 1; i < attemptTimes.Count; i++) Check(attemptTimes[i] - attemptTimes[i - 1] >= 10, "Each failed port open waits a full ten seconds");
+                        for (int i = 1; i < attemptTimes.Count; i++) Check(attemptTimes[i] - attemptTimes[i - 1] >= 1.5 && attemptTimes[i] - attemptTimes[i - 1] < 5, "Each failed port open uses the configured delay");
                     Equal("", engine.Snapshot().LastError, "Port error clears after recovery");
                 }
             }
@@ -896,6 +907,12 @@ namespace SimHub2SimRig.Tests
             root = args[0]; testRoot = Prepare(root); config = new Configuration(testRoot);
             int binAt = Array.IndexOf(args, "--bin");
             binaryDirectory = binAt >= 0 ? args[binAt + 1] : Path.Combine(root, "CSharp", "bin");
+            if (args.Contains("--port-retry-only"))
+            {
+                Run("Configured COM retry delay and recovery", PortOpenRecovery);
+                Run("COM retry cancellation and cleanup", PortOpenCancellation);
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Contains("--transport-only"))
             {
                 Run("CRC retries, exception responses, signed and float reads", TransportErrors);
@@ -1033,7 +1050,7 @@ namespace SimHub2SimRig.Tests
             Run("Blocked CSV writes do not block motion or telemetry", RecordingDoesNotBlockMotion);
             Run("Game telemetry budget and maintenance refresh", GameTelemetryBudget);
             Run("HMI connection events, timeout and three-output history", HmiStatusEvents);
-            Run("COM access errors retry every ten seconds and recover", PortOpenRecovery);
+            Run("COM access errors use configured retry delay and recover", PortOpenRecovery);
             Run("COM retry cancellation and partial-port cleanup", PortOpenCancellation);
             Run("Three-bus queue barrier and failed-write trigger suppression", Barrier);
             Run("CSV compatibility, calibration, preview and playback conversion", CsvAndPersistence);

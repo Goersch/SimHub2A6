@@ -69,10 +69,13 @@ namespace SimHub2SimRig.Shared
         public readonly AxisConfig[] Axes;
         public readonly BusConfig[] Buses;
         public readonly int RawMax;
+        public readonly double PortOpenRetryDelaySeconds;
         public Configuration(string root)
         {
             Root = Path.GetFullPath(root);
             Ini = new Ini(Path.Combine(Root, "INI", FileName));
+            PortOpenRetryDelaySeconds = Ini.Has("modbus", "port_open_retry_delay_s") ? Ini.Number("modbus", "port_open_retry_delay_s") : 10.0;
+            Require(PortOpenRetryDelaySeconds > 0, "Must be positive: modbus:port_open_retry_delay_s");
             int count = Ini.Int("rig", "maximum_axes");
             if (count != 7) throw new InvalidDataException("Seven axes are required by the recording and geometry contracts");
             Axes = new AxisConfig[count];

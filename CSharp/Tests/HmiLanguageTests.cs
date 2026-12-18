@@ -48,6 +48,8 @@ namespace SimHub2SimRig.Tests
             change("MessageTexts", initializationKey, "Initialisierung aus Sprachdatei");
             string crcKey = original.Keys("MessageTexts").Single(key => original.Get("MessageTexts", key) == "Modbus CRC error");
             change("MessageTexts", crcKey, "CRC-Pruefung fehlgeschlagen");
+            change("MessageTexts", "port_error", "USB-Anschluss {port} nicht erreichbar; erneuter Verbindungsversuch nach {seconds} Sekunden");
+            change("MessageTexts", "port_error_details", "USB-Anschluss {port} nicht erreichbar; erneuter Verbindungsversuch nach {seconds} Sekunden: {error}");
             change("MessageTexts", "telemetry", "Achse {axis}: {error}");
             change("MessageTexts", "modbus_response", "Antwort des Modbus-Teilnehmers {axis} am Anschluss {port}, angefragte Teilnehmeradresse {requested_axis}, Registeradresse {register}: {error}");
             change("MessageTexts", "modbus_exception", "Modbus-Fehler {code} (Funktion {function})");
@@ -73,6 +75,10 @@ namespace SimHub2SimRig.Tests
             Equal("COM port Initialization opened successfully", ui.Message("COM port Initialization opened successfully"), "Captured port data is never translated");
             Equal("System.InvalidOperationException: Initialisierung aus Sprachdatei", ui.Message("System.InvalidOperationException: Initialization"), "CLR exception prefixes retain the localized error");
             Equal("SimHub2SimRig.Com.CrcException: CRC-Pruefung fehlgeschlagen", ui.Message("SimHub2SimRig.Com.CrcException: Modbus CRC error"), "Application exception prefixes stay raw while the message is translated");
+            const string retryActivity = "COM Error (COM7) - I try again in 1.5 seconds";
+            const string translatedRetry = "USB-Anschluss COM7 nicht erreichbar; erneuter Verbindungsversuch nach 1.5 Sekunden";
+            Equal(translatedRetry, ui.Message(retryActivity), "Fractional retry delay uses the configured presentation template");
+            Equal(translatedRetry + ": External USB detail 42", ui.Message(retryActivity + ": External USB detail 42"), "Retry diagnostics preserve raw external detail and configured seconds");
             Equal("External USB detail 42", ui.Message("External USB detail 42"), "Unknown external diagnostics remain available");
             Equal("Select a CSV file name from LOG/SimHubData", original.Get("MessageTexts", "message_082"), "Recording selection diagnostic points to the relocated CSV directory");
             Check(Regex.IsMatch("Select a CSV file name from SimHubData", original.Get("MessagePatterns", "message_082")), "Recording selection keeps its stable backend diagnostic pattern");
@@ -139,6 +145,12 @@ namespace SimHub2SimRig.Tests
                     bitmap.Save(Path.Combine(screenshots, "language-mode.png"));
                 }
                 mode.HideDropDown();
+                status.Activity = retryActivity; status.LastError = "External USB detail 42";
+                status.Messages = new string[0];
+                main.UpdateStatus(status);
+                var retryLog = Descendants(main).OfType<LogTable>().Single(table => table.Name == "statusHistory");
+                Check(retryLog.Rows.Cast<DataGridViewRow>().Any(row => Convert.ToString(row.Cells["message"].Value).Contains(translatedRetry)), "Dynamic retry status uses translated text with the configured delay");
+                status.Activity = "";
                 status.LastError = hintedModbusError;
                 status.Messages = new string[0];
                 main.UpdateStatus(status);

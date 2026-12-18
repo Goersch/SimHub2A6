@@ -99,7 +99,9 @@ weder Verbindungs- noch Aufzeichnungszustand und werden nicht später
 nachgeholt. Das Beenden von Com über Konsole oder IPC bleibt möglich.
 
 Kann Com einen seriellen Port nicht öffnen (zum Beispiel weil er belegt oder
-nicht verfügbar ist), wird derselbe Port alle **10 Sekunden** erneut geöffnet,
+nicht verfügbar ist), wird derselbe Port nach der unter `[modbus]` in
+`INI/SimHub2SimRigCom.ini` konfigurierten Wartezeit `port_open_retry_delay_s`
+erneut geöffnet (Standard: **10 Sekunden**, auch ohne Eintrag),
 bis der Zugriff gelingt oder Com beendet wird. Konsole, Log und HMI-Status
 zeigen dabei zum Beispiel `COM Error (COM6) - I try again in 10 seconds` und
 die Fehlerursache. Erst wenn alle Ports geöffnet sind, beginnt die
