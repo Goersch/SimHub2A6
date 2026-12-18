@@ -65,7 +65,7 @@ namespace SimHub2SimRig.Com
         {
             RequireA6Owner(request);
             if (request.Drive < 1 || request.Drive > 7 || !Config.Axes[request.Drive - 1].Enabled) throw new InvalidOperationException("Axes disabled");
-            string path = Config.PathFor("INI/A6.json");
+            string path = A6ParameterFiles.EnsureLocal(Config.Root);
             string source = File.ReadAllText(path);
             var data = Json.Decode<A6SetupData>(source);
             if (data == null || data.MaxDrives != 7 || data.Parameters == null || data.ParameterCount != data.Parameters.Count) throw new InvalidDataException("Invalid A6 parameter catalogue");
@@ -131,7 +131,7 @@ namespace SimHub2SimRig.Com
         {
             RequireA6Owner(request);
             if (request.Drive < 1 || request.Drive > 7 || !Config.Axes[request.Drive - 1].Enabled) throw new InvalidOperationException("Axes disabled");
-            string path = Config.PathFor("INI/A6.json");
+            string path = A6ParameterFiles.EnsureLocal(Config.Root);
             string source = File.ReadAllText(path);
             var data = Json.Decode<A6SetupData>(source);
             if (data == null || data.MaxDrives != 7 || data.Parameters == null || data.ParameterCount != data.Parameters.Count) throw new InvalidDataException("Invalid A6 parameter catalogue");

@@ -35,7 +35,7 @@ namespace SimHub2SimRig.HMI
         public A6SetupForm(UiContext context)
         {
             ui = context;
-            A6SetupData data = Json.Read<A6SetupData>(ui.Config.PathFor("INI/A6.json"));
+            A6SetupData data = Json.Read<A6SetupData>(A6ParameterFiles.EnsureLocal(ui.Config.Root));
             ValidateCatalogue(data);
             Icon = AppIcon.Value; Name = "a6SetupDialog"; Text = ui.T("A6Setup", "title");
             Font = new Font("Segoe UI", 9); Size = new Size(1100, 780); MinimumSize = new Size(1000, 450);
@@ -403,7 +403,7 @@ namespace SimHub2SimRig.HMI
 
         void ReloadParameters(int uploadedDrive = 0)
         {
-            var data = Json.Read<A6SetupData>(ui.Config.PathFor("INI/A6.json"));
+            var data = Json.Read<A6SetupData>(A6ParameterFiles.EnsureLocal(ui.Config.Root));
             ValidateCatalogue(data);
             // Upload acknowledges one drive. Keep pending edits on other drives
             // while taking the newly saved catalogue as the comparison baseline.

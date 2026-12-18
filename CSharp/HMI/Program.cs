@@ -19,7 +19,7 @@ namespace SimHub2SimRig.HMI
         public readonly ComClient Client;
         readonly string hmiSession = Guid.NewGuid().ToString("N");
         public Status Status;
-        public UiContext(string root, string pipeName = null) { Config = new HmiConfiguration(root); Language = new Ini(Config.PathFor("INI/Language.ini")); Client = new ComClient(pipeName); }
+        public UiContext(string root, string pipeName = null) { Config = new HmiConfiguration(root); Language = new Ini(Config.PathFor("INI/Language.ini")); A6ParameterFiles.EnsureLocal(Config.Root); Client = new ComClient(pipeName); }
         public string T(string section, string key) { return Language.Get(section, key); }
         public string F(string section, string key, params object[] values) { return LanguageText.Format(Language, section, key, values); }
         public string Message(string value) { return LanguageText.TranslateMessage(Language, value); }

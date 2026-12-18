@@ -886,17 +886,10 @@ namespace SimHub2SimRig.Tests
             File.WriteAllText(Path.Combine(dir, "INI", "SimHub2SimRigCom.ini"), ini);
             File.Copy(Path.Combine(repository, "INI", HmiConfiguration.FileName), Path.Combine(dir, "INI", HmiConfiguration.FileName));
             File.Copy(Path.Combine(repository, "INI", "Language.ini"), Path.Combine(dir, "INI", "Language.ini"));
-            // INIT also consumes A6.json. Isolated tests start with catalogue
-            // defaults, independently of live downloads in the source file.
-            var catalogue = Json.Read<Dictionary<string, object>>(Path.Combine(repository, "INI", "A6.json"));
-            foreach (var value in ((Dictionary<string, object>)catalogue["parameters"]).Values)
-            {
-                var parameter = (Dictionary<string, object>)value;
-                var actual = (Dictionary<string, object>)parameter["actualValues"];
-                foreach (string drive in actual.Keys.ToArray()) actual[drive] = parameter["default"];
-                parameter.Remove("readErrors");
-            }
-            Json.Save(Path.Combine(dir, "INI", "A6.json"), catalogue);
+            // A clean checkout contains only the versioned template, never the
+            // ignored local drive readings. Bootstrap exactly as HMI/COM do.
+            File.Copy(Path.Combine(repository, "INI", A6ParameterFiles.TemplateFileName), Path.Combine(dir, "INI", A6ParameterFiles.TemplateFileName));
+            A6ParameterFiles.EnsureLocal(dir);
             return dir;
         }
         [STAThread]
@@ -986,6 +979,11 @@ namespace SimHub2SimRig.Tests
                 Run("Event-driven SimHub sender, live mode changes and idle monitoring", SenderModes);
                 return failures == 0 ? 0 : 1;
             }
+            if (args.Contains("--a6-first-run-only"))
+            {
+                Run("A6 first start, template validation and concurrent creation", A6FirstRun);
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Contains("--a6-upload-only"))
             {
                 Run("A6 parameter upload, exact telegram sequence and persistence", A6UploadBackend);
@@ -994,6 +992,7 @@ namespace SimHub2SimRig.Tests
             }
             if (args.Contains("--a6-only"))
             {
+                Run("A6 first start, template validation and concurrent creation", A6FirstRun);
                 Run("A6 parameter download, register types and motion interlocks", A6DownloadBackend);
                 Run("A6 parameter upload, exact telegram sequence and persistence", A6UploadBackend);
                 Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);
@@ -1018,6 +1017,7 @@ namespace SimHub2SimRig.Tests
             }
             if (args.Contains("--ui-only"))
             {
+                Run("A6 first start, template validation and concurrent creation", A6FirstRun);
                 Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);
                 Run("A6 upload IPC, frozen UI, edited values and retry", A6UploadUi);
                 Run("A6 setup localized controls, dynamic diagnostics and long-label layouts", A6SetupLanguage);
@@ -1040,6 +1040,7 @@ namespace SimHub2SimRig.Tests
                 return failures == 0 ? 0 : 1;
             }
             Oracle oracle = Json.Read<Oracle>(Path.Combine(root, "CSharp", "Tests", "reference.json"));
+            Run("A6 first start, template validation and concurrent creation", A6FirstRun);
             Run("A6 parameter download, register types and motion interlocks", A6DownloadBackend);
             Run("A6 parameter upload, exact telegram sequence and persistence", A6UploadBackend);
             Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);

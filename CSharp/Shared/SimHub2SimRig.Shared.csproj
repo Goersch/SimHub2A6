@@ -14,6 +14,6 @@
   <Import Project="..\Framework.Build.props" />
   <ItemGroup>
     <Reference Include="System" /><Reference Include="System.Core" /><Reference Include="System.Web.Extensions" />
-    <Compile Include="Contracts.cs" /><Compile Include="Configuration.cs" /><Compile Include="A6Parameters.cs" />
+    <Compile Include="Contracts.cs" /><Compile Include="Configuration.cs" /><Compile Include="A6Parameters.cs" /><Compile Include="A6ParameterFiles.cs" />
   </ItemGroup>
 </Project>

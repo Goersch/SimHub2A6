@@ -65,7 +65,7 @@ namespace SimHub2SimRig.Com
             }
             else
             {
-                var catalogue = Json.Read<A6SetupData>(config.PathFor("INI/A6.json"));
+                var catalogue = Json.Read<A6SetupData>(A6ParameterFiles.EnsureLocal(config.Root));
                 if (catalogue == null || catalogue.MaxDrives != 7 || catalogue.Parameters == null || catalogue.ParameterCount != catalogue.Parameters.Count)
                     throw new InvalidDataException("Invalid A6 parameter catalogue");
                 string drive = axis.ToString(CultureInfo.InvariantCulture);

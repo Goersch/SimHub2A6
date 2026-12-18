@@ -121,6 +121,14 @@ Default abweichen. Geschrieben werden die unveränderten Rohwerte mit der zu
 `dataType` passenden Registerbreite. C00.22 ist als INI-Basiswert vorbelegt;
 ein abweichender JSON-Wert ersetzt diesen Eintrag. C0A ist aus dem JSON-Katalog
 entfernt; notwendige Kommunikationsregister werden weiterhin intern verwendet.
+
+`INI/A6.json` enthält lokale Antriebswerte und wird nicht versioniert. Beim ersten
+HMI-Start wird eine fehlende Datei automatisch aus `INI/A6.template.json` angelegt.
+Die versionierte Vorlage enthält für alle sieben Antriebe ausschließlich die
+Default-Werte und keine Lesefehler. Bestehende Dateien werden nicht überschrieben.
+Auch COM kann die Datei bei INIT oder Parameterübertragungen selbst anlegen.
+Die neue Datei wird erst nach vollständiger Prüfung bereitgestellt, sodass auch
+gleichzeitige Starts keine teilweise geschriebene Konfiguration lesen.
 `readOnly` übernimmt die Angabe aus der Handbuchspalte „Modification Mode“.
 Solche Status-/Rückmeldwerte bleiben sichtbar und werden weiterhin gelesen,
 aber bei INIT übersprungen. Die HMI sperrt ihre Eingabezellen und COM weist
@@ -415,4 +423,4 @@ Eine zusätzliche Kontrolle an realen RS-485-Adaptern und Antrieben wurde bei de
 powershell -NoProfile -ExecutionPolicy Bypass -File .\CSharp\package.ps1
 ```
 
-Das Skript erstellt unter `CSharp/dist/` ein neues Verzeichnis mit genau zwei Anwendungs-EXEs, gemeinsamer DLL, Laufzeitkonfiguration und INI-Dateien. Es ersetzt keine vorhandene Installation. Private Lichtkonfiguration und vorhandene Kalibrierungs-/Wartungsdateien werden nicht automatisch in ein neues Paket kopiert; bei Übernahme einer bestehenden Installation deren lokale Dateien beibehalten.
+Das Skript erstellt unter `CSharp/dist/` ein neues Verzeichnis mit genau zwei Anwendungs-EXEs, gemeinsamer DLL, Laufzeitkonfiguration und INI-Dateien einschließlich `A6.template.json`. Die lokale `A6.json` wird beim ersten Start aus der Vorlage erzeugt. Es ersetzt keine vorhandene Installation. Private Lichtkonfiguration und vorhandene Kalibrierungs-/Wartungsdateien werden nicht automatisch in ein neues Paket kopiert; bei Übernahme einer bestehenden Installation deren lokale Dateien beibehalten.
