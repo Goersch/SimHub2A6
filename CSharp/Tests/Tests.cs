@@ -37,7 +37,7 @@ namespace SimHub2SimRig.Tests
         static void Run(string name, Action action)
         {
             int before = checks; var watch = Stopwatch.StartNew();
-            try { action(); Console.WriteLine("PASS " + name + " (" + (checks - before) + " checks)"); results.Add(new { Name = name, Passed = true, Checks = checks - before, Seconds = watch.Elapsed.TotalSeconds }); }
+            try { WithRestoredSynchronizationContext(action); Console.WriteLine("PASS " + name + " (" + (checks - before) + " checks)"); results.Add(new { Name = name, Passed = true, Checks = checks - before, Seconds = watch.Elapsed.TotalSeconds }); }
             catch (Exception e) { failures++; Console.WriteLine("FAIL " + name + "\n" + e); results.Add(new { Name = name, Passed = false, Error = e.ToString(), Checks = checks - before, Seconds = watch.Elapsed.TotalSeconds }); }
         }
         static void Until(Func<bool> condition, string message, double seconds = 15)
@@ -902,6 +902,22 @@ namespace SimHub2SimRig.Tests
         [STAThread]
         public static int Main(string[] args)
         {
+            try { return RunTests(args); }
+            finally { CleanupTestThread(); }
+        }
+
+        static void CleanupTestThread()
+        {
+            // These console tests create WinForms handles without Application.Run.
+            // Tear down the owning STA's forms, timers and hidden WinForms windows
+            // before CLR shutdown, while their owner thread can still service them.
+            foreach (var form in System.Windows.Forms.Application.OpenForms.Cast<System.Windows.Forms.Form>().ToArray())
+                form.Dispose();
+            System.Windows.Forms.Application.ExitThread();
+        }
+
+        static int RunTests(string[] args)
+        {
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
             root = args[0]; testRoot = Prepare(root); config = new Configuration(testRoot);
@@ -911,6 +927,18 @@ namespace SimHub2SimRig.Tests
             {
                 Run("Configured COM retry delay and recovery", PortOpenRecovery);
                 Run("COM retry cancellation and cleanup", PortOpenCancellation);
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Contains("--shutdown-only"))
+            {
+                Run("WinForms runner process exits after UI tests", TestProcessExit);
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Contains("--shutdown-probe"))
+            {
+                Run("WinForms render and minimum-window smoke tests", RenderUi);
+                Run("Python U40.43 state mapping and actual servo faults", DriveStates);
+                Run("WinForms test thread cleanup", TestThreadCleanup);
                 return failures == 0 ? 0 : 1;
             }
             if (args.Contains("--transport-only"))
@@ -1000,6 +1028,7 @@ namespace SimHub2SimRig.Tests
                 Run("HMI language build guard rejects untranslated controls and invalid keys", HmiLanguageAudit);
                 Run("Language.ini controls HMI labels, formats, diagnostics and dialog buttons", HmiLanguagePresentation);
                 Run("WinForms render and minimum-window smoke tests", RenderUi);
+                Run("WinForms runner process exits after UI tests", TestProcessExit);
                 return failures == 0 ? 0 : 1;
             }
             if (args.Contains("--console-only"))
@@ -1071,6 +1100,7 @@ namespace SimHub2SimRig.Tests
             Run("Language.ini controls HMI labels, formats, diagnostics and dialog buttons", HmiLanguagePresentation);
             Run("WinForms render and minimum-window smoke tests", RenderUi);
             Run("Python U40.43 state mapping and actual servo faults", DriveStates);
+            Run("WinForms runner process exits after UI tests", TestProcessExit);
             WriteReport("test-results.json");
             Console.WriteLine(checks + " checks; " + failures + " failed groups. Isolated test data: " + testRoot);
             return failures == 0 ? 0 : 1;
