@@ -100,7 +100,7 @@ nachgeholt. Das Beenden von Com über Konsole oder IPC bleibt möglich.
 
 Kann Com einen seriellen Port nicht öffnen (zum Beispiel weil er belegt oder
 nicht verfügbar ist), wird derselbe Port nach der unter `[modbus]` in
-`INI/SimHub2SimRigCom.ini` konfigurierten Wartezeit `port_open_retry_delay_s`
+`INI/SimHub2SimRigCom_MODBUS.ini` konfigurierten Wartezeit `port_open_retry_delay_s`
 erneut geöffnet (Standard: **10 Sekunden**, auch ohne Eintrag),
 bis der Zugriff gelingt oder Com beendet wird. Konsole, Log und HMI-Status
 zeigen dabei zum Beispiel `COM Error (COM6) - I try again in 10 seconds` und
@@ -154,9 +154,9 @@ Treiberparameter. `C04.11 = 0` zum Abschalten des Servos und die Speicherbefehle
 `C0A.05 = 1/0` bleiben feste Ablaufbefehle. Weggrenzen und Referenzoffset werden
 weiterhin aus `[motion_limits]` achsabhängig umgerechnet. Die eigentliche
 Referenzfahrt übernimmt `c10_00`, verwendet für Beschleunigungs- und Bremszeit
-aber die Werte `homing_accel_ms` und `homing_decel_ms` aus `[a6]`.
+aber die Werte `homing_accel_ms` und `homing_decel_ms` aus `[HOMING]`.
 
-Com sucht `INI/SimHub2SimRigCom.ini`, HMI sucht `INI/SimHub2SimRigHMI.ini`, jeweils ausgehend vom EXE-Verzeichnis in den übergeordneten Verzeichnissen. Jedes Programm lädt nur seine eigene Konfiguration. Alternativ lässt sich das Datenverzeichnis explizit angeben:
+Com lädt `INI/SimHub2SimRigCom_MODBUS.ini`, `INI/SimHub2SimRigCom_RIG.ini`, `INI/SimHub2SimRigCom_A6.ini` und `INI/SimHub2SimRigCom_General.ini`, HMI sucht `INI/SimHub2SimRigHMI.ini`, jeweils ausgehend vom EXE-Verzeichnis in den übergeordneten Verzeichnissen. Jedes Programm lädt nur seine eigene Konfiguration. Alternativ lässt sich das Datenverzeichnis explizit angeben:
 
 ```powershell
 .\CSharp\bin\SimHub2SimRigCom.exe --root H:\SimHub2SimRig
@@ -297,7 +297,7 @@ Hintergrund zur kurzen Windows-Frist für Konsolen-Close-Handler:
 .\CSharp\bin\SimHub2SimRigHMI.exe --root <separates-Testverzeichnis>
 ```
 
-In das Testverzeichnis vorher `INI/SimHub2SimRigCom.ini`, `INI/SimHub2SimRigHMI.ini` und `INI/Language.ini` kopieren. `--simulate` konstruiert keine seriellen Ports. Die simulierten Antriebe verarbeiten echte RTU-Bytefolgen; Com, UDP, HMI, Aufzeichnung und Playback laufen ansonsten unverändert. Das HMI kennzeichnet diesen Betrieb mit `SIMULATION`. Die Antriebssimulation quittiert Bewegungen unmittelbar; die separat aufgezeichnete Trapezsimulation entspricht der Python-Berechnung.
+In das Testverzeichnis vorher alle vier `INI/SimHub2SimRigCom_*.template.ini`, `INI/SimHub2SimRigHMI.ini` und `INI/Language.ini` kopieren. `--simulate` konstruiert keine seriellen Ports. Die simulierten Antriebe verarbeiten echte RTU-Bytefolgen; Com, UDP, HMI, Aufzeichnung und Playback laufen ansonsten unverändert. Das HMI kennzeichnet diesen Betrieb mit `SIMULATION`. Die Antriebssimulation quittiert Bewegungen unmittelbar; die separat aufgezeichnete Trapezsimulation entspricht der Python-Berechnung.
 
 Simulation schreibt ebenfalls JSON-Zustand und CSV-Dateien und wendet die Aufbewahrungsfrist an. Ein eigenes Testverzeichnis hält diese Daten vom produktiven Zustand getrennt. Pro Windows-Benutzer darf genau eine Com-Instanz laufen, einschließlich Simulation.
 
@@ -305,7 +305,10 @@ Simulation schreibt ebenfalls JSON-Zustand und CSV-Dateien und wendet die Aufbew
 
 Die bestehenden Formate werden weiterverwendet:
 
-- `INI/SimHub2SimRigCom.ini`: Ports, Achsenparameter, Geometrie, Bewegung, Aufzeichnung, Leveling, Schmierung und Telemetrie. `axis_status_refresh_ms` steht unter `[control]`.
+- `INI/SimHub2SimRigCom_MODBUS.ini`: Ports, Modbus-Einstellungen und Buszuordnung.
+- `INI/SimHub2SimRigCom_RIG.ini`: Geometrie, Weggrenzen und Achsenparameter; `[axis_4_7]` fasst Achsen 4 bis 7 zusammen.
+- `INI/SimHub2SimRigCom_A6.ini`: Treiberparameter und Wartezeiten aus `[a6_init]`.
+- `INI/SimHub2SimRigCom_General.ini`: Bewegung, Homing, Aufzeichnung, Leveling, Schmierung und Telemetrie. `axis_status_refresh_ms` steht unter `[control]`.
 - `INI/SimHub2SimRigHMI.ini`: Anzeigeaktualisierung, Diagramme, Farben und optionale Raumlicht-Einstellungen. Positionierungsbereiche und Schmierungswarnschwellen liefert Com per IPC; HMI benötigt keine Com-INI.
 - `INI/Language.ini`: HMI-Texte einschließlich Menüs, Radiogruppen, Dialogbuttons,
   Tabellen, Diagrammen, Anzeigeformaten und dynamischen Statusmeldungen. Nach
@@ -318,6 +321,11 @@ Die bestehenden Formate werden weiterverwendet:
 - `INI/leveling_offsets.json`, `INI/grease_data.json`, `INI/simrig_load_values.json`: bestehender persistenter Zustand; Schreiben erfolgt über eine temporäre Datei mit atomarem Austausch.
 - `LOG/SimHubData/*.csv`: bisherige und neue Aufzeichnungsformate; neue Dateien enthalten dieselben 58 Spalten einschließlich Istpositions-Zeitstempel, Alter und Bodenlasten.
 - `INI/room_light.ini`: private Lichtkonfiguration; alternativ `[room_light]` in der HMI-INI. Der Platzhalter `{status}` wird durch `0` oder `1` ersetzt. Nur das HMI ruft die URL auf.
+
+Die vier lokalen COM-INI-Dateien sind von Git ausgeschlossen. Versioniert und
+ausgeliefert werden die gleichnamigen Vorlagen mit der Endung `.template.ini`.
+COM legt fehlende lokale Dateien beim Start als vollständige Kopien ihrer Vorlagen
+an; vorhandene Einstellungen bleiben erhalten. Die Vorlagen bleiben verfügbar.
 
 Die Spalte **State** wertet `U40.43` wie die Python-Version aus: `0` und `5`
 werden als `OK` angezeigt, `1` als `Servo off`, `2` als `Ready / stopped`,
@@ -423,4 +431,4 @@ Eine zusätzliche Kontrolle an realen RS-485-Adaptern und Antrieben wurde bei de
 powershell -NoProfile -ExecutionPolicy Bypass -File .\CSharp\package.ps1
 ```
 
-Das Skript erstellt unter `CSharp/dist/` ein neues Verzeichnis mit genau zwei Anwendungs-EXEs, gemeinsamer DLL, Laufzeitkonfiguration und INI-Dateien einschließlich `A6.template.json`. Die lokale `A6.json` wird beim ersten Start aus der Vorlage erzeugt. Es ersetzt keine vorhandene Installation. Private Lichtkonfiguration und vorhandene Kalibrierungs-/Wartungsdateien werden nicht automatisch in ein neues Paket kopiert; bei Übernahme einer bestehenden Installation deren lokale Dateien beibehalten.
+Das Skript erstellt unter `CSharp/dist/` ein neues Verzeichnis mit genau zwei Anwendungs-EXEs, gemeinsamer DLL, Laufzeitkonfiguration und Vorlagen `SimHub2SimRigCom_*.template.ini` und `A6.template.json` sowie die HMI- und Sprachdateien. Die vier lokalen COM-INIs und `A6.json` werden beim ersten Start aus ihren Vorlagen erzeugt; lokale COM-Konfigurationen werden nicht paketiert. Es ersetzt keine vorhandene Installation. Private Lichtkonfiguration und vorhandene Kalibrierungs-/Wartungsdateien werden nicht automatisch in ein neues Paket kopiert; bei Übernahme einer bestehenden Installation deren lokale Dateien beibehalten.

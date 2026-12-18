@@ -9,7 +9,11 @@ namespace SimHub2SimRig.Shared
     public sealed class Ini
     {
         readonly Dictionary<string, Dictionary<string, string>> data = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-        public Ini(string path)
+        public Ini(params string[] paths)
+        {
+            foreach (string path in paths) Read(path);
+        }
+        void Read(string path)
         {
             string section = "";
             foreach (string raw in File.ReadAllLines(path))
@@ -61,9 +65,36 @@ namespace SimHub2SimRig.Shared
         public int Accel, Decel;
     }
     public sealed class BusConfig { public string Port; public int[] Axes; }
+    public static class ComConfigurationFiles
+    {
+        public static string TemplateFileName(string localFileName)
+        { return Path.GetFileNameWithoutExtension(localFileName) + ".template.ini"; }
+        public static void EnsureLocal(string root)
+        {
+            foreach (string file in new[] { Configuration.ModbusFileName, Configuration.RigFileName, Configuration.A6FileName, Configuration.FileName })
+            {
+                string path = Path.Combine(root, "INI", file);
+                if (File.Exists(path)) continue;
+                string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.Copy(Path.Combine(root, "INI", TemplateFileName(file)), temporary);
+                    File.SetAttributes(temporary, File.GetAttributes(temporary) & ~FileAttributes.ReadOnly);
+                    new Ini(temporary);
+                    // Publish a complete copy; a concurrent start may win.
+                    try { File.Move(temporary, path); }
+                    catch (IOException) { if (!File.Exists(path)) throw; }
+                }
+                finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            }
+        }
+    }
     public sealed class Configuration
     {
-        public const string FileName = "SimHub2SimRigCom.ini";
+        public const string FileName = "SimHub2SimRigCom_General.ini";
+        public const string ModbusFileName = "SimHub2SimRigCom_MODBUS.ini";
+        public const string RigFileName = "SimHub2SimRigCom_RIG.ini";
+        public const string A6FileName = "SimHub2SimRigCom_A6.ini";
         public readonly string Root;
         public readonly Ini Ini;
         public readonly AxisConfig[] Axes;
@@ -73,14 +104,15 @@ namespace SimHub2SimRig.Shared
         public Configuration(string root)
         {
             Root = Path.GetFullPath(root);
-            Ini = new Ini(Path.Combine(Root, "INI", FileName));
+            ComConfigurationFiles.EnsureLocal(Root);
+            Ini = new Ini(Path.Combine(Root, "INI", ModbusFileName), Path.Combine(Root, "INI", RigFileName), Path.Combine(Root, "INI", A6FileName), Path.Combine(Root, "INI", FileName));
             PortOpenRetryDelaySeconds = Ini.Has("modbus", "port_open_retry_delay_s") ? Ini.Number("modbus", "port_open_retry_delay_s") : 10.0;
             Require(PortOpenRetryDelaySeconds > 0, "Must be positive: modbus:port_open_retry_delay_s");
             int count = Ini.Int("rig", "maximum_axes");
             if (count != 7) throw new InvalidDataException("Seven axes are required by the recording and geometry contracts");
             Axes = new AxisConfig[count];
             var sections = new Dictionary<int, string>();
-            foreach (string section in Ini.Sections.Where(s => s.StartsWith("axes_")))
+            foreach (string section in Ini.Sections.Where(s => s.StartsWith("axes_") || s == "axis_4_7"))
                 foreach (int axis in Ini.Ints(section, "axes"))
                 {
                     Require(axis >= 1 && axis <= count && !sections.ContainsKey(axis), "Invalid/duplicate grouped axis");
@@ -131,7 +163,7 @@ namespace SimHub2SimRig.Shared
                 Require(Ini.Number("a6_init", key) >= 0, "Must be nonnegative: a6_init." + key);
             int hf = Ini.Int("control", "hub_axis_from"), ht = Ini.Int("control", "hub_axis_to");
             Require(hf == 4 && ht == 7, "Hub geometry requires axes 4..7");
-            foreach (var pair in new[] { "modbus:baud", "modbus:serial_timeout_s", "modbus:inter_frame_delay_s", "modbus:response_poll_delay_s", "modbus:queue_drain_timeout_s", "modbus:task_wait_timeout_s", "modbus:worker_join_timeout_s", "simhub:sender_cycle_s", "simhub:disconnect_timeout_s", "simulation:simulation_interval_s", "control:actual_position_poll_interval_s", "control:axis_status_refresh_ms", "control:axis_wait_timeout_s", "control:homing_wait_timeout_s", "control:wait_poll_interval_s", "a6:operation_timeout_s", "a6:poll_interval_s", "motion_limits:reference_spindle_pitch_mm", "motion_limits:reference_app_units_per_mm", "rig:DistanceFrontDrivesLeft2Right", "rig:DistanceRearDrivesLeft2Right", "rig:DistanceFront2RearDrives", "rig:CenterOfGravityHeight", "leveling:load_rate_units_per_percent", "grease:position_poll_interval_s", "grease:move_timeout_s" })
+            foreach (var pair in new[] { "modbus:baud", "modbus:serial_timeout_s", "modbus:inter_frame_delay_s", "modbus:response_poll_delay_s", "modbus:queue_drain_timeout_s", "modbus:task_wait_timeout_s", "modbus:worker_join_timeout_s", "simhub:sender_cycle_s", "simhub:disconnect_timeout_s", "simulation:simulation_interval_s", "control:actual_position_poll_interval_s", "control:axis_status_refresh_ms", "control:axis_wait_timeout_s", "control:homing_wait_timeout_s", "control:wait_poll_interval_s", "control:operation_timeout_s", "control:poll_interval_s", "motion_limits:reference_spindle_pitch_mm", "motion_limits:reference_app_units_per_mm", "rig:DistanceFrontDrivesLeft2Right", "rig:DistanceRearDrivesLeft2Right", "rig:DistanceFront2RearDrives", "rig:CenterOfGravityHeight", "leveling:load_rate_units_per_percent", "grease:position_poll_interval_s", "grease:move_timeout_s" })
             { string[] p = pair.Split(':'); Require(Ini.Number(p[0], p[1]) > 0, "Must be positive: " + pair); }
             Require(Ini.Int("leveling", "load_rate_samples") > 0 && Ini.Int("leveling", "verify_batches") > 0 && Ini.Int("leveling", "settle_checks") > 0, "Invalid leveling sample counts");
             Require(Ini.Ints("leveling", "offset_axes").SequenceEqual(new[] { 4, 5, 6, 7 }), "Leveling requires four hub axes");
@@ -159,8 +191,17 @@ namespace SimHub2SimRig.Shared
         {
             int at = Array.IndexOf(args, "--root");
             if (at >= 0) { if (at + 1 >= args.Length) throw new ArgumentException("--root needs a directory"); return Path.GetFullPath(args[at + 1]); }
-            var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
-            while (dir != null) { if (File.Exists(Path.Combine(dir.FullName, "INI", fileName))) return dir.FullName; dir = dir.Parent; }
+            return FindRootFrom(AppDomain.CurrentDomain.BaseDirectory, fileName);
+        }
+        internal static string FindRootFrom(string startDirectory, string fileName)
+        {
+            var dir = new DirectoryInfo(startDirectory);
+            while (dir != null)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "INI", fileName)) ||
+                    (fileName == FileName && File.Exists(Path.Combine(dir.FullName, "INI", ComConfigurationFiles.TemplateFileName(fileName))))) return dir.FullName;
+                dir = dir.Parent;
+            }
             throw new DirectoryNotFoundException("INI/" + fileName + " not found; pass --root <directory>");
         }
     }

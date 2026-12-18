@@ -165,8 +165,9 @@ namespace SimHub2SimRig.Tests
         }
         static void PortOpenRecovery()
         {
-            string directory = Prepare(root), path = Path.Combine(directory, "INI", Configuration.FileName);
-            string original = File.ReadAllText(path);
+            string directory = Prepare(root), path = Path.Combine(directory, "INI", Configuration.ModbusFileName);
+            string original = File.ReadAllText(path).Replace("port_open_retry_delay_s = 5.0", "port_open_retry_delay_s = 10.0");
+            File.WriteAllText(path, original);
             Near(10, new Configuration(directory).PortOpenRetryDelaySeconds, "Default port retry delay is ten seconds");
             File.WriteAllText(path, original.Replace("port_open_retry_delay_s = 10.0", ""));
             Near(10, new Configuration(directory).PortOpenRetryDelaySeconds, "Older INIs retain ten-second retry delay");
@@ -313,7 +314,7 @@ namespace SimHub2SimRig.Tests
             string path = config.PathFor("LOG/SimHubData/legacy.csv");
             File.WriteAllText(path, header + "\n2026-11-02 12:00:00.000;0;65535;131071;0;65535;131071;0\ninvalid\n2026-11-02 12:00:02.000;131071;65535;0;131071;65535;0;131071\n");
             Sample[] samples = recordings.Read("legacy.csv").ToArray(); Equal(2, samples.Length, "Legacy rows"); Near(-100, samples[0].Target[0], "Legacy conversion"); Near(2, samples[1].Seconds, "CSV timestamps");
-            Throws<ArgumentException>(() => recordings.Read("../INI/SimHub2SimRigCom.ini").ToArray(), "Path traversal");
+            Throws<ArgumentException>(() => recordings.Read("../INI/SimHub2SimRigCom_General.ini").ToArray(), "Path traversal");
             Throws<ArgumentException>(() => recordings.Read(path).ToArray(), "Absolute path");
             using (var recorder = new Recorder(config))
             {
@@ -377,7 +378,7 @@ namespace SimHub2SimRig.Tests
         static void Integration(bool simHubCycle)
         {
             // Shorten only test settling/measurement settings in the isolated INI.
-            string iniPath = config.PathFor("INI/SimHub2SimRigCom.ini"); string text = File.ReadAllText(iniPath);
+            string iniPath = config.PathFor("INI/SimHub2SimRigCom_General.ini"); string text = File.ReadAllText(iniPath);
             text = text.Replace("load_rate_samples = 11", "load_rate_samples = 1").Replace("verify_batches = 5", "verify_batches = 1").Replace("settle_time_s = 2.0", "settle_time_s = 0.01").Replace("settle_check_delay_s = 0.4", "settle_check_delay_s = 0.01");
             File.WriteAllText(iniPath, text); var c = new Configuration(testRoot);
             var wires = new Dictionary<string, VirtualWire>();
@@ -880,10 +881,16 @@ namespace SimHub2SimRig.Tests
         static string Prepare(string repository)
         {
             string dir = Path.Combine(repository, "CSharp", "Tests", "work", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(Path.Combine(dir, "INI"));
-            string ini = File.ReadAllText(Path.Combine(repository, "INI", "SimHub2SimRigCom.ini"));
+            foreach (string file in new[] { Configuration.ModbusFileName, Configuration.RigFileName, Configuration.A6FileName, Configuration.FileName })
+            {
+                string template = ComConfigurationFiles.TemplateFileName(file);
+                File.Copy(Path.Combine(repository, "INI", template), Path.Combine(dir, "INI", template));
+            }
+            ComConfigurationFiles.EnsureLocal(dir);
+            string ini = File.ReadAllText(Path.Combine(dir, "INI", Configuration.FileName));
             int port; using (var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0))) port = ((IPEndPoint)udp.Client.LocalEndPoint).Port;
             ini = ini.Replace("udp_port = 9999", "udp_port = " + port);
-            File.WriteAllText(Path.Combine(dir, "INI", "SimHub2SimRigCom.ini"), ini);
+            File.WriteAllText(Path.Combine(dir, "INI", Configuration.FileName), ini);
             File.Copy(Path.Combine(repository, "INI", HmiConfiguration.FileName), Path.Combine(dir, "INI", HmiConfiguration.FileName));
             File.Copy(Path.Combine(repository, "INI", "Language.ini"), Path.Combine(dir, "INI", "Language.ini"));
             // A clean checkout contains only the versioned template, never the
@@ -953,6 +960,8 @@ namespace SimHub2SimRig.Tests
             }
             if (args.Contains("--configuration-only"))
             {
+                Run("COM templates, first start, existing settings and concurrent creation", ComConfigurationFirstRun);
+                Run("Split Com files, renamed axis group, required files and duplicate rejection", SplitComConfiguration);
                 Run("Configured HMI monitor and disconnected-screen fallback", MonitorPlacement);
                 Run("Independent Com and HMI configuration and IPC settings", ConfigurationSeparation);
                 Run("CSV compatibility, calibration, preview and playback conversion", CsvAndPersistence);
@@ -1008,6 +1017,11 @@ namespace SimHub2SimRig.Tests
                 Run("WinForms render and minimum-window smoke tests", RenderUi);
                 return failures == 0 ? 0 : 1;
             }
+            if (args.Contains("--simhub-button-only"))
+            {
+                Run("SimHub button colors, interlocks and remembered motion mode over IPC", SimHubButton);
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Contains("--performance-only"))
             {
                 int reportAt = Array.IndexOf(args, "--performance-report");
@@ -1017,6 +1031,7 @@ namespace SimHub2SimRig.Tests
             }
             if (args.Contains("--ui-only"))
             {
+                Run("SimHub button colors, interlocks and remembered motion mode over IPC", SimHubButton);
                 Run("A6 first start, template validation and concurrent creation", A6FirstRun);
                 Run("A6 download IPC, frozen UI, reload and failures", A6DownloadUi);
                 Run("A6 upload IPC, frozen UI, edited values and retry", A6UploadUi);
@@ -1049,6 +1064,8 @@ namespace SimHub2SimRig.Tests
             Run("A6 setup filtering, bounded edits, highlights and no persistence", A6SetupEditing);
             Run("Configured HMI monitor and disconnected-screen fallback", MonitorPlacement);
             Run("Independent Com and HMI configuration and IPC settings", ConfigurationSeparation);
+            Run("Split Com files, renamed axis group, required files and duplicate rejection", SplitComConfiguration);
+            Run("COM templates, first start, existing settings and concurrent creation", ComConfigurationFirstRun);
             Run("Configured A6 INIT values, saving, word order and validation", InitializationSettings);
             Run("Separate INIT phases and ordered custom parameter writes", InitializationPhases);
             Run("INIT selects per-axis non-default JSON register values", InitializationJsonValues);
@@ -1100,6 +1117,7 @@ namespace SimHub2SimRig.Tests
             Run("HMI language build guard rejects untranslated controls and invalid keys", HmiLanguageAudit);
             Run("Language.ini controls HMI labels, formats, diagnostics and dialog buttons", HmiLanguagePresentation);
             Run("WinForms render and minimum-window smoke tests", RenderUi);
+            Run("SimHub button colors, interlocks and remembered motion mode over IPC", SimHubButton);
             Run("Python U40.43 state mapping and actual servo faults", DriveStates);
             Run("WinForms runner process exits after UI tests", TestProcessExit);
             WriteReport("test-results.json");

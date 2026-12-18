@@ -40,7 +40,7 @@ namespace SimHub2SimRig.Tests
         }
         static void InitializationSettings()
         {
-            string directory = Prepare(root), path = Path.Combine(directory, "INI", Configuration.FileName);
+            string directory = Prepare(root), path = Path.Combine(directory, "INI", Configuration.A6FileName);
             string original = File.ReadAllText(path);
             var values = new Dictionary<string, int> {
                 { "c00_22", 0 }, { "c03_02", 123456 }, { "c03_04", 654321 },
@@ -92,8 +92,8 @@ namespace SimHub2SimRig.Tests
                         Equal(save ? (long)settings.Units(axis, settings.Ini.Number("motion_limits", "homing_mm")) : 0, bus.ReadU32(axis, 0x100b, true), "Homing offset still uses axis conversion");
                         motion.StartHoming(axis, true, true, false);
                         Equal(1, bus.Read(axis, 0x1000)[0], "Homing preserves configured trigger mode");
-                        Equal((long)settings.Ini.Int("a6", "homing_accel_ms"), bus.ReadU32(axis, 0x1004), "Active homing uses its dedicated acceleration");
-                        Equal((long)settings.Ini.Int("a6", "homing_decel_ms"), bus.ReadU32(axis, 0x1006), "Active homing uses its dedicated deceleration");
+                        Equal((long)settings.Ini.Int("HOMING", "homing_accel_ms"), bus.ReadU32(axis, 0x1004), "Active homing uses its dedicated acceleration");
+                        Equal((long)settings.Ini.Int("HOMING", "homing_decel_ms"), bus.ReadU32(axis, 0x1006), "Active homing uses its dedicated deceleration");
                     }
             foreach (var invalid in new[] {
                 new[] { "c01_13_axes_4_7 = 1", "c01_13_axes_4_7 = -1" },

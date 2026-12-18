@@ -8,6 +8,83 @@ namespace SimHub2SimRig.Tests
 {
     public static partial class TestProgram
     {
+        static void ComConfigurationFirstRun()
+        {
+            string directory = Prepare(root);
+            var files = new[] { Configuration.ModbusFileName, Configuration.RigFileName, Configuration.A6FileName, Configuration.FileName };
+            foreach (string file in files) File.Delete(Path.Combine(directory, "INI", file));
+            string child = Path.Combine(directory, "bin", "nested"); Directory.CreateDirectory(child);
+            Equal(directory, (string)typeof(Configuration).GetMethod("FindRootFrom", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).Invoke(null, new object[] { child, Configuration.FileName }), "COM discovers its root using only the General template");
+            new Configuration(directory);
+            foreach (string file in files)
+            {
+                string path = Path.Combine(directory, "INI", file);
+                string template = Path.Combine(directory, "INI", ComConfigurationFiles.TemplateFileName(file));
+                Check(File.ReadAllBytes(template).SequenceEqual(File.ReadAllBytes(path)), "COM creates a complete local copy of " + file);
+                File.AppendAllText(path, "\n; local settings must survive\n");
+                byte[] existing = File.ReadAllBytes(path);
+                File.WriteAllText(template, "invalid template");
+                var attributes = File.GetAttributes(path);
+                try
+                {
+                    File.SetAttributes(path, attributes | FileAttributes.ReadOnly);
+                    new Configuration(directory);
+                    Check(existing.SequenceEqual(File.ReadAllBytes(path)), "Existing local settings survive changed templates");
+                    Check((File.GetAttributes(path) & FileAttributes.ReadOnly) != 0, "Existing file attributes remain unchanged");
+                }
+                finally { File.SetAttributes(path, attributes); }
+                File.Delete(template);
+                new Configuration(directory);
+                Check(existing.SequenceEqual(File.ReadAllBytes(path)), "An existing local file needs no template");
+                File.Delete(path);
+                Throws<FileNotFoundException>(() => new Configuration(directory), "Missing file and template report a file error");
+                File.WriteAllText(template, "invalid template");
+                Throws<InvalidDataException>(() => new Configuration(directory), "Malformed template is rejected before publication");
+                Check(!File.Exists(path) && Directory.GetFiles(Path.Combine(directory, "INI"), "*.tmp").Length == 0, "Failed template creation leaves no incomplete files");
+                File.Copy(Path.Combine(root, "INI", ComConfigurationFiles.TemplateFileName(file)), template, true);
+                File.SetAttributes(template, File.GetAttributes(template) | FileAttributes.ReadOnly);
+                new Configuration(directory);
+                Check((File.GetAttributes(path) & FileAttributes.ReadOnly) == 0, "A read-only template produces a writable local file");
+            }
+            foreach (string file in files) File.Delete(Path.Combine(directory, "INI", file));
+            System.Threading.Tasks.Parallel.For(0, 8, _ => new Configuration(directory));
+            foreach (string file in files)
+                Check(File.ReadAllBytes(Path.Combine(directory, "INI", file)).SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "INI", ComConfigurationFiles.TemplateFileName(file)))), "Concurrent starts publish a complete file: " + file);
+            Equal(0, Directory.GetFiles(Path.Combine(directory, "INI"), "*.tmp").Length, "Concurrent starts leave no temporary files");
+        }
+        static void SplitComConfiguration()
+        {
+            string directory = Prepare(root);
+            var modbusPath = Path.Combine(directory, "INI", Configuration.ModbusFileName);
+            var rigPath = Path.Combine(directory, "INI", Configuration.RigFileName);
+            var generalPath = Path.Combine(directory, "INI", Configuration.FileName);
+            var a6Path = Path.Combine(directory, "INI", Configuration.A6FileName);
+            Check(new Ini(modbusPath).Sections.SequenceEqual(new[] { "modbus", "modbus_connection_1", "modbus_connection_2", "modbus_connection_3" }), "Modbus file owns only bus settings");
+            Check(new Ini(rigPath).Sections.SequenceEqual(new[] { "rig", "motion_limits", "axis_1", "axis_2", "axis_3", "axis_4_7" }), "Rig file owns geometry, limits and axis settings");
+            Check(new Ini(a6Path).Sections.SequenceEqual(new[] { "a6_init" }), "A6 file owns only drive initialization settings");
+            Check(!new Ini(generalPath).Has("a6_init"), "General file contains no drive initialization section");
+            File.WriteAllText(modbusPath, File.ReadAllText(modbusPath).Replace("baud = 115200", "baud = 57600"));
+            File.WriteAllText(rigPath, File.ReadAllText(rigPath).Replace("speed_mm_s = 200.0", "speed_mm_s = 180.0"));
+            File.WriteAllText(generalPath, File.ReadAllText(generalPath).Replace("axis_status_refresh_ms = 1000", "axis_status_refresh_ms = 1500"));
+            File.WriteAllText(a6Path, File.ReadAllText(a6Path).Replace("c10_04 = 100", "c10_04 = 1234"));
+            var config = new Configuration(directory);
+            Equal(57600, config.Ini.Int("modbus", "baud"), "Modbus changes are loaded from their file");
+            Near(180, config.Axes[6].Speed, "Renamed grouped rig section supplies axes 4 through 7");
+            Equal(1500, config.Ini.Int("control", "axis_status_refresh_ms"), "General changes are loaded from their file");
+            Equal(1234, config.Ini.Int("a6_init", "c10_04"), "A6 changes are loaded from their file");
+            foreach (string file in new[] { modbusPath, rigPath, a6Path, generalPath })
+            {
+                string contents = File.ReadAllText(file);
+                string templatePath = Path.Combine(directory, "INI", ComConfigurationFiles.TemplateFileName(Path.GetFileName(file)));
+                string templateContents = File.ReadAllText(templatePath);
+                File.Delete(file);
+                File.Delete(templatePath);
+                try { Throws<FileNotFoundException>(() => new Configuration(directory), "A missing Com file requires its template"); }
+                finally { File.WriteAllText(file, contents); File.WriteAllText(templatePath, templateContents); }
+            }
+            File.AppendAllText(generalPath, "\n[modbus]\nbaud = 9600\n");
+            Throws<InvalidDataException>(() => new Configuration(directory), "Sections in different files cannot silently override each other");
+        }
         static void MonitorPlacement()
         {
             string directory = Prepare(root), path = Path.Combine(directory, "INI", HmiConfiguration.FileName);
@@ -50,6 +127,7 @@ namespace SimHub2SimRig.Tests
             Near(99, settings.GreaseAlarmHours, "IPC exports the configured grease alarm");
 
             File.Delete(Path.Combine(hmiRoot, "INI", Configuration.FileName));
+            File.Delete(Path.Combine(hmiRoot, "INI", ComConfigurationFiles.TemplateFileName(Configuration.FileName)));
             var hmi = new HmiConfiguration(hmiRoot);
             Check(hmi.Ini.Sections.SequenceEqual(new[] { "ui" }), "HMI configuration contains only its own display settings");
             Equal(100, hmi.Ini.Int("ui", "refresh_ms"), "HMI retains the configured refresh interval");

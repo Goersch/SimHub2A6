@@ -53,9 +53,16 @@ these paths independently of the current
 working directory. Start the Python application from the root with
 `python -m Python.SimHub2SimRig`.
 
-Com settings are stored in `INI/SimHub2SimRigCom.ini`; HMI display settings are
+Com settings are stored in `INI/SimHub2SimRigCom_MODBUS.ini` (serial buses),
+`INI/SimHub2SimRigCom_RIG.ini` (geometry, limits and axes),
+`INI/SimHub2SimRigCom_A6.ini` (drive initialization), and
+`INI/SimHub2SimRigCom_General.ini` (all other Com settings); HMI display settings are
 stored in `INI/SimHub2SimRigHMI.ini`. Each process loads and validates only its
 own configuration at startup. Restart the affected process after changing its
 settings. Axis-status polling belongs to `[control]` in the Com INI. HMI receives
 position ranges and grease thresholds through Com status messages. The retained
-Python reference loads both files.
+Python reference loads all four Com files and the HMI file.
+
+The four local Com INIs are ignored by Git. Their `*.template.ini` counterparts
+are versioned and packaged. COM creates each missing local file from its template
+at startup without overwriting existing settings. Tests use isolated template copies.

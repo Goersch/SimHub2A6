@@ -104,7 +104,7 @@ The reference installation uses seven StepperOnline A6 750 W servo axes:
 
 Each A6 drive must have a unique Modbus slave ID matching its axis number. The
 default connection is 115200 baud over three RS-485 adapters. Change the COM
-ports and axis groups in `INI/SimHub2SimRigCom.ini` to match your wiring.
+ports and bus axis groups in `INI/SimHub2SimRigCom_MODBUS.ini` to match your wiring.
 
 The supplied reference geometry is:
 
@@ -149,7 +149,8 @@ python -m pip install --upgrade pip
 python -m pip install -r Python/requirements.txt
 ```
 
-Edit `INI/SimHub2SimRigCom.ini` before the first run. At minimum, verify every
+COM creates missing local `INI/SimHub2SimRigCom_*.ini` files from the corresponding
+`*.template.ini` files at startup. Existing files are preserved. Before initializing the drives, verify every
 `port`, `axes`, geometry, spindle pitch, stroke, zero offset, speed, and
 acceleration/deceleration value.
 
@@ -262,7 +263,13 @@ remove servo power before troubleshooting.
 
 ## Configuration and generated data
 
-- `INI/SimHub2SimRigCom.ini` contains serial, geometry, motion, recording,
+The four local COM INI files below are ignored by Git. Only their matching
+`*.template.ini` files are versioned and packaged. Restart Com after editing local settings.
+
+- `INI/SimHub2SimRigCom_MODBUS.ini` contains serial settings and bus axis assignments.
+- `INI/SimHub2SimRigCom_RIG.ini` contains geometry, motion limits and axis parameters.
+- `INI/SimHub2SimRigCom_A6.ini` contains the `[a6_init]` drive initialization parameters.
+- `INI/SimHub2SimRigCom_General.ini` contains motion control, homing, recording,
   leveling, greasing, and telemetry settings.
 - `INI/SimHub2SimRigHMI.ini` contains display refresh, chart, color, and optional
   room-light settings. HMI receives position ranges and grease thresholds from Com.

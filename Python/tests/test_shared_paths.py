@@ -17,7 +17,10 @@ class SharedPathsTests(unittest.TestCase):
         self.assertEqual(LOG_DIR, root / "LOG")
         self.assertEqual(SIMHUB_DATA_DIR, root / "LOG" / "SimHubData")
         paths = {
-            config.CONFIG_PATH: root / "INI" / "SimHub2SimRigCom.ini",
+            config.CONFIG_PATH: root / "INI" / "SimHub2SimRigCom_General.ini",
+            config.MODBUS_CONFIG_PATH: root / "INI" / "SimHub2SimRigCom_MODBUS.ini",
+            config.RIG_CONFIG_PATH: root / "INI" / "SimHub2SimRigCom_RIG.ini",
+            config.A6_CONFIG_PATH: root / "INI" / "SimHub2SimRigCom_A6.ini",
             config.HMI_CONFIG_PATH: root / "INI" / "SimHub2SimRigHMI.ini",
             config.LOCAL_ROOM_LIGHT_CONFIG_PATH: root / "INI" / "room_light.ini",
             language.LANGUAGE_PATH: root / "INI" / "Language.ini",

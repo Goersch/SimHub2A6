@@ -1,6 +1,8 @@
 import unittest
-from configparser import ConfigParser
+from configparser import ConfigParser, Error as ConfigParserError
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, call, patch
 
@@ -8,6 +10,9 @@ from Python import Maintenance, SimHubCommands
 from Python.LIB.a6_motion import app_units_from_mm, rpm_from_mm_per_second
 from Python.LIB.config import (
     CONFIG_PATH,
+    MODBUS_CONFIG_PATH,
+    RIG_CONFIG_PATH,
+    A6_CONFIG_PATH,
     GREASE_CONFIG,
     HMI_CONFIG_PATH,
     MODBUS_CONFIG,
@@ -17,16 +22,27 @@ from Python.LIB.config import (
 )
 
 
+def copy_com_configs(directory):
+    paths = []
+    for source in (CONFIG_PATH, MODBUS_CONFIG_PATH, RIG_CONFIG_PATH, A6_CONFIG_PATH):
+        target = Path(directory) / source.name
+        copyfile(source.with_suffix(".template.ini"), target)
+        paths.append(target)
+    return paths
+
+
 def load_test_config(overrides):
-    parser = ConfigParser(interpolation=None)
-    parser.read(CONFIG_PATH, encoding="utf-8")
-    for section, options in overrides.items():
-        parser[section].update(options)
     with TemporaryDirectory() as directory:
-        test_ini = Path(directory) / "test.ini"
-        with test_ini.open("w", encoding="utf-8") as stream:
-            parser.write(stream)
-        return load_configuration(test_ini)
+        paths = copy_com_configs(directory)
+        for path in paths:
+            parser = ConfigParser(interpolation=None)
+            parser.read(path, encoding="utf-8")
+            for section, options in overrides.items():
+                if parser.has_section(section):
+                    parser[section].update(options)
+            with path.open("w", encoding="utf-8") as stream:
+                parser.write(stream)
+        return load_configuration(paths[0])
 
 
 def planner_call(axis, rpm):
@@ -35,6 +51,46 @@ def planner_call(axis, rpm):
 
 
 class ConfigAndMotionTests(unittest.TestCase):
+    def test_com_templates_initialize_missing_files_and_preserve_local_settings(self):
+        with TemporaryDirectory() as directory:
+            sources = (CONFIG_PATH, MODBUS_CONFIG_PATH, RIG_CONFIG_PATH, A6_CONFIG_PATH)
+            for source in sources:
+                copyfile(source.with_suffix(".template.ini"), Path(directory) / source.with_suffix(".template.ini").name)
+            general = Path(directory) / CONFIG_PATH.name
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                configs = list(pool.map(lambda _: load_configuration(general), range(8)))
+            self.assertTrue(all(config.modbus.baud == 115200 for config in configs))
+            for source in sources:
+                local = Path(directory) / source.name
+                template = local.with_suffix(".template.ini")
+                self.assertEqual(local.read_bytes(), template.read_bytes())
+                local.write_text(local.read_text(encoding="utf-8") + "\n; local settings\n", encoding="utf-8")
+                existing = local.read_bytes()
+                template.unlink()
+                load_configuration(general)
+                self.assertEqual(existing, local.read_bytes())
+            missing = Path(directory) / MODBUS_CONFIG_PATH.name
+            missing.unlink()
+            missing.with_suffix(".template.ini").write_text("invalid template", encoding="utf-8")
+            with self.assertRaises(ConfigParserError):
+                load_configuration(general)
+            self.assertFalse(missing.exists())
+            self.assertEqual(list(Path(directory).glob("*.tmp")), [])
+
+    def test_split_com_files_are_required_and_duplicate_sections_are_rejected(self):
+        for missing in (CONFIG_PATH.name, MODBUS_CONFIG_PATH.name, RIG_CONFIG_PATH.name, A6_CONFIG_PATH.name):
+            with self.subTest(missing=missing), TemporaryDirectory() as directory:
+                general, *_ = copy_com_configs(directory)
+                (Path(directory) / missing).unlink()
+                with self.assertRaisesRegex(ConfigurationError, missing):
+                    load_configuration(general)
+        with TemporaryDirectory() as directory:
+            general, *_ = copy_com_configs(directory)
+            with general.open("a", encoding="utf-8") as stream:
+                stream.write("\n[modbus]\nbaud = 9600\n")
+            with self.assertRaisesRegex(ConfigurationError, "Duplicate INI section"):
+                load_configuration(general)
+
     def test_axis_and_modbus_configuration_are_consistent(self):
         self.assertEqual(len(RIG_CONFIG.axes), 7)
         configured_axes = set().union(
@@ -63,8 +119,8 @@ class ConfigAndMotionTests(unittest.TestCase):
         self.assertEqual(CONTROL_CONFIG.actual_position_poll_interval_s, 0.05)
 
     def test_axes_four_to_seven_share_one_parameter_section(self):
-        source = CONFIG_PATH.read_text(encoding="utf-8")
-        self.assertIn("[axes_4_7]", source)
+        source = RIG_CONFIG_PATH.with_suffix(".template.ini").read_text(encoding="utf-8")
+        self.assertIn("[axis_4_7]", source)
         self.assertNotIn("[axis_4]", source)
 
         grouped_axes = RIG_CONFIG.axes[3:7]
@@ -176,36 +232,36 @@ class ConfigAndMotionTests(unittest.TestCase):
         self.assertEqual(GREASE_CONFIG.alarm_after_operating_hours, 100.0)
 
     def test_configuration_is_loaded_from_requested_ini_file(self):
-        source = CONFIG_PATH.read_text(encoding="utf-8")
         with TemporaryDirectory() as directory:
-            test_ini = Path(directory) / "custom.ini"
+            general, modbus, rig, _ = copy_com_configs(directory)
+            test_ini = Path(directory) / "custom-modbus.ini"
             test_ini.write_text(
-                source.replace("baud = 115200", "baud = 57600"),
+                modbus.read_text(encoding="utf-8").replace("baud = 115200", "baud = 57600"),
                 encoding="utf-8",
             )
-            loaded = load_configuration(test_ini)
+            loaded = load_configuration(general, modbus_path=test_ini, rig_path=rig)
 
-        self.assertEqual(CONFIG_PATH.name, "SimHub2SimRigCom.ini")
+        self.assertEqual(CONFIG_PATH.name, "SimHub2SimRigCom_General.ini")
         self.assertEqual(CONFIG_PATH.parent.name, "INI")
         self.assertEqual(loaded.modbus.baud, 57600)
 
     def test_duplicate_modbus_axis_is_rejected(self):
-        source = CONFIG_PATH.read_text(encoding="utf-8")
         with TemporaryDirectory() as directory:
-            test_ini = Path(directory) / "invalid.ini"
-            test_ini.write_text(
-                source.replace("axes = 5, 7", "axes = 3, 5, 7"),
+            general, modbus, *_ = copy_com_configs(directory)
+            modbus.write_text(
+                modbus.read_text(encoding="utf-8").replace("axes = 5, 7", "axes = 3, 5, 7"),
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(ConfigurationError, "exactly one"):
-                load_configuration(test_ini)
+                load_configuration(general)
 
     def test_configuration_loads_hmi_and_com_settings_from_separate_files(self):
         with TemporaryDirectory() as directory:
+            copy_com_configs(directory)
             com_path = Path(directory) / "Com.ini"
             hmi_path = Path(directory) / "HMI.ini"
             com_path.write_text(
-                CONFIG_PATH.read_text(encoding="utf-8").replace(
+                CONFIG_PATH.with_suffix(".template.ini").read_text(encoding="utf-8").replace(
                     "axis_status_refresh_ms = 1000", "axis_status_refresh_ms = 1500"
                 ),
                 encoding="utf-8",
@@ -225,7 +281,7 @@ class ConfigAndMotionTests(unittest.TestCase):
 
     def test_disabled_axes_are_removed_from_active_modbus_connections(self):
         loaded = load_test_config({
-            "axes_4_7": {"enabled": "no"},
+            "axis_4_7": {"enabled": "no"},
             "modbus_connection_1": {"port": "COM9"},
         })
 

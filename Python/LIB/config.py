@@ -5,10 +5,15 @@ from __future__ import annotations
 from configparser import ConfigParser
 from dataclasses import dataclass, replace
 from pathlib import Path
+import os
+import tempfile
 
 from .paths import INI_DIR
 
-CONFIG_PATH = INI_DIR / "SimHub2SimRigCom.ini"
+CONFIG_PATH = INI_DIR / "SimHub2SimRigCom_General.ini"
+MODBUS_CONFIG_PATH = INI_DIR / "SimHub2SimRigCom_MODBUS.ini"
+RIG_CONFIG_PATH = INI_DIR / "SimHub2SimRigCom_RIG.ini"
+A6_CONFIG_PATH = INI_DIR / "SimHub2SimRigCom_A6.ini"
 HMI_CONFIG_PATH = INI_DIR / "SimHub2SimRigHMI.ini"
 LOCAL_ROOM_LIGHT_CONFIG_PATH = INI_DIR / "room_light.ini"
 
@@ -235,7 +240,7 @@ def _axis_parameter_sections(
 
     sections: dict[int, str] = {}
     for section in parser.sections():
-        if not section.startswith("axes_"):
+        if not section.startswith("axes_") and section != "axis_4_7":
             continue
         for axis_id in _csv_ints(parser.get(section, "axes")):
             if not 1 <= axis_id <= maximum_axes:
@@ -261,16 +266,57 @@ def _axis_parameter_sections(
     return sections
 
 
+def _ensure_local_com_file(path: Path) -> None:
+    if path.exists():
+        return
+    template = path.with_suffix(".template.ini")
+    if not template.is_file():
+        return  # The normal loader reports the missing local file.
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(template.read_bytes())
+        check = ConfigParser(interpolation=None)
+        check.read(temporary, encoding="utf-8")
+        try:
+            if os.name == "nt":
+                os.rename(temporary, path)
+            else:
+                os.link(temporary, path)
+        except FileExistsError:
+            pass  # Another start already published its complete file.
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def load_configuration(
     path: Path | str = CONFIG_PATH,
     hmi_path: Path | str = HMI_CONFIG_PATH,
+    modbus_path: Path | str | None = None,
+    rig_path: Path | str | None = None,
+    a6_path: Path | str | None = None,
 ) -> ApplicationConfig:
     """Load both process configurations for the retained combined Python app."""
 
     ini_path = Path(path)
     parser = ConfigParser(interpolation=None)
-    if not parser.read(ini_path, encoding="utf-8"):
-        raise ConfigurationError(f"Configuration file not found: {ini_path}")
+    com_paths = (
+        Path(modbus_path) if modbus_path is not None else ini_path.parent / MODBUS_CONFIG_PATH.name,
+        Path(rig_path) if rig_path is not None else ini_path.parent / RIG_CONFIG_PATH.name,
+        Path(a6_path) if a6_path is not None else ini_path.parent / A6_CONFIG_PATH.name,
+        ini_path,
+    )
+    for com_path in com_paths:
+        _ensure_local_com_file(com_path)
+        part = ConfigParser(interpolation=None)
+        if not part.read(com_path, encoding="utf-8"):
+            raise ConfigurationError(f"Configuration file not found: {com_path}")
+        for section in part.sections():
+            if parser.has_section(section):
+                raise ConfigurationError(f"Duplicate INI section: {section}")
+        parser.read_dict({section: dict(part[section]) for section in part.sections()})
     ui_parser = ConfigParser(interpolation=None)
     if not ui_parser.read(hmi_path, encoding="utf-8"):
         raise ConfigurationError(f"Configuration file not found: {hmi_path}")
@@ -360,28 +406,28 @@ def load_configuration(
         )
 
         a6_config = A6Config(
-            poll_interval_s=parser.getfloat("a6", "poll_interval_s"),
+            poll_interval_s=parser.getfloat("control", "poll_interval_s"),
             homing_start_observation_s=parser.getfloat(
-                "a6", "homing_start_observation_s"
+                "HOMING", "homing_start_observation_s"
             ),
-            operation_timeout_s=parser.getfloat("a6", "operation_timeout_s"),
+            operation_timeout_s=parser.getfloat("control", "operation_timeout_s"),
             invert_digital_inputs=parser.getboolean(
-                "a6", "invert_digital_inputs"
+                "control", "invert_digital_inputs"
             ),
-            homing_initial_rpm=parser.getint("a6", "homing_initial_rpm"),
-            homing_end_rpm=parser.getint("a6", "homing_end_rpm"),
-            homing_accel_ms=parser.getint("a6", "homing_accel_ms"),
-            homing_decel_ms=parser.getint("a6", "homing_decel_ms"),
-            planner_start_rpm=parser.getint("a6", "planner_start_rpm"),
+            homing_initial_rpm=parser.getint("HOMING", "homing_initial_rpm"),
+            homing_end_rpm=parser.getint("HOMING", "homing_end_rpm"),
+            homing_accel_ms=parser.getint("HOMING", "homing_accel_ms"),
+            homing_decel_ms=parser.getint("HOMING", "homing_decel_ms"),
+            planner_start_rpm=parser.getint("control", "planner_start_rpm"),
             planner_start_accel_ms=parser.getint(
-                "a6", "planner_start_accel_ms"
+                "control", "planner_start_accel_ms"
             ),
             planner_start_decel_ms=parser.getint(
-                "a6", "planner_start_decel_ms"
+                "control", "planner_start_decel_ms"
             ),
-            move_rpm=parser.getint("a6", "move_rpm"),
-            move_accel_ms=parser.getint("a6", "move_accel_ms"),
-            move_decel_ms=parser.getint("a6", "move_decel_ms"),
+            move_rpm=parser.getint("control", "move_rpm"),
+            move_accel_ms=parser.getint("control", "move_accel_ms"),
+            move_decel_ms=parser.getint("control", "move_decel_ms"),
         )
         simhub_config = SimHubConfig(
             udp_ip=parser.get("simhub", "udp_ip"),

@@ -29,6 +29,7 @@ namespace SimHub2SimRig.Tests
             change("MainDialog", "start_com", "Kommunikation starten");
             change("MainDialog", "drive_fault", "Antriebsfehler aus Sprachdatei");
             change("Panels", "mode", "Betriebsarten aus Sprachdatei");
+            change("Panels", "simhub_toggle", "SimHub umschalten");
             change("Panels", "sender_simhub_cycle", "Senden bei jedem neuen SimHub-Datensatz");
             change("Panels", "chart_both", "Beide Messreihen aus Sprachdatei");
             change("Common", "unit_ms", "Millisekunden");
@@ -56,6 +57,8 @@ namespace SimHub2SimRig.Tests
             change("Diagnostics", "modbus_exception_4_hint", "VOR DER FEHLERSUCHE PRUEFEN, OB DIE PLATINE IM MODUS *SIMHUB* UND NICHT IM MODUS *LOCAL* STEHT");
             change("MessageTexts", "invalid_a6_init", "Ungueltiger Treiberparameter aus Sprachdatei: {setting}");
             change("MessageTexts", "nonnegative_value", "Wartezeit muss mindestens null sein: {setting}");
+            change("MessageTexts", "duplicate_section", "Doppelter Konfigurationsabschnitt: {section}");
+            change("MessageTexts", "positive_value", "Konfigurationswert muss positiv sein: {setting}");
             change("MessageTexts", "message_082", "CSV-Dateinamen aus LOG/SimHubData auswaehlen");
             File.WriteAllText(path, languageText);
             var ui = new UiContext(isolated, "SimHub2SimRig.LanguageTest." + Guid.NewGuid().ToString("N"));
@@ -86,6 +89,19 @@ namespace SimHub2SimRig.Tests
             Equal("System.ArgumentException: CSV-Dateinamen aus LOG/SimHubData auswaehlen", ui.Message("System.ArgumentException: Select a CSV file name from SimHubData"), "Recording selection localizes inside exception context");
             Equal("Ungueltiger Treiberparameter aus Sprachdatei: a6_init.c03_02", ui.Message("Invalid A6 initialization parameter: a6_init.c03_02"), "INIT validation is configurable while the setting identifier stays intact");
             Equal("Wartezeit muss mindestens null sein: a6_init.save_delay_s", ui.Message("Must be nonnegative: a6_init.save_delay_s"), "INIT wait validation comes from Language.ini");
+            Equal("Konfigurationswert muss positiv sein: control:operation_timeout_s", ui.Message("Must be positive: control:operation_timeout_s"), "Moved configuration settings retain their identifiers inside translated diagnostics");
+            string duplicatePath = Path.Combine(isolated, "INI", "duplicate-section-test.ini");
+            File.WriteAllText(duplicatePath, "[axis_4_7]\naxes = 4,5,6,7\n");
+            try
+            {
+                new Ini(duplicatePath, duplicatePath);
+                throw new Exception("Expected a duplicate section across configuration files");
+            }
+            catch (InvalidDataException error)
+            {
+                Equal("Doppelter Konfigurationsabschnitt: axis_4_7", ui.Message(error.Message), "Multi-file duplicate diagnostics translate while preserving the grouped-axis section name");
+                Equal("System.IO.InvalidDataException: Doppelter Konfigurationsabschnitt: axis_4_7", ui.Message("System.IO.InvalidDataException: " + error.Message), "Multi-file configuration diagnostics translate inside exception context");
+            }
             Equal("System.IO.InvalidDataException: Ungueltiger Treiberparameter aus Sprachdatei: a6_init.c04_01", ui.Message("System.IO.InvalidDataException: Invalid A6 initialization parameter: a6_init.c04_01"), "Nested INIT validation retains the technical exception type");
             const string modbusError = "Modbus response on COM7, axis 6, requested axis 4, register 0x1100: Modbus exception 0x04 (function 0x06)";
             const string translatedModbusError = "Antwort des Modbus-Teilnehmers 6 am Anschluss COM7, angefragte Teilnehmeradresse 4, Registeradresse 0x1100: Modbus-Fehler 0x04 (Funktion 0x06)";
@@ -123,6 +139,8 @@ namespace SimHub2SimRig.Tests
                 Equal("Parametrierte Hauptanzeige", main.Text, "Window title comes from Language.ini");
                 Equal("Initialisierung anfordern", Descendants(main).OfType<Button>().Single(b => b.Name == "initialize").Text, "INIT label is configurable");
                 Equal("Kommunikation starten", Descendants(main).OfType<Button>().Single(b => b.Name == "startCom").Text, "START label is configurable");
+                var simHub = Descendants(main).OfType<Button>().Single(b => b.Name == "simHub");
+                Equal("SimHub umschalten", simHub.Text, "SimHub button caption comes from the edited Language.ini");
                 var mode = main.MainMenuStrip.Items.OfType<ToolStripMenuItem>().Single(m => m.Name == "modeMenu");
                 Equal("Betriebsarten aus Sprachdatei", mode.Text, "Menu labels use stable technical names");
                 var senderItems = mode.DropDownItems.OfType<ToolStripMenuItem>().Where(item => item.Name.StartsWith("senderMode_")).ToArray();
@@ -133,6 +151,28 @@ namespace SimHub2SimRig.Tests
                 Check(both.Checked, "Both charts remain selected with a translated caption");
                 Equal("Beide Messreihen aus Sprachdatei", both.Text, "Chart selection uses Language.ini");
                 main.StartPosition = FormStartPosition.Manual; main.Location = new Point(-30000, -30000); main.ShowInTaskbar = false; main.Opacity = 0; main.Show();
+                Size normalSize = main.Size;
+                foreach (bool minimum in new[] { false, true })
+                {
+                    main.Size = minimum ? main.MinimumSize : normalSize;
+                    main.PerformLayout();
+                    foreach (string motionMode in new[] { "center", "actual_positions", "simhub" })
+                    {
+                        status.Mode = motionMode; main.UpdateStatus(status);
+                        Equal("SimHub umschalten", simHub.Text, "Dynamic mode updates preserve the localized SimHub caption");
+                        Equal(motionMode == "center" ? Color.Firebrick : Color.ForestGreen, simHub.BackColor, "Localized SimHub button follows the confirmed mode");
+                        Check(simHub.ClientSize.Width >= TextRenderer.MeasureText(simHub.Text, simHub.Font).Width + 8, "Longer SimHub caption fits at minimum=" + minimum);
+                        Rectangle bounds = simHub.RectangleToScreen(simHub.ClientRectangle);
+                        for (Control parent = simHub.Parent; parent != null; parent = parent.Parent)
+                            Check(parent.ClientRectangle.Contains(parent.RectangleToClient(bounds)), "Localized SimHub button remains inside its ancestors");
+                    }
+                    using (var bitmap = new Bitmap(main.Width, main.Height))
+                    {
+                        main.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                        bitmap.Save(Path.Combine(screenshots, minimum ? "language-simhub-minimum.png" : "language-simhub.png"));
+                    }
+                }
+                main.Size = normalSize;
                 mode.DropDown.Opacity = 0; mode.ShowDropDown();
                 foreach (ToolStripMenuItem item in senderItems)
                 {

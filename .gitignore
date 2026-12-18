@@ -23,6 +23,10 @@ venv/
 # Runtime output and machine-specific state
 LOG/
 INI/A6.json
+INI/SimHub2SimRigCom_MODBUS.ini
+INI/SimHub2SimRigCom_RIG.ini
+INI/SimHub2SimRigCom_A6.ini
+INI/SimHub2SimRigCom_General.ini
 INI/grease_data.json
 INI/leveling_offsets.json
 INI/simrig_load_values.json

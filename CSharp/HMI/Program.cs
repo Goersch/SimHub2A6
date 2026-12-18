@@ -70,7 +70,9 @@ namespace SimHub2SimRig.HMI
         readonly Timer refresh = new Timer();
         readonly Timer clockRefresh = new Timer();
         readonly Label clock = new Label();
-        readonly Button initialize, startCom, lightOn, lightOff;
+        readonly Button initialize, startCom, lightOn, lightOff, simHub;
+        string previousActiveMode = "simhub";
+        bool switchingMode;
         readonly ToolStripMenuItem leveling, levelingStop, loads, maintenance, analysis, a6SetupMenu;
         bool a6SetupOpening;
         bool comAvailable;
@@ -162,9 +164,8 @@ namespace SimHub2SimRig.HMI
             motors.VisibleChanged += (s, e) => fitMotorTable();
             Shown += (s, e) => { motors.AutoResizeRows(DataGridViewAutoSizeRowsMode.AllCells); fitMotorTable(); };
             fitMotorTable();
-            var actions = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.WhiteSmoke, ColumnCount = 2, RowCount = 1, Padding = new Padding(2) };
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            var actions = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.WhiteSmoke, ColumnCount = 3, RowCount = 1, Padding = new Padding(2) };
+            for (int i = 0; i < 3; i++) actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
             actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             leveling = MenuAction(ui.T("Panels", "grease_start"), async () => await Send("leveling.start"));
             levelingStop = MenuAction(ui.T("Panels", "grease_stop"), async () => await Send("leveling.stop"));
@@ -185,6 +186,11 @@ namespace SimHub2SimRig.HMI
             foreach (Button button in new[] { lightOn, lightOff }) button.Dock = DockStyle.Fill;
             actions.Controls.Add(lightOn, 0, 0);
             actions.Controls.Add(lightOff, 1, 0);
+            simHub = UiContext.Button(ui.T("Panels", "simhub_toggle"), async () => await ToggleSimHub());
+            simHub.Name = "simHub"; simHub.Dock = DockStyle.Fill;
+            simHub.FlatStyle = FlatStyle.Flat; simHub.UseVisualStyleBackColor = false;
+            simHub.BackColor = Color.Firebrick; simHub.ForeColor = Color.White;
+            actions.Controls.Add(simHub, 2, 0);
             var modeMenu = new ToolStripMenuItem(ui.T("Panels", "mode")) { Name = "modeMenu" };
             string[] keys = { "mode_active", "mode_actual_positions", "mode_inactive" }, values = { "simhub", "actual_positions", "center" };
             for (int i = 0; i < 3; i++)
@@ -357,9 +363,26 @@ namespace SimHub2SimRig.HMI
             if (!initialized)
             {
                 foreach (ToolStripMenuItem item in new[] { leveling, levelingStop, loads, maintenance, analysis }) item.Enabled = false;
-                lightOn.Enabled = lightOff.Enabled = false;
+                lightOn.Enabled = lightOff.Enabled = simHub.Enabled = false;
                 foreach (ToolStripMenuItem item in modes) item.Enabled = false;
                 foreach (ToolStripMenuItem item in senderModes) item.Enabled = false;
+            }
+        }
+        async Task ToggleSimHub()
+        {
+            if (switchingMode || !simHub.Enabled || ui.Status == null) return;
+            string currentMode = ui.Status.Mode;
+            if (currentMode != "center") previousActiveMode = currentMode;
+            switchingMode = true;
+            simHub.Enabled = false;
+            try
+            {
+                if (await ui.Command(this, new Request { Operation = "mode", Mode = currentMode == "center" ? previousActiveMode : "center" })) await Poll();
+            }
+            finally
+            {
+                switchingMode = false;
+                if (!IsDisposed) simHub.Enabled = modes[0].Enabled;
             }
         }
         async Task Light(bool enabled)
@@ -425,6 +448,8 @@ namespace SimHub2SimRig.HMI
                 maintenance.Enabled = status.Maintenance || (ready && !status.Connected && !status.Analysis);
                 analysis.Enabled = status.Analysis || (ready && !status.Connected && !status.Maintenance);
                 foreach (ToolStripMenuItem item in modes) { item.Checked = (string)item.Tag == status.Mode; item.Enabled = ready && !status.Maintenance && !status.Analysis; }
+                simHub.Enabled = modes[0].Enabled && !switchingMode;
+                simHub.BackColor = status.Mode == "center" ? Color.Firebrick : Color.ForestGreen;
                 foreach (ToolStripMenuItem item in senderModes) { item.Checked = (string)item.Tag == (status.SenderMode ?? "oversampling"); item.Enabled = ready && !status.Maintenance && !status.Analysis; }
                 foreach (AxisStatus axis in status.Axes)
                 {

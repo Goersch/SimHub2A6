@@ -134,9 +134,9 @@ namespace SimHub2SimRig.Com
             if (initialize)
             {
                 Bus.Write(axis, 0x1000, config.Ini.Int("a6_init", "c10_00"));
-                Bus.Write(axis, 0x1002, config.PitchRpm(axis, config.Ini.Int("a6", "homing_initial_rpm")));
-                Bus.Write(axis, 0x1003, config.PitchRpm(axis, config.Ini.Int("a6", "homing_end_rpm")));
-                Bus.U32(axis, 0x1004, config.Ini.Int("a6", "homing_accel_ms")); Bus.U32(axis, 0x1006, config.Ini.Int("a6", "homing_decel_ms"));
+                Bus.Write(axis, 0x1002, config.PitchRpm(axis, config.Ini.Int("HOMING", "homing_initial_rpm")));
+                Bus.Write(axis, 0x1003, config.PitchRpm(axis, config.Ini.Int("HOMING", "homing_end_rpm")));
+                Bus.U32(axis, 0x1004, config.Ini.Int("HOMING", "homing_accel_ms")); Bus.U32(axis, 0x1006, config.Ini.Int("HOMING", "homing_decel_ms"));
                 Bus.U32(axis, 0x100a, 0); Bus.U32(axis, 0x100b, config.Units(axis, config.Ini.Number("motion_limits", "homing_mm")));
             }
             Servo(axis, true); if (trigger) TriggerHoming(axis);
@@ -164,7 +164,7 @@ namespace SimHub2SimRig.Com
         {
             if (number < 1 || number > 8) throw new ArgumentOutOfRangeException("number");
             int level = (levels >> (number - 1)) & 1;
-            if (config.Ini.Bool("a6", "invert_digital_inputs")) level ^= 1;
+            if (config.Ini.Bool("control", "invert_digital_inputs")) level ^= 1;
             int logic = Bus.Read(axis, 0x0401 + (number - 1) * 4)[0] & 1;
             return level == (logic == 0 ? 1 : 0);
         }
@@ -186,7 +186,7 @@ namespace SimHub2SimRig.Com
         public void PlannerStart(int axis, double initialMm = 0)
         {
             Servo(axis, false); sleep(.05);
-            Configure(axis, 3, config.Units(axis, initialMm), config.Ini.Int("a6", "planner_start_rpm"), config.Ini.Int("a6", "planner_start_accel_ms"), config.Ini.Int("a6", "planner_start_decel_ms"));
+            Configure(axis, 3, config.Units(axis, initialMm), config.Ini.Int("control", "planner_start_rpm"), config.Ini.Int("control", "planner_start_accel_ms"), config.Ini.Int("control", "planner_start_decel_ms"));
             Servo(axis, true); Bus.Write(axis, 0x0415, 1); sleep(.01); Bus.Write(axis, 0x0415, 0); sleep(.05);
         }
         int[] ParameterValues(int axis, int rpm, int accel, int decel) { return new[] { config.PitchRpm(axis, Math.Max(0, rpm)), Math.Max(100, accel), Math.Max(100, decel) }; }
@@ -230,17 +230,17 @@ namespace SimHub2SimRig.Com
             double until = Timing.Now + 5;
             while (Timing.Now < until && !PositionReached(axis)) sleep(.1);
             Bus.HighFirst(axis); int target = config.Units(axis, mm); Bus.ReadU32(axis, 0x4016, true);
-            Configure(axis, 0, target, config.Ini.Int("a6", "move_rpm"), config.Ini.Int("a6", "move_accel_ms"), config.Ini.Int("a6", "move_decel_ms"));
+            Configure(axis, 0, target, config.Ini.Int("control", "move_rpm"), config.Ini.Int("control", "move_accel_ms"), config.Ini.Int("control", "move_decel_ms"));
             sleep(.5); Servo(axis, true); sleep(.3); Bus.Write(axis, 0x0415, 1); sleep(.1);
             int tolerance = Bus.Read(axis, 0x0312)[0]; if (tolerance == 0) tolerance = 10;
-            until = Timing.Now + config.Ini.Number("a6", "operation_timeout_s"); bool reached = false;
+            until = Timing.Now + config.Ini.Number("control", "operation_timeout_s"); bool reached = false;
             try
             {
                 while (Timing.Now < until)
                 {
                     long pos = Bus.ReadU32(axis, 0x4016, true); int speed = Bus.Read(axis, 0x4000)[0];
                     if (Math.Abs(pos - target) <= tolerance && Math.Abs(speed) < 10) { reached = true; break; }
-                    sleep(config.Ini.Number("a6", "poll_interval_s"));
+                    sleep(config.Ini.Number("control", "poll_interval_s"));
                 }
             }
             finally { Bus.Write(axis, 0x0415, 0); Servo(axis, false); }
