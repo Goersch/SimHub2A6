@@ -21,9 +21,27 @@ export async function testWebLanguage(root) {
     resume:'Localized resume', storage:'Storage {status} / {free} / {used} / {total}',
     state:'State {state} {path} {sensors}', loss:'Loss {lost} {fifo} {live}',
     clock:'Clock {time}', unsynced:'No synchronized clock', sd_ready:'Storage ready',
-    recording:'Recording active', sensor_vl:'Localized front left sensor with longer wording',
+    recording:'Recording active', port_title:'Localized sensor port {number} with longer wording',
+    sd_mounting:'Localized card detection in progress',
+    checking_status:'Localized checking status', start_blocked:'Blocked: {reason}',
+    sensors_missing:'Localized at least one sensor required', files_loading:'Localized loading recordings',
+    files_empty:'Localized no recordings', sd_missing:'Localized no card', sd_error:'Localized card read failure',
+    back:'Localized back to the measurement page with longer wording',files:'Localized file management',
+    select_page:'Localized select current page',select_file:'Localized select file {name}',
+    selected_files:'Localized selected count {count}',download_selected:'Localized download selection',
+    delete_selected:'Localized delete selection',cancel_delete:'Localized cancel deletion',
+    confirm_delete:'Confirm deletion of {name}?',
+    confirm_delete_selected:'Localized delete {count} files: {names}',
+    deleting_files:'Localized deleting',delete_summary:'Localized deleted {deleted}, failed {failed}',
+    download_archive:'Localized preparing archive',archive_error:'Localized archive failure',
+    show_zeroed:'Localized show corrected acceleration',zero_waiting:'Localized start a recording for zeroing',
+    file_folder:'Localized folder',recordings_folder:'Localized measurements',logs_folder:'Localized runtime logs',
+    zero_collecting:'Localized collecting the first two seconds',zero_ready:'Localized zero point ready',
+    zero_incomplete:'Localized zeroing incomplete',record_zeroing:'Localized recording calibration',
+    record_zero_incomplete:'Localized raw-only short recording',
+    zero_no_sensors:'Localized no sensors for zeroing',
     axis_x:'Localized X', unit:'Localized unit', now:'Localized current time label',
-    confirm_delete:'Confirm deletion of {name}?', external_error:'External detail: {error}',
+    external_error:'External detail: {error}',
     invalid_file:'Localized missing file failure',request_error:'Localized unknown request failure',
     file_date:'Localized recording start date',
     status_link:'Localized navigation to detailed device status and information',
@@ -39,60 +57,231 @@ export async function testWebLanguage(root) {
   const header = fs.readFileSync(path.join(firmware,'Accelerometer/WebAssets.generated.h'),'utf8');
   const html = header.split('R"WEBRESOURCE(')[1].split(')WEBRESOURCE"')[0];
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-  const drawLabels=[],intervals=[],commands=[]; let confirmText='';
+  const drawLabels=[],intervals=[],commands=[],requests=[],settingsTimers=[]; let performanceNow=1000;
   class Element {
     constructor(tag='div'){this.tag=tag;this.children=[];this.textContent='';this.value='';this.checked=true;this.clientWidth=640;this.hidden=true;this.dataset={}}
     append(...children){this.children.push(...children)}
     replaceChildren(...children){this.children=children}
-    setAttribute(){}
+    setAttribute(name,value){this[name]=value}
+    submit(){this.submitted=true}
+    focus(){this.focused=true}
     add(option){this.children.push(option)}
     getContext(){return {scale(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fillText(value){drawLabels.push(value)}}}
   }
   const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
+  ids.get('zeroed').checked=false;
   const staticLabels=[...html.matchAll(/data-i18n="([^"]+)"/g)].map(m=>{const e=new Element();e.dataset.i18n=m[1];return e});
   let status={sd:'sd_ready',state:'recording',recording:true,path:'/recordings/test.csv',total:1000000,used:1000,lost:3,fifo:4,sensors:15,synced:false,unix_ms:1700000000000};
+  let live={next:0,gap:false,samples:[],zero_generation:0,zero_ready:0,zero_collecting:false,zero_offsets:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]};
   const sandbox={document:{title:'',documentElement:{},getElementById:id=>ids.get(id),querySelectorAll:()=>staticLabels,createElement:tag=>new Element(tag)},
     window:{devicePixelRatio:1,location:{pathname:'/'}},Option:function(text,value){this.text=text;this.value=value},ResizeObserver:class{observe(){}},
-    performance:{now:()=>1000},setTimeout(){},setInterval:fn=>intervals.push(fn),
-    confirm:text=>{confirmText=text;return false},fetch:async(url)=>{
+    performance:{now:()=>performanceNow},setTimeout:(fn,delay)=>{if(delay===300){settingsTimers.push(fn);return settingsTimers.length}},clearTimeout(){},setInterval:fn=>intervals.push(fn),
+    confirm:()=>{throw Error('Native confirm is unavailable in this captive window')},fetch:async(url)=>{
+      requests.push(url);
       let data={};
       if(url.startsWith('/api/status'))data=status;
-      if(url.startsWith('/api/live'))data={next:0,gap:false,samples:[]};
-      if(url.startsWith('/api/files'))data={next:0,files:[
-        {name:'unsynced_test.csv',size:10,unix_s:0,active:false},
-        {name:'2026-12-14_19-30-00_s1_0.csv',size:10,unix_s:0,active:false},
-        {name:'legacy.csv',size:10,unix_s:1700000000,active:false}
-      ]};
+      if(url.startsWith('/api/live'))data=live;
+      if(url.startsWith('/api/settings'))data={window_seconds:10,auto_y_axis:true,y_limit_milli:20000,show_zeroed:false,axis_x:true,axis_y:true,axis_z:true};
+      if(url.startsWith('/api/files'))data=url.includes('folder=logs')
+        ?{next:0,files:[
+          {name:'boot_ab123456_1234.log',size:20,unix_s:0,active:true},
+          {name:'boot_cd789012_5678.log',size:30,unix_s:0,active:false}
+        ]}
+        :{next:0,files:[
+          {name:'unsynced_test.csv',size:10,unix_s:0,active:false},
+          {name:'2026-12-14_19-30-00_s1_0.csv',size:10,unix_s:0,active:false},
+          {name:'legacy.csv',size:10,unix_s:1700000000,active:true}
+        ]};
       if(url.startsWith('/api/command'))commands.push(url);
       return {ok:true,json:async()=>data};
     }};
   const context=vm.createContext(sandbox);vm.runInContext(script,context);
   for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert(requests.includes('/api/settings'));
+  assert.equal(ids.get('window').value,'10');
+  assert.equal(ids.get('auto').checked,true);
+  assert.equal(ids.get('limit').value,'20');
+  assert.equal(ids.get('limit').disabled,true);
+  ids.get('window').value='30';ids.get('auto').checked=false;ids.get('limit').value='35';
+  ids.get('zeroed').checked=true;ids.get('axisX').checked=false;ids.get('axisY').checked=true;ids.get('axisZ').checked=false;
+  ids.get('window').onchange();settingsTimers.at(-1)();
+  for(let i=0;i<5;i++)await Promise.resolve();
+  assert(commands.includes('/api/command?do=settings&window_seconds=30&auto_y_axis=0&y_limit_milli=35000&show_zeroed=1&axis_x=0&axis_y=1&axis_z=0'));
+  ids.get('window').value='10';ids.get('auto').checked=true;ids.get('limit').value='20';
+  ids.get('zeroed').checked=false;ids.get('axisX').checked=true;ids.get('axisY').checked=true;ids.get('axisZ').checked=true;
   assert.equal(sandbox.document.title,replacement.title);
   assert.equal(ids.get('statusPage').hidden,true);
   assert.equal(ids.get('measurementPage').hidden,false);
+  assert.equal(ids.get('filesPage').hidden,true);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='start').textContent,replacement.start);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='file_folder').textContent,replacement.file_folder);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='recordings_folder').textContent,replacement.recordings_folder);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='logs_folder').textContent,replacement.logs_folder);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='file_date').textContent,replacement.file_date);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='status_link').textContent,replacement.status_link);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='measurements_link').textContent,replacement.measurements_link);
   assert.match(html, /id="statusLink" href="\/status"/);
   assert.match(html, /id="measurementsLink" href="\/"/);
-  assert.equal(ids.get('charts').children[0].children[0].textContent,replacement.sensor_vl);
+  assert.match(html, /<main id="filesPage" hidden>[\s\S]*?id="filesBack"[\s\S]*?id="fileRows"[\s\S]*?<\/main>/);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='back').textContent,replacement.back);
+  assert.equal(sandbox.document.documentElement.lang,'en');
+  assert.match(html, /<main id="statusPage"[\s\S]*?id="mount"[\s\S]*?<\/main>/);
+  assert(!html.match(/<main id="measurementPage"[\s\S]*?<\/main>/)[0].includes('id="mount"'));
+  assert.match(html, /<main id="statusPage"[\s\S]*?id="time"[\s\S]*?<\/main>/);
+  const measurements=html.match(/<main id="measurementPage"[\s\S]*?<\/main>/)[0];
+  assert(!measurements.includes('id="time"'));
+  assert(measurements.indexOf('id="measurementClock"')<measurements.indexOf('class="toolbar"'));
+  assert.match(measurements,/id="axisX"[^>]*type="checkbox"[^>]*checked/);
+  assert.match(measurements,/id="axisY"[^>]*type="checkbox"[^>]*checked/);
+  assert.match(measurements,/id="axisZ"[^>]*type="checkbox"[^>]*checked/);
+  assert.match(html, /<form id="downloadSelectionForm" action="\/api\/download" method="post" enctype="text\/plain" target="downloadFrame">/);
+  for(let i=0;i<4;i++)assert.equal(ids.get('charts').children[i].children[0].textContent,replacement.port_title.replace('{number}',String(i+1)));
   assert.equal(ids.get('state').textContent,'State Recording active /recordings/test.csv 1111');
   assert.match(ids.get('sd').textContent,/^Storage Storage ready/);
   assert.equal(ids.get('loss').textContent,'Loss 3 4 0');
+  assert.equal(ids.get('start').disabled,true);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='show_zeroed').textContent,replacement.show_zeroed);
+  ids.get('zeroed').checked=false;
+  await ids.get('zeroing').onclick();
+  assert.equal(ids.get('zeroed').checked,false);
+  assert(commands.some(url=>url==='/api/command?do=zero'));
+  ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
+  assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,1);
+  ids.get('zeroed').checked=false;await ids.get('zeroed').onchange();
+  live={...live,next:1,samples:[[0,0,10000000,11,0,0,0]],zero_generation:1,zero_collecting:true};
+  ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
+  assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,1);
+  ids.get('zeroed').checked=false;await ids.get('zeroed').onchange();
+  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-11*0.038245935)<1e-12);
+  live={...live,samples:[],zero_collecting:false,zero_ready:1,zero_offsets:[[10.5,0,0],[0,0,0],[0,0,0],[0,0,0]]};
+  const originalHistory=vm.runInContext('JSON.stringify(histories)',context);
+  ids.get('zeroed').checked=true;ids.get('zeroed').onchange();
+  assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,1);
+  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-0.5*0.038245935)<1e-12);
+  ids.get('zeroed').checked=false;ids.get('zeroed').onchange();
+  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-11*0.038245935)<1e-12);
+  assert.equal(vm.runInContext('JSON.stringify(histories)',context),originalHistory);
+  live={...live,zero_generation:2,zero_ready:0,zero_collecting:true,zero_offsets:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]};
+  assert.equal(vm.runInContext('zeroReady',context),0);
+  live={...live,zero_collecting:false};await vm.runInContext('pollLive()',context);
+  const fetchBeforeZeroFailure=sandbox.fetch;
+  sandbox.fetch=async()=>({ok:false,json:async()=>({error:'zero_no_sensors'})});
+  ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
+  assert.equal(ids.get('zeroed').checked,false);
+  assert.equal(ids.get('error').textContent,replacement.zero_no_sensors);
+  sandbox.fetch=fetchBeforeZeroFailure;
+  ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
+  assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,2);
+  assert.equal(ids.get('error').textContent,'');
+  ids.get('zeroed').checked=false;await ids.get('zeroed').onchange();
+  const readyStatus=status;
+  status={...readyStatus,state:'record_zeroing'};await vm.runInContext('pollStatus()',context);
+  status={...readyStatus,state:'record_zero_incomplete',recording:false};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('start').disabled,false);
+  status={mounting:true};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('sd').textContent,replacement.sd_mounting);
+  assert.equal(ids.get('mount').disabled,true);
+  assert.equal(ids.get('start').disabled,true);
+  assert.equal(ids.get('error').textContent,'');
+  status={...readyStatus,recording:false};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('mount').disabled,false);
+  assert.equal(ids.get('start').disabled,false);
+  assert.match(ids.get('sd').textContent,/^Storage Storage ready/);
+  for(let sensors=0;sensors<16;sensors++){
+    status={...readyStatus,recording:false,sensors};await vm.runInContext('pollStatus()',context);
+    assert.equal(ids.get('start').disabled,sensors===0);
+  }
+  status={...readyStatus,recording:false,sd:'sd_missing'};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('start').disabled,true);
+  status=readyStatus;
   intervals[0]();assert.equal(ids.get('clock').textContent,replacement.unsynced);
+  assert.equal(ids.get('measurementClock').textContent,replacement.unsynced);
   status={...status,synced:true};await vm.runInContext('pollStatus()',context);intervals[0]();
   assert.match(ids.get('clock').textContent,/^Clock /);
+  assert.equal(ids.get('measurementClock').textContent,ids.get('clock').textContent);
+  performanceNow+=2000;intervals[0]();
+  assert.equal(ids.get('measurementClock').textContent,'Clock '+new Date(status.unix_ms+2000).toLocaleString('en'));
+  await ids.get('time').onclick();assert(commands.some(url=>/^\/api\/command\?do=time&ms=\d+$/.test(url)));
   ids.get('pause').onclick();assert.equal(ids.get('pause').textContent,replacement.resume);
   ids.get('pause').onclick();assert(drawLabels.includes(replacement.unit));assert(drawLabels.includes(replacement.now));
+  await ids.get('manage').onclick();
+  assert.equal(sandbox.window.location.href,'/files');
+  assert.equal(commands.some(url=>url.includes('do=stop')),false);
   await vm.runInContext('loadFiles(0)',context);
-  const row=ids.get('fileRows').children[0];assert.equal(row.children[1].textContent,replacement.unsynced);
-  assert.equal(ids.get('fileRows').children[1].children[1].textContent,new Date(Date.UTC(2026,11,14,19,30,0)).toLocaleString());
-  assert.equal(ids.get('fileRows').children[2].children[1].textContent,new Date(1700000000000).toLocaleString());
-  await row.children[3].children.at(-1).onclick();assert.equal(confirmText,'Confirm deletion of unsynced_test.csv?');
+  assert.equal(ids.get('fileStatus').textContent,'');
+  const row=ids.get('fileRows').children[0];assert.equal(row.children[2].textContent,replacement.unsynced);
+  assert.equal(ids.get('fileRows').children[1].children[2].textContent,new Date(Date.UTC(2026,11,14,19,30,0)).toLocaleString('en'));
+  assert.equal(ids.get('fileRows').children[2].children[2].textContent,new Date(1700000000000).toLocaleString('en'));
+  ids.get('fileFolder').value='logs';await ids.get('fileFolder').onchange();
+  assert(requests.includes('/api/files?offset=0&folder=logs'));
+  assert.equal(ids.get('fileRows').children[0].children[1].textContent,'boot_ab123456_1234.log');
+  assert.equal(ids.get('fileRows').children[0].children[0].children[0].disabled,true);
+  const secondLog=ids.get('fileRows').children[1];
+  assert.equal(secondLog.children[4].children[0].href,'/api/download?name=boot_cd789012_5678.log&folder=logs');
+  secondLog.children[0].children[0].checked=true;secondLog.children[0].children[0].onchange();
+  await ids.get('downloadSelected').onclick();
+  assert.equal(ids.get('downloadSelectionForm').action,'/api/download?folder=logs');
+  assert.equal(ids.get('downloadNames').value,'boot_cd789012_5678.log');
+  await clickDelete(ids.get('deleteSelected'));
+  assert(commands.includes('/api/command?do=delete&name=boot_cd789012_5678.log&folder=logs'));
+  ids.get('fileFolder').value='recordings';await ids.get('fileFolder').onchange();
+  const normalFetch=sandbox.fetch;
+  async function clickDelete(button){
+    const operation=button.onclick();await Promise.resolve();
+    assert.equal(ids.get('deleteDialog').hidden,false);
+    ids.get('confirmDeletion').onclick();
+    await operation;
+  }
+  const firstBox=row.children[0].children[0];
+  assert.equal(firstBox['aria-label'],'Localized select file unsynced_test.csv');
+  assert.equal(ids.get('downloadSelected').disabled,true);
+  firstBox.checked=true;firstBox.onchange();
+  assert.equal(ids.get('selectionCount').textContent,'Localized selected count 1');
+  assert.equal(ids.get('selectAll').indeterminate,true);
+  ids.get('selectAll').checked=true;ids.get('selectAll').onchange();
+  assert.equal(ids.get('selectionCount').textContent,'Localized selected count 2');
+  assert.equal(ids.get('fileRows').children[2].children[0].children[0].disabled,true);
+  await ids.get('downloadSelected').onclick();
+  assert.equal(ids.get('downloadSelectionForm').submitted,true);
+  assert.equal(ids.get('downloadNames').value,'unsynced_test.csv,2026-12-14_19-30-00_s1_0.csv');
+  assert.equal(ids.get('fileStatus').textContent,replacement.download_archive);
+  ids.get('downloadFrame').contentDocument={body:{textContent:JSON.stringify({error:'sd_error'})}};
+  ids.get('downloadFrame').onload();assert.equal(ids.get('filesError').textContent,replacement.sd_error);
+  await clickDelete(ids.get('deleteSelected'));
+  assert(commands.filter(url=>url.includes('do=delete')).length>=2);
+  sandbox.fetch=async url=>url.includes('do=delete')&&url.includes('2026-12-14')
+    ?{ok:false,json:async()=>({error:'invalid_file'})}:normalFetch(url);
+  await clickDelete(ids.get('deleteSelected'));
+  assert.equal(ids.get('fileStatus').textContent,'Localized deleted 1, failed 1');
+  assert.equal(ids.get('filesError').textContent,replacement.invalid_file);
+  assert.equal(ids.get('deleteSelected').disabled,true);
+  sandbox.fetch=normalFetch;
+  ids.get('selectAll').checked=true;ids.get('selectAll').onchange();await clickDelete(ids.get('deleteSelected'));
+  assert.equal(ids.get('fileStatus').textContent,'Localized deleted 2, failed 0');
+  assert.equal(ids.get('filesError').textContent,'');
+  assert(!commands.some(url=>url.includes('name=legacy.csv')));
+  ids.get('selectAll').checked=true;ids.get('selectAll').onchange();await vm.runInContext('loadFiles(32)',context);
+  assert.equal(ids.get('selectionCount').textContent,'Localized selected count 0');
+  await vm.runInContext('loadFiles(0)',context);
+  // Single-file deletion uses the direct command path.
+  const beforeSingle=commands.filter(url=>url.includes('do=delete')).length;
+  await clickDelete(ids.get('fileRows').children[0].children[4].children.at(-1));
+  assert.equal(commands.filter(url=>url.includes('do=delete')).length,beforeSingle+1);
+  assert.equal(commands.at(-1),'/api/command?do=delete&name=unsynced_test.csv');
+  assert.equal(ids.get('refresh').disabled,false);
+  sandbox.fetch=async()=>({ok:true,json:async()=>({files:[],next:0})});
+  await ids.get('refresh').onclick();
+  assert.equal(ids.get('fileRows').children.length,0);
+  assert.equal(ids.get('fileStatus').textContent,replacement.files_empty);
+  sandbox.fetch=async()=>({ok:false,json:async()=>({error:'sd_error'})});
+  await ids.get('refresh').onclick();
+  assert.equal(ids.get('fileStatus').textContent,replacement.sd_error);
+  assert.equal(ids.get('error').textContent,replacement.sd_error);
+  sandbox.fetch=normalFetch;await ids.get('refresh').onclick();
+  assert.equal(ids.get('fileRows').children.length,3);
+  assert.equal(ids.get('fileStatus').textContent,'');
   vm.runInContext('showError(new Error("network detail"))',context);assert.equal(ids.get('error').textContent,'External detail: network detail');
-  assert.equal(ids.get('measurementError').textContent,'External detail: network detail');
+  assert.equal(ids.get('error').textContent,'External detail: network detail');
   vm.runInContext('showError({message:"localized failure",localized:true})',context);assert.equal(ids.get('error').textContent,'localized failure');
   sandbox.fetch=async()=>({ok:false,json:async()=>({error:'invalid_file'})});
   await vm.runInContext('api("/broken").catch(showError)',context);assert.equal(ids.get('error').textContent,replacement.invalid_file);
@@ -113,10 +302,29 @@ export async function testWebLanguage(root) {
   for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
   assert.equal(statusIds.get('statusPage').hidden,false);
   assert.equal(statusIds.get('measurementPage').hidden,true);
+  assert.equal(statusIds.get('filesPage').hidden,true);
   assert.match(statusIds.get('sd').textContent,/^Storage Storage ready/);
   vm.runInContext('showError({message:"localized status failure",localized:true})',statusContext);
   assert.equal(statusIds.get('error').textContent,'localized status failure');
   assert(requests.includes('/api/status'));
   assert(!requests.some(url=>url.startsWith('/api/live')));
+  const fileIds=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
+  const fileRequests=[];
+  const fileSandbox={...sandbox,window:{devicePixelRatio:1,location:{pathname:'/files'}},
+    document:{...sandbox.document,getElementById:id=>fileIds.get(id)},
+    fetch:async url=>{fileRequests.push(url);return {ok:true,json:async()=>({files:[],next:0})}}};
+  const fileContext=vm.createContext(fileSandbox);vm.runInContext(script,fileContext);
+  for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(fileIds.get('filesPage').hidden,false);
+  assert.equal(fileIds.get('measurementPage').hidden,true);
+  assert.equal(fileIds.get('statusPage').hidden,true);
+  assert.equal(fileSandbox.document.title,replacement.files);
+  assert.equal(fileIds.get('fileStatus').textContent,replacement.files_empty);
+  assert.deepEqual(fileRequests,['/api/files?offset=0']);
+  await fileIds.get('filesBack').onclick();assert.equal(fileSandbox.window.location.href,'/');
+  fileSandbox.fetch=async()=>({ok:false,json:async()=>({error:'sd_error'})});
+  await fileIds.get('refresh').onclick();assert.equal(fileIds.get('filesError').textContent,replacement.sd_error);
+  fileSandbox.fetch=async()=>({ok:true,json:async()=>({files:[],next:0})});
+  await fileIds.get('refresh').onclick();assert.equal(fileIds.get('filesError').textContent,'');
   return {passed:true,fixture,checks:'localized labels and long navigation links, separate measurement/status views, status-only polling, sensor titles, dynamic states, clock, chart labels, file confirmation, mirrored errors, dynamic-key and placeholder rejection'};
 }

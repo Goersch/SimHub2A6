@@ -1,6 +1,7 @@
 #include "Autonomous.h"
 #include "BoardConfig.h"
 #include "LoggerFormat.h"
+#include "ArchiveFormat.h"
 #include "WebAssets.generated.h"
 #if __has_include("WifiSecrets.h")
 #include "WifiSecrets.h"
@@ -20,24 +21,34 @@ static_assert(sizeof(WIFI_AP_PASSWORD) >= 9 && sizeof(WIFI_AP_PASSWORD) <= 64,
 #include <ff.h>
 #include <atomic>
 #include <unistd.h>
+#include <stdarg.h>
 
 namespace Autonomous {
 namespace {
 using LoggerFormat::Sample;
 constexpr size_t HistorySize = 512, QueueSize = 2048, BlockSize = 8192;
+static_assert(QueueSize >= 4 * SAMPLE_RATE_HZ * Zeroing::WindowUs / 1000000 + 4 * 32,
+              "Recording queue must hold two seconds plus one FIFO burst per sensor.");
 SPIClass sdSpi(HSPI);
 SemaphoreHandle_t disk;
 QueueHandle_t queue;
+QueueHandle_t runtimeLogQueue;
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 Sample history[HistorySize];
 uint32_t sequence = 0, bootId;
 uint8_t sensorMask = 0;
 uint64_t hostUntil = 0;
 bool synchronized = false;
+Zeroing::Session zeroing;
+Zeroing::Snapshot recordZero;
+std::atomic<bool> displayZeroRequested(false);
 std::atomic<bool> accepting(false), startRequested(false), stopRequested(false), remountRequested(false);
+std::atomic<bool> mounting(true);
 std::atomic<uint32_t> lost(0), fifoFlagged(0);
 // Below: file state is owned by the writer; disk also protects snapshots in HTTP.
 FILE* recording = nullptr;
+FILE* runtimeLog = nullptr;
+String runtimeLogPath;
 uint64_t recordingBytes = 0;
 String currentPath, baseName;
 const char* sdState = "sd_missing";
@@ -69,7 +80,152 @@ void space() {
   totalBytes = SD.totalBytes(); usedBytes = SD.usedBytes();
   if (totalBytes && usedBytes + 65536 >= totalBytes) sdState = "sd_full";
 }
+struct RuntimeLogEntry {
+  char line[192];
+};
+struct WebSettings {
+  unsigned windowSeconds;
+  bool autoYAxis;
+  uint32_t yLimitMilli;
+  bool showZeroed;
+  uint8_t axesMask;
+};
+WebSettings webSettings = {10, true, 20000, false, 7};
+bool flushRuntimeLog() {
+  if (!runtimeLog) return false;
+  if (!fflush(runtimeLog) && !fsync(fileno(runtimeLog))) return true;
+  fclose(runtimeLog);
+  runtimeLog = nullptr;
+  runtimeLogPath = "";
+  return false;
+}
+void runtimeLogRecord(const char* format, ...) {
+  if (!runtimeLogQueue) return;
+  RuntimeLogEntry entry = {};
+  va_list args;
+  va_start(args, format);
+  int n = vsnprintf(entry.line, sizeof(entry.line), format, args);
+  va_end(args);
+  if (n <= 0) return;
+  xQueueSend(runtimeLogQueue, &entry, 0);
+}
+bool openRuntimeLog() {
+  if (runtimeLog || strcmp(sdState, "sd_ready")) return runtimeLog != nullptr;
+  if (!SD.exists("/logs") && !SD.mkdir("/logs")) return false;
+  char name[96];
+  unsigned unique = 0;
+  do {
+    if (unique)
+      snprintf(name, sizeof(name), "boot_%08lx_%llu_%u.log", (unsigned long)bootId, (unsigned long long)esp_timer_get_time(), unique);
+    else
+      snprintf(name, sizeof(name), "boot_%08lx_%llu.log", (unsigned long)bootId, (unsigned long long)esp_timer_get_time());
+  } while (SD.exists(String("/logs/") + name));
+  runtimeLogPath = "/logs/" + String(name);
+  runtimeLog = fopen(("/sd" + runtimeLogPath).c_str(), "wb");
+  if (!runtimeLog) return false;
+  char header[256];
+  int n = snprintf(header, sizeof(header),
+    "# boot_id=%08lx\n# boot_monotonic_us=%llu\n# start_unix_us=%lld\n"
+    "# free_heap_bytes=%u\n",
+    (unsigned long)bootId, (unsigned long long)esp_timer_get_time(),
+    (long long)utcNow(), (unsigned)ESP.getFreeHeap());
+  if (n <= 0 || fwrite(header, 1, n, runtimeLog) != size_t(n)) {
+    fclose(runtimeLog); runtimeLog = nullptr; runtimeLogPath = ""; return false;
+  }
+  return flushRuntimeLog();
+}
+void writeRuntimeLogQueue() {
+  if (!runtimeLog) return;
+  RuntimeLogEntry entry;
+  while (xQueueReceive(runtimeLogQueue, &entry, 0) == pdTRUE) {
+    size_t length = strlen(entry.line);
+    if (fwrite(entry.line, 1, length, runtimeLog) != length) {
+      flushRuntimeLog();
+      return;
+    }
+  }
+}
+bool readSettingNumber(const char* line, const char* key, long& result) {
+  size_t keyLength = strlen(key);
+  if (strncmp(line, key, keyLength) || line[keyLength] != '=') return false;
+  const char* value = line + keyLength + 1;
+  char* end = nullptr;
+  long parsed = strtol(value, &end, 10);
+  if (end == value) return false;
+  while (*end == ' ' || *end == '\r' || *end == '\n') ++end;
+  if (*end) return false;
+  result = parsed;
+  return true;
+}
+bool readWebSettingsFile(const char* path, WebSettings& settings) {
+  FILE* file = fopen(path, "rb");
+  if (!file) return false;
+  char line[96];
+  bool inWebSection = false;
+  while (fgets(line, sizeof(line), file)) {
+    if (!strcmp(line, "[Web]\n") || !strcmp(line, "[Web]\r\n")) { inWebSection = true; continue; }
+    if (!inWebSection) continue;
+    long value;
+    if (readSettingNumber(line, "window_seconds", value) &&
+        (value == 1 || value == 5 || value == 10 || value == 30 || value == 60))
+      settings.windowSeconds = unsigned(value);
+    else if (readSettingNumber(line, "auto_y_axis", value) && (value == 0 || value == 1))
+      settings.autoYAxis = value != 0;
+    else if (readSettingNumber(line, "y_limit_milli", value) && value >= 10 && value <= 100000000)
+      settings.yLimitMilli = uint32_t(value);
+    else if (readSettingNumber(line, "show_zeroed", value) && (value == 0 || value == 1))
+      settings.showZeroed = value != 0;
+    else if (readSettingNumber(line, "axis_x", value) && (value == 0 || value == 1))
+      settings.axesMask = uint8_t((settings.axesMask & ~1) | (value ? 1 : 0));
+    else if (readSettingNumber(line, "axis_y", value) && (value == 0 || value == 1))
+      settings.axesMask = uint8_t((settings.axesMask & ~2) | (value ? 2 : 0));
+    else if (readSettingNumber(line, "axis_z", value) && (value == 0 || value == 1))
+      settings.axesMask = uint8_t((settings.axesMask & ~4) | (value ? 4 : 0));
+  }
+  bool ok = !ferror(file);
+  fclose(file);
+  return ok && inWebSection;
+}
+bool writeWebSettingsFile(const WebSettings& settings) {
+  FILE* file = fopen("/sd/settings.ini.tmp", "wb");
+  if (!file) return false;
+  bool ok = fprintf(file,
+    "[Web]\nwindow_seconds=%u\nauto_y_axis=%u\ny_limit_milli=%lu\nshow_zeroed=%u\n"
+    "axis_x=%u\naxis_y=%u\naxis_z=%u\n",
+    settings.windowSeconds, settings.autoYAxis ? 1U : 0U,
+    (unsigned long)settings.yLimitMilli, settings.showZeroed ? 1U : 0U,
+    settings.axesMask & 1 ? 1U : 0U, settings.axesMask & 2 ? 1U : 0U,
+    settings.axesMask & 4 ? 1U : 0U) > 0;
+  if (fflush(file) || fsync(fileno(file))) ok = false;
+  if (fclose(file)) ok = false;
+  if (!ok) { SD.remove("/settings.ini.tmp"); return false; }
+  bool hadSettings = SD.exists("/settings.ini");
+  if (SD.exists("/settings.ini.bak") && !SD.remove("/settings.ini.bak")) {
+    SD.remove("/settings.ini.tmp"); return false;
+  }
+  if (hadSettings && !SD.rename("/settings.ini", "/settings.ini.bak")) {
+    SD.remove("/settings.ini.tmp"); return false;
+  }
+  if (!SD.rename("/settings.ini.tmp", "/settings.ini")) {
+    if (hadSettings) SD.rename("/settings.ini.bak", "/settings.ini");
+    SD.remove("/settings.ini.tmp"); return false;
+  }
+  if (hadSettings) SD.remove("/settings.ini.bak");
+  return true;
+}
+void loadWebSettings() {
+  WebSettings loaded = {10, true, 20000, false, 7};
+  if (readWebSettingsFile("/sd/settings.ini", loaded) ||
+      readWebSettingsFile("/sd/settings.ini.bak", loaded)) {
+    webSettings = loaded;
+    return;
+  }
+  webSettings = loaded;
+  if (!writeWebSettingsFile(webSettings))
+    runtimeLogRecord("event=settings_ini_create_failed\n");
+}
 void mount() {
+  if (runtimeLog) { fflush(runtimeLog); fclose(runtimeLog); runtimeLog = nullptr; }
   SD.end(); totalBytes = usedBytes = 0;
   if (!SD.begin(SD_CS, sdSpi, SD_HZ, "/sd", 8, false) || SD.cardType() == CARD_NONE) { sdState = "sd_missing"; return; }
   // SD is the first/only FAT volume in this firmware. Reject FAT12/16/exFAT.
@@ -79,11 +235,15 @@ void mount() {
   }
   if (!SD.exists("/recordings") && !SD.mkdir("/recordings")) { sdState = "sd_error"; return; }
   sdState = "sd_ready"; space();
+  openRuntimeLog();
+  loadWebSettings();
+  runtimeLogRecord("event=sd_ready total_bytes=%llu used_bytes=%llu\n", (unsigned long long)totalBytes, (unsigned long long)usedBytes);
 }
 void fail() {
   accepting = false; space();
   bool full = totalBytes && usedBytes + 65536 >= totalBytes;
   recordState = full ? "record_full" : "record_error"; sdState = full ? "sd_full" : "sd_error";
+  runtimeLogRecord("event=record_error path=%s\n", currentPath.c_str());
 }
 bool writeBuffered() {
   if (!buffered) return true;
@@ -101,6 +261,17 @@ bool closeRecording() {
   recording = nullptr;
   return closed;
 }
+bool writeZeroMetadata() {
+  if (!recordZero.readyMask) return true;
+  char line[256];
+  for (unsigned s = 0; s < 4; ++s) if (recordZero.readyMask & (1 << s)) {
+    int n = snprintf(line, sizeof(line), "# zero_mean_lsb_port_%u=%.12f,%.12f,%.12f\n", s + 1,
+      recordZero.offsets[s][0], recordZero.offsets[s][1], recordZero.offsets[s][2]);
+    if (n <= 0 || size_t(n) >= sizeof(line) || fwrite(line, 1, n, recording) != size_t(n)) { fail(); return false; }
+    recordingBytes += n;
+  }
+  return true;
+}
 bool openPart() {
   // Never append to an existing file, even after reset or a clock adjustment.
   do {
@@ -108,27 +279,34 @@ bool openPart() {
   } while (SD.exists(currentPath));
   recording = fopen(("/sd" + currentPath).c_str(), "wb"); recordingBytes = 0;
   if (!recording) { fail(); return false; }
-  char header[1400];
+  char header[2048];
   int n = snprintf(header, sizeof(header),
-    "# magic=ACC4_RAW_CSV_V1\n# start_unix_us=%lld\n# clock_synchronized=%u\n"
-    "# boot_id=%08lx\n# part=%u\n# sensors=4\n# axes=3\n# sensor_order=VL,VR,HL,HR\n"
+    "# magic=ACC4_RAW_CSV_V3\n# start_unix_us=%lld\n# clock_synchronized=%u\n"
+    "# boot_id=%08lx\n# part=%u\n# sensors=4\n# axes=3\n# sensor_order=Port1,Port2,Port3,Port4\n"
+    "# active_sensor_mask=%u\n# missing_sensor_values=empty\n"
     "# sample_rate_hz=%u\n# range_g=16\n# scale_g_per_lsb=0.0039\n# scale_m_s2_per_lsb=%.9f\n"
     "# unit=int16_lsb\n# relative_origin_esp_us=%llu\n"
+    "# zeroed_unit=m_s2\n# zeroing_window_us=2000000\n# zeroing_reference=recording_start_per_sensor\n# unavailable_zeroed_values=empty\n"
     "# flags=bit1:fifo_overrun;bit2:timestamp_estimated\n"
     "# grouping=independent_sensor_fifos;see_per_sensor_timestamps\n"
-    "relative_us,VL_X,VL_Y,VL_Z,VR_X,VR_Y,VR_Z,HL_X,HL_Y,HL_Z,HR_X,HR_Y,HR_Z,"
-    "VL_us,VL_flags,VR_us,VR_flags,HL_us,HL_flags,HR_us,HR_flags,lost_samples,fifo_flagged_samples\n",
-    (long long)startUtc, startUtc != 0, (unsigned long)bootId, part - 1, SAMPLE_RATE_HZ,
+    "# calendar_time=UTC;date=DD.MM.YYYY;time=HH:MM:SS:fff;unsynchronized=empty\n"
+    "date_utc,time_utc,relative_us,Port1_X,Port1_Y,Port1_Z,Port2_X,Port2_Y,Port2_Z,Port3_X,Port3_Y,Port3_Z,Port4_X,Port4_Y,Port4_Z,"
+    "Port1_us,Port1_flags,Port2_us,Port2_flags,Port3_us,Port3_flags,Port4_us,Port4_flags,lost_samples,fifo_flagged_samples,"
+    "Port1_X_zeroed_m_s2,Port1_Y_zeroed_m_s2,Port1_Z_zeroed_m_s2,Port2_X_zeroed_m_s2,Port2_Y_zeroed_m_s2,Port2_Z_zeroed_m_s2,"
+    "Port3_X_zeroed_m_s2,Port3_Y_zeroed_m_s2,Port3_Z_zeroed_m_s2,Port4_X_zeroed_m_s2,Port4_Y_zeroed_m_s2,Port4_Z_zeroed_m_s2\n",
+    (long long)startUtc, startUtc != 0, (unsigned long)bootId, part - 1, unsigned(assembler.activeMask), SAMPLE_RATE_HZ,
     double(ACCELERATION_SCALE), (unsigned long long)origin);
   if (n <= 0 || size_t(n) >= sizeof(header) || fwrite(header, 1, n, recording) != size_t(n)) { fail(); return false; }
   recordingBytes += n;
-  return flushRecording();
+  return writeZeroMetadata() && flushRecording();
 }
 void start() {
   if (recording || hostPresent()) return;
-  if (strcmp(sdState, "sd_ready") || mask() != 15) { recordState = mask() != 15 ? "sensors_missing" : "record_error"; return; }
+  uint8_t active = mask();
+  if (strcmp(sdState, "sd_ready") || !active) { recordState = !active ? "sensors_missing" : "record_error"; return; }
   xQueueReset(queue); buffered = 0;
-  assembler.clear(); lost = 0; fifoFlagged = 0;
+  assembler.configure(active); lost = 0; fifoFlagged = 0;
+  recordZero = {};
   origin = esp_timer_get_time(); startUtc = clockReady() ? utcNow() : 0;
   char name[96];
   if (startUtc) {
@@ -136,15 +314,22 @@ void start() {
     strftime(name, sizeof(name), "%Y-%m-%d_%H-%M-%S", &utc);
   } else snprintf(name, sizeof(name), "unsynced_%08lx_%llu", (unsigned long)bootId, (unsigned long long)origin);
   baseName = String(name) + "_s" + String(++sessionNumber); part = 0;
-  if (openPart()) { recordState = "recording"; accepting = true; }
+  if (openPart()) {
+    portENTER_CRITICAL(&mux);
+    zeroing.startRecording(active, origin); accepting = true;
+    portEXIT_CRITICAL(&mux);
+    recordState = "record_zeroing";
+    runtimeLogRecord("event=record_start path=%s sensors=%02x unix_us=%lld\n",
+      currentPath.c_str(), active, (long long)startUtc);
+  }
 }
 void consume(const Sample& s) {
   if (s.us < origin) return;
   Sample row[4]; uint32_t discarded = 0;
   bool complete = assembler.push(s, row, discarded); lost += discarded;
   if (!complete) return;
-  char line[384]; size_t n = LoggerFormat::row(line, sizeof(line), row, origin, lost, fifoFlagged);
-  if (!n) { lost += 4; return; }
+  char line[768]; size_t n = LoggerFormat::row(line, sizeof(line), row, origin, lost, fifoFlagged, assembler.activeMask, &recordZero, startUtc);
+  if (!n) { lost += assembler.sensorCount(); return; }
   if (LoggerFormat::needsSplit(recordingBytes, buffered, n)) {
     if (!writeBuffered()) return;
     bool flushed = flushRecording(), closed = closeRecording();
@@ -154,11 +339,23 @@ void consume(const Sample& s) {
   if (buffered + n > BlockSize && !writeBuffered()) return;
   memcpy(writeBlock + buffered, line, n); buffered += n;
 }
+void completeZeroing() {
+  if (!recording || strcmp(recordState, "record_zeroing")) return;
+  portENTER_CRITICAL(&mux); Zeroing::Snapshot current = zeroing.calibration.snapshot(); portEXIT_CRITICAL(&mux);
+  if ((current.readyMask & assembler.activeMask) != assembler.activeMask) return;
+  recordZero = current;
+  if (!writeZeroMetadata()) return;
+  portENTER_CRITICAL(&mux); zeroing.publish(current); portEXIT_CRITICAL(&mux);
+  recordState = "recording";
+}
 void finish() {
   accepting = false;
+  portENTER_CRITICAL(&mux); zeroing.stop(); portEXIT_CRITICAL(&mux);
+  completeZeroing();
+  bool incomplete = !strcmp(recordState, "record_zeroing");
   // Producer never waits for this drain. Samples arriving after stop are live-only.
   Sample s;
-  while (recording && !strcmp(recordState, "recording") && xQueueReceive(queue, &s, 0) == pdTRUE) consume(s);
+  while (recording && (!strcmp(recordState, "recording") || !strcmp(recordState, "record_zeroing")) && xQueueReceive(queue, &s, 0) == pdTRUE) consume(s);
   lost += uxQueueMessagesWaiting(queue); xQueueReset(queue);
   lost += assembler.clear();
   if (recording) {
@@ -168,22 +365,49 @@ void finish() {
     if (fwrite(footer, 1, n, recording) != size_t(n)) fail();
     flushRecording(); closeRecording();
   }
+  runtimeLogRecord("event=record_stop incomplete=%u lost=%lu fifo=%lu\n",
+    incomplete ? 1U : 0U, (unsigned long)lost.load(), (unsigned long)fifoFlagged.load());
   buffered = 0; currentPath = "";
-  if (!strcmp(recordState, "recording")) recordState = "idle";
+  if (!strcmp(recordState, "recording") || !strcmp(recordState, "record_zeroing")) recordState = incomplete ? "record_zero_incomplete" : "idle";
   space();
 }
 void writer(void*) {
-  xSemaphoreTake(disk, portMAX_DELAY); mount(); xSemaphoreGive(disk);
-  uint64_t lastFlush = esp_timer_get_time(), lastProbe = lastFlush;
+  xSemaphoreTake(disk, portMAX_DELAY); mount(); mounting = false; xSemaphoreGive(disk);
+  uint64_t lastFlush = esp_timer_get_time(), lastProbe = lastFlush, lastLogFlush = lastFlush;
   for (;;) {
     xSemaphoreTake(disk, portMAX_DELAY);
-    if (stopRequested.exchange(false) || (currentPath.length() && (hostPresent() || mask() != 15 || !accepting))) finish();
-    if (remountRequested.exchange(false) && !recording && !downloads) mount();
+    writeRuntimeLogQueue();
+    bool stop = stopRequested.exchange(false);
+    if (currentPath.length() && (stop || hostPresent() || (mask() & assembler.activeMask) != assembler.activeMask || !accepting)) finish();
+    // Keep requests queued while a recording/download still owns the card.
+    if (!recording && !downloads && remountRequested.exchange(false)) {
+      mounting = true; mount(); mounting = false;
+    }
     if (startRequested.exchange(false)) start();
+    if (displayZeroRequested.exchange(false) && !recording) {
+      portENTER_CRITICAL(&mux); zeroing.requestDisplay(sensorMask, esp_timer_get_time()); portEXIT_CRITICAL(&mux);
+    }
+    if (!recording) {
+      portENTER_CRITICAL(&mux);
+      if (zeroing.collecting) {
+        if ((sensorMask & zeroing.targetMask) != zeroing.targetMask) zeroing.stop();
+        else {
+          Zeroing::Snapshot current = zeroing.calibration.snapshot();
+          if (zeroing.ready(current)) zeroing.publish(current);
+        }
+      }
+      portEXIT_CRITICAL(&mux);
+    }
+    if (recording && accepting) completeZeroing();
     Sample s;
-    for (int i = 0; i < 128 && recording && accepting && xQueueReceive(queue, &s, 0) == pdTRUE; ++i) consume(s);
+    // Keep the first two seconds queued until their fixed means are available.
+    for (int i = 0; i < 128 && recording && accepting && !strcmp(recordState, "recording") && xQueueReceive(queue, &s, 0) == pdTRUE; ++i) consume(s);
     uint64_t now = esp_timer_get_time();
-    if (totalBytes && now - lastProbe >= 5000000) {
+    if (runtimeLog && now - lastLogFlush >= 1000000) {
+      flushRuntimeLog();
+      lastLogFlush = now;
+    }
+    if (totalBytes && !hostPresent() && now - lastProbe >= 5000000) {
       uint8_t sector[512];
       if (!SD.readRAW(sector, 0)) { sdState = "sd_error"; accepting = false; recordState = "record_error"; }
       lastProbe = now;
@@ -209,12 +433,35 @@ String query(httpd_req_t* r, const char* key) {
   if (httpd_req_get_url_query_str(r, all, sizeof(all)) != ESP_OK || httpd_query_key_value(all, key, value, sizeof(value)) != ESP_OK) return "";
   return String(value);
 }
+bool logFolder(httpd_req_t* r, bool& logs) {
+  String folder = query(r, "folder");
+  if (!folder.length() || folder == "recordings") { logs = false; return true; }
+  if (folder == "logs") { logs = true; return true; }
+  return false;
+}
+bool validFolderName(const String& name, bool logs) {
+  return logs ? LoggerFormat::validLogName(name.c_str()) : LoggerFormat::validName(name.c_str());
+}
+bool parseInteger(const String& text, long& result) {
+  if (!text.length()) return false;
+  char* end = nullptr;
+  long value = strtol(text.c_str(), &end, 10);
+  if (end == text.c_str() || *end) return false;
+  result = value;
+  return true;
+}
 bool diskLock(httpd_req_t* r) {
   if (xSemaphoreTake(disk, pdMS_TO_TICKS(100)) == pdTRUE) return true;
   error(r, "503 Service Unavailable", "busy"); return false;
 }
 esp_err_t statusHandler(httpd_req_t* r) {
-  if (!diskLock(r)) return ESP_OK;
+  // Card detection can take seconds with a missing/miswired card. Polling
+  // during that operation must not turn a successful mount request into busy.
+  if (mounting || remountRequested) return json(r, "{\"mounting\":true}");
+  if (xSemaphoreTake(disk, pdMS_TO_TICKS(100)) != pdTRUE) {
+    if (mounting || remountRequested) return json(r, "{\"mounting\":true}");
+    return error(r, "503 Service Unavailable", "busy");
+  }
   String out = "{\"sd\":\"" + String(sdState) + "\",\"state\":\"" + recordState + "\",\"recording\":" + (accepting ? "true" : "false") +
     ",\"path\":\"" + currentPath + "\",\"total\":" + String((unsigned long long)totalBytes) + ",\"used\":" + String((unsigned long long)usedBytes) +
     ",\"lost\":" + String(lost.load()) + ",\"fifo\":" + String(fifoFlagged.load()) + ",\"sensors\":" + String(mask()) +
@@ -228,7 +475,18 @@ esp_err_t liveHandler(httpd_req_t* r) {
   bool gap = distance > HistorySize;
   if (gap) after = end - HistorySize;
   httpd_resp_set_type(r, "application/json"); httpd_resp_set_hdr(r, "Cache-Control", "no-store");
-  String intro = "{\"next\":" + String(end) + ",\"gap\":" + (gap ? "true" : "false") + ",\"samples\":[";
+  portENTER_CRITICAL(&mux);
+  Zeroing::Snapshot zero = zeroing.published; uint32_t generation = zeroing.generation; bool collecting = zeroing.collecting;
+  portEXIT_CRITICAL(&mux);
+  String intro = "{\"next\":" + String(end) + ",\"gap\":" + (gap ? "true" : "false") +
+    ",\"zero_generation\":" + String(generation) + ",\"zero_collecting\":" + (collecting ? "true" : "false") +
+    ",\"zero_ready\":" + String(zero.readyMask) + ",\"zero_offsets\":[";
+  for (unsigned s = 0; s < 4; ++s) {
+    if (s) intro += ','; intro += '[';
+    for (unsigned a = 0; a < 3; ++a) { if (a) intro += ','; intro += String(zero.offsets[s][a], 12); }
+    intro += ']';
+  }
+  intro += "],\"samples\":[";
   if (httpd_resp_send_chunk(r, intro.c_str(), intro.length()) != ESP_OK) return ESP_FAIL;
   char batch[2048]; size_t used = 0; bool first = true;
   for (uint32_t pos = after; pos != end; ++pos) {
@@ -246,19 +504,26 @@ esp_err_t liveHandler(httpd_req_t* r) {
   httpd_resp_send_chunk(r, "]}", 2); return httpd_resp_send_chunk(r, nullptr, 0);
 }
 esp_err_t filesHandler(httpd_req_t* r) {
+  bool logs;
+  if (!logFolder(r, logs)) return error(r, "400 Bad Request", "invalid_file");
   if (!diskLock(r)) return ESP_OK;
   if (!totalBytes) { xSemaphoreGive(disk); return error(r, "503 Service Unavailable", "sd_missing"); }
   unsigned offset = strtoul(query(r, "offset").c_str(), nullptr, 10), index = 0, count = 0;
-  File dir = SD.open("/recordings");
+  String directory = logs ? "/logs" : "/recordings";
+  File dir = SD.open(directory);
+  if (!dir || !dir.isDirectory()) {
+    dir.close(); xSemaphoreGive(disk); return error(r, "500 Internal Server Error", "sd_error");
+  }
   String out = "{\"files\":[";
   File file;
   while ((file = dir.openNextFile())) {
     const char* name = file.name();
-    if (!file.isDirectory() && LoggerFormat::validName(name)) {
+    bool validName = logs ? LoggerFormat::validLogName(name) : LoggerFormat::validName(name);
+    if (!file.isDirectory() && validName) {
       if (index++ >= offset) {
         if (count) out += ',';
         out += "{\"name\":\"" + String(name) + "\",\"size\":" + String(file.size()) + ",\"unix_s\":" + String((long long)file.getLastWrite()) +
-          ",\"active\":" + (currentPath == String("/recordings/") + name ? "true" : "false") + "}";
+          ",\"active\":" + ((logs ? runtimeLogPath : currentPath) == directory + "/" + name ? "true" : "false") + "}";
         ++count;
       }
     }
@@ -267,43 +532,167 @@ esp_err_t filesHandler(httpd_req_t* r) {
   dir.close(); out += "],\"next\":" + String(count == 32 ? offset + count : 0) + "}";
   xSemaphoreGive(disk); return json(r, out);
 }
-struct Download { httpd_req_t* request; File file; };
+esp_err_t settingsHandler(httpd_req_t* r) {
+  if (!diskLock(r)) return ESP_OK;
+  if (strcmp(sdState, "sd_ready")) {
+    const char* failure = sdState;
+    xSemaphoreGive(disk);
+    return error(r, "503 Service Unavailable", failure);
+  }
+  String out = "{\"window_seconds\":" + String(webSettings.windowSeconds) +
+    ",\"auto_y_axis\":" + (webSettings.autoYAxis ? "true" : "false") +
+    ",\"y_limit_milli\":" + String(webSettings.yLimitMilli) +
+    ",\"show_zeroed\":" + (webSettings.showZeroed ? "true" : "false") +
+    ",\"axis_x\":" + (webSettings.axesMask & 1 ? "true" : "false") +
+    ",\"axis_y\":" + (webSettings.axesMask & 2 ? "true" : "false") +
+    ",\"axis_z\":" + (webSettings.axesMask & 4 ? "true" : "false") + "}";
+  xSemaphoreGive(disk);
+  return json(r, out);
+}
+struct Download {
+  httpd_req_t* request;
+  File file;
+  uint64_t size;
+  char name[96];
+};
 void transfer(void* arg) {
   Download* d = static_cast<Download*>(arg);
-  httpd_resp_set_type(d->request, "text/csv");
-  httpd_resp_set_hdr(d->request, "Content-Disposition", "attachment");
+  httpd_resp_set_type(d->request, "application/octet-stream");
+  char disposition[128];
+  snprintf(disposition, sizeof(disposition), "attachment; filename=\"%s\"", d->name);
+  httpd_resp_set_hdr(d->request, "Content-Disposition", disposition);
   char buffer[4096];
-  while (serving && !hostPresent()) {
+  uint64_t remaining = d->size;
+  bool ok = true, completed = false;
+  while (remaining && serving && !hostPresent()) {
+    size_t take = remaining < sizeof(buffer) ? size_t(remaining) : sizeof(buffer);
     xSemaphoreTake(disk, portMAX_DELAY);
-    int n = d->file.read(reinterpret_cast<uint8_t*>(buffer), sizeof(buffer));
+    int n = d->file.read(reinterpret_cast<uint8_t*>(buffer), take);
     xSemaphoreGive(disk);
-    if (n <= 0 || httpd_resp_send_chunk(d->request, buffer, n) != ESP_OK) break;
+    if (n <= 0 || uint64_t(n) > remaining) { ok = false; break; }
+    remaining -= uint64_t(n);
+    if (httpd_resp_send_chunk(d->request, buffer, n) != ESP_OK) { ok = false; break; }
     vTaskDelay(1);
   }
-  httpd_resp_send_chunk(d->request, nullptr, 0);
+  if (ok && !remaining && serving && !hostPresent())
+    completed = httpd_resp_send_chunk(d->request, nullptr, 0) == ESP_OK;
+  int socket = httpd_req_to_sockfd(d->request);
   xSemaphoreTake(disk, portMAX_DELAY); d->file.close(); xSemaphoreGive(disk);
-  httpd_req_async_handler_complete(d->request); delete d; --downloads; vTaskDelete(nullptr);
+  httpd_req_async_handler_complete(d->request);
+  if (!completed) httpd_sess_trigger_close(http, socket);
+  delete d; --downloads; vTaskDelete(nullptr);
 }
 esp_err_t downloadHandler(httpd_req_t* r) {
+  bool logs;
+  if (!logFolder(r, logs)) return error(r, "400 Bad Request", "invalid_file");
   String name = query(r, "name");
-  if (!LoggerFormat::validName(name.c_str())) return error(r, "400 Bad Request", "invalid_file");
+  if (!validFolderName(name, logs)) return error(r, "400 Bad Request", "invalid_file");
   if (downloads >= 2) return error(r, "503 Service Unavailable", "busy");
   if (!diskLock(r)) return ESP_OK;
-  String path = "/recordings/" + name;
-  if (path == currentPath) { xSemaphoreGive(disk); return error(r, "409 Conflict", "active_file"); }
+  String path = String(logs ? "/logs/" : "/recordings/") + name;
+  if (path == (logs ? runtimeLogPath : currentPath)) { xSemaphoreGive(disk); return error(r, "409 Conflict", "active_file"); }
   File file = SD.open(path, FILE_READ);
+  uint64_t size = file ? file.size() : 0;
   if (file) ++downloads; // Reserve under disk lock, also excluding remounts.
   xSemaphoreGive(disk);
   if (!file) return error(r, "404 Not Found", "invalid_file");
   auto* d = new (std::nothrow) Download;
   if (!d) { xSemaphoreTake(disk, portMAX_DELAY); file.close(); --downloads; xSemaphoreGive(disk); return error(r, "503 Service Unavailable", "busy"); }
   d->file = file;
+  d->size = size;
+  memcpy(d->name, name.c_str(), name.length() + 1);
   if (httpd_req_async_handler_begin(r, &d->request) != ESP_OK) {
     xSemaphoreTake(disk, portMAX_DELAY); d->file.close(); --downloads; xSemaphoreGive(disk); delete d; return ESP_FAIL;
   }
   if (xTaskCreatePinnedToCore(transfer, "SD-download", 8192, d, 1, nullptr, 0) != pdPASS) {
     error(d->request, "503 Service Unavailable", "busy"); httpd_req_async_handler_complete(d->request);
     xSemaphoreTake(disk, portMAX_DELAY); d->file.close(); xSemaphoreGive(disk); delete d; --downloads;
+  }
+  return ESP_OK;
+}
+struct ArchiveDownload {
+  httpd_req_t* request;
+  unsigned count;
+  bool logs;
+  char names[ArchiveFormat::MaxFiles][ArchiveFormat::NameSize];
+};
+void archiveTransfer(void* arg) {
+  auto* d = static_cast<ArchiveDownload*>(arg);
+  httpd_resp_set_type(d->request, "application/x-tar");
+  httpd_resp_set_hdr(d->request, "Content-Disposition", d->logs
+    ? "attachment; filename=\"logs.tar\"" : "attachment; filename=\"recordings.tar\"");
+  char buffer[4096], block[ArchiveFormat::BlockSize] = {};
+  bool ok = true, completed = false;
+  for (unsigned i = 0; ok && i < d->count; ++i) {
+    if (!serving || hostPresent()) break;
+    xSemaphoreTake(disk, portMAX_DELAY);
+    File file = SD.open(String(d->logs ? "/logs/" : "/recordings/") + d->names[i], FILE_READ);
+    uint64_t remaining = file ? file.size() : 0, size = remaining;
+    ok = file && ArchiveFormat::header(block, d->names[i], size, file.getLastWrite());
+    xSemaphoreGive(disk);
+    if (ok) ok = httpd_resp_send_chunk(d->request, block, sizeof(block)) == ESP_OK;
+    while (ok && remaining) {
+      if (!serving || hostPresent()) { ok = false; break; }
+      size_t take = remaining < sizeof(buffer) ? size_t(remaining) : sizeof(buffer);
+      xSemaphoreTake(disk, portMAX_DELAY);
+      int n = file.read(reinterpret_cast<uint8_t*>(buffer), take);
+      xSemaphoreGive(disk);
+      if (n <= 0) { ok = false; break; }
+      remaining -= n;
+      ok = httpd_resp_send_chunk(d->request, buffer, n) == ESP_OK;
+      vTaskDelay(1);
+    }
+    xSemaphoreTake(disk, portMAX_DELAY); file.close(); xSemaphoreGive(disk);
+    memset(block, 0, sizeof(block));
+    size_t padding = ArchiveFormat::padding(size);
+    if (ok && padding) ok = httpd_resp_send_chunk(d->request, block, padding) == ESP_OK;
+  }
+  if (ok && serving && !hostPresent()) {
+    memset(block, 0, sizeof(block));
+    ok = httpd_resp_send_chunk(d->request, block, sizeof(block)) == ESP_OK &&
+      httpd_resp_send_chunk(d->request, block, sizeof(block)) == ESP_OK;
+    if (ok) completed = httpd_resp_send_chunk(d->request, nullptr, 0) == ESP_OK;
+  }
+  // On a failed read/connection, leave the chunked response incomplete so the
+  // browser cannot mistake a truncated archive for a successful download.
+  int socket = httpd_req_to_sockfd(d->request);
+  httpd_req_async_handler_complete(d->request);
+  if (!completed) httpd_sess_trigger_close(http, socket);
+  delete d; --downloads; vTaskDelete(nullptr);
+}
+esp_err_t archiveHandler(httpd_req_t* r) {
+  if (hostPresent()) return error(r, "409 Conflict", "usb_active");
+  bool logs;
+  if (!logFolder(r, logs)) return error(r, "400 Bad Request", "invalid_file");
+  constexpr size_t MaxBody = 6 + ArchiveFormat::MaxFiles * ArchiveFormat::NameSize + 2;
+  if (r->content_len <= 6 || size_t(r->content_len) > MaxBody) return error(r, "400 Bad Request", "invalid_file");
+  auto* d = new (std::nothrow) ArchiveDownload;
+  if (!d) return error(r, "503 Service Unavailable", "busy");
+  char body[MaxBody]; size_t received = 0;
+  while (received < size_t(r->content_len)) {
+    int n = httpd_req_recv(r, body + received, r->content_len - received);
+    if (n <= 0) { delete d; return error(r, "400 Bad Request", "invalid_request"); }
+    received += n;
+  }
+  d->count = ArchiveFormat::selection(body, received, d->names);
+  if (!d->count) { delete d; return error(r, "400 Bad Request", "invalid_file"); }
+  d->logs = logs;
+  if (!diskLock(r)) { delete d; return ESP_OK; }
+  const char* failure = downloads >= 2 ? "busy" : nullptr;
+  for (unsigned i = 0; !failure && i < d->count; ++i) {
+    if (!validFolderName(String(d->names[i]), logs)) { failure = "invalid_file"; break; }
+    String path = String(logs ? "/logs/" : "/recordings/") + d->names[i];
+    if (path == (logs ? runtimeLogPath : currentPath)) { failure = "active_file"; break; }
+    File file = SD.open(path, FILE_READ);
+    if (!file || file.isDirectory()) failure = "invalid_file";
+    file.close();
+  }
+  if (!failure) ++downloads; // Protect all selected files from deletion/remount.
+  xSemaphoreGive(disk);
+  if (failure) { delete d; return error(r, "409 Conflict", failure); }
+  if (httpd_req_async_handler_begin(r, &d->request) != ESP_OK) { delete d; --downloads; return ESP_FAIL; }
+  if (xTaskCreatePinnedToCore(archiveTransfer, "SD-archive", 8192, d, 1, nullptr, 0) != pdPASS) {
+    error(d->request, "503 Service Unavailable", "busy"); httpd_req_async_handler_complete(d->request); delete d; --downloads;
   }
   return ESP_OK;
 }
@@ -314,27 +703,67 @@ esp_err_t commandHandler(httpd_req_t* r) {
   if (httpd_req_get_hdr_value_str(r, "X-Accelerometer", intent, sizeof(intent)) != ESP_OK || strcmp(intent, "1")) return error(r, "403 Forbidden", "invalid_request");
   if (hostPresent()) return error(r, "409 Conflict", "usb_active");
   String command = query(r, "do");
-  if (command == "time") {
+  if (command == "settings") {
+    long window, autoYAxis, limitMilli, showZeroed, axisX, axisY, axisZ;
+    if (!parseInteger(query(r, "window_seconds"), window) ||
+        (window != 1 && window != 5 && window != 10 && window != 30 && window != 60) ||
+        !parseInteger(query(r, "auto_y_axis"), autoYAxis) || (autoYAxis != 0 && autoYAxis != 1) ||
+        !parseInteger(query(r, "y_limit_milli"), limitMilli) || limitMilli < 10 || limitMilli > 100000000 ||
+        !parseInteger(query(r, "show_zeroed"), showZeroed) || (showZeroed != 0 && showZeroed != 1) ||
+        !parseInteger(query(r, "axis_x"), axisX) || (axisX != 0 && axisX != 1) ||
+        !parseInteger(query(r, "axis_y"), axisY) || (axisY != 0 && axisY != 1) ||
+        !parseInteger(query(r, "axis_z"), axisZ) || (axisZ != 0 && axisZ != 1))
+      return error(r, "400 Bad Request", "invalid_request");
+    if (!diskLock(r)) return ESP_OK;
+    if (strcmp(sdState, "sd_ready")) {
+      const char* failure = sdState;
+      xSemaphoreGive(disk);
+      return error(r, "503 Service Unavailable", failure);
+    }
+    WebSettings updated = {unsigned(window), autoYAxis != 0, uint32_t(limitMilli), showZeroed != 0,
+      uint8_t((axisX ? 1 : 0) | (axisY ? 2 : 0) | (axisZ ? 4 : 0))};
+    if (!writeWebSettingsFile(updated)) {
+      xSemaphoreGive(disk);
+      runtimeLogRecord("event=settings_ini_write_failed\n");
+      return error(r, "500 Internal Server Error", "sd_error");
+    }
+    webSettings = updated;
+    xSemaphoreGive(disk);
+    runtimeLogRecord("event=settings_saved\n");
+  } else if (command == "time") {
     String value = query(r, "ms");
     if (value.length() < 12 || value.length() > 15) return error(r, "400 Bad Request", "invalid_time");
     for (size_t i = 0; i < value.length(); ++i) if (!isDigit(value[i])) return error(r, "400 Bad Request", "invalid_time");
     int64_t ms = strtoll(value.c_str(), nullptr, 10);
     if (ms < 946684800000LL || ms > 253402300799999LL) return error(r, "400 Bad Request", "invalid_time");
     if (query(r, "if_unsynced") != "1" || !clockReady()) setUtc(ms * 1000);
+  } else if (command == "zero") {
+    if (!mask()) return error(r, "409 Conflict", "zero_no_sensors");
+    displayZeroRequested = true;
   } else if (command == "start") {
     if (!diskLock(r)) return ESP_OK;
-    bool ready = !strcmp(sdState, "sd_ready") && mask() == 15;
+    bool ready = !strcmp(sdState, "sd_ready") && mask() != 0;
     xSemaphoreGive(disk);
-    if (!ready) return error(r, "409 Conflict", mask() == 15 ? "record_error" : "sensors_missing");
+    if (!ready) return error(r, "409 Conflict", mask() ? "record_error" : "sensors_missing");
     startRequested = true;
   } else if (command == "stop") { startRequested = false; accepting = false; stopRequested = true; }
-  else if (command == "mount") remountRequested = true;
-  else if (command == "delete") {
-    String name = query(r, "name");
-    if (!LoggerFormat::validName(name.c_str())) return error(r, "400 Bad Request", "invalid_file");
+  else if (command == "mount") {
+    // Repeated clicks during detection join the operation already in progress.
+    if (mounting || remountRequested) return json(r, "{\"ok\":true}");
     if (!diskLock(r)) return ESP_OK;
-    String path = "/recordings/" + name;
-    if (path == currentPath || downloads) { xSemaphoreGive(disk); return error(r, "409 Conflict", "active_file"); }
+    bool inUse = recording || downloads || startRequested;
+    if (!inUse) remountRequested = true;
+    xSemaphoreGive(disk);
+    if (inUse) return error(r, "409 Conflict", "busy");
+  }
+  else if (command == "delete") {
+    bool logs;
+    if (!logFolder(r, logs)) return error(r, "400 Bad Request", "invalid_file");
+    String name = query(r, "name");
+    if (!validFolderName(name, logs)) return error(r, "400 Bad Request", "invalid_file");
+    if (!diskLock(r)) return ESP_OK;
+    String path = String(logs ? "/logs/" : "/recordings/") + name;
+    if (path == (logs ? runtimeLogPath : currentPath) || downloads) { xSemaphoreGive(disk); return error(r, "409 Conflict", "active_file"); }
     bool removed = SD.remove(path);
     if (removed) { if (!strcmp(sdState, "sd_full")) sdState = "sd_ready"; space(); }
     xSemaphoreGive(disk);
@@ -363,18 +792,24 @@ bool startNetwork() {
       !WiFi.softAP("Accelerometer", WIFI_AP_PASSWORD, 1, false, 4)) return false;
   if (!dns.start(53, "*", ip)) return false;
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-  config.core_id = 0; config.stack_size = 8192; config.max_open_sockets = 7; config.max_uri_handlers = 8;
+  config.core_id = 0; config.stack_size = 8192; config.max_open_sockets = 7; config.max_uri_handlers = 11;
   config.lru_purge_enable = true; config.send_wait_timeout = 2; config.recv_wait_timeout = 2;
   config.uri_match_fn = httpd_uri_match_wildcard;
   if (httpd_start(&http, &config) != ESP_OK) { http = nullptr; return false; }
   route("/", HTTP_GET, pageHandler); route("/status", HTTP_GET, pageHandler); route("/api/status", HTTP_GET, statusHandler);
-  route("/api/live", HTTP_GET, liveHandler); route("/api/files", HTTP_GET, filesHandler);
+  route("/files", HTTP_GET, pageHandler);
+  route("/api/live", HTTP_GET, liveHandler); route("/api/files", HTTP_GET, filesHandler); route("/api/settings", HTTP_GET, settingsHandler);
   route("/api/download", HTTP_GET, downloadHandler); route("/api/command", HTTP_POST, commandHandler);
-  // Includes Apple's hotspot-detect, Android generate_204, Windows connecttest/
+  route("/api/download", HTTP_POST, archiveHandler);
+  // Includes hotspot-detect, generate_204, connecttest/
   // ncsi and arbitrary DNS hostnames. Always redirect to the AP's literal IP.
   route("/*", HTTP_GET, portalHandler); return true;
 }
 void network(void*) {
+  // Give the USB application time to claim the device before enabling the
+  // radio. In particular, reconnecting after reset must not start Wi-Fi while
+  // the host is already performing its handshake.
+  const uint64_t bootGraceUntil = esp_timer_get_time() + 2500000;
   for (;;) {
     if (hostPresent()) {
       if (serving.exchange(false)) {
@@ -384,7 +819,7 @@ void network(void*) {
         if (http) { httpd_stop(http); http = nullptr; }
         WiFi.softAPdisconnect(true); WiFi.mode(WIFI_OFF);
       }
-    } else if (!serving) {
+    } else if (!serving && uint64_t(esp_timer_get_time()) >= bootGraceUntil) {
       serving = startNetwork();
       if (!serving) { dns.stop(); WiFi.mode(WIFI_OFF); vTaskDelay(pdMS_TO_TICKS(1000)); }
     }
@@ -395,15 +830,24 @@ void network(void*) {
 }
 void begin(uint32_t boot) {
   bootId = boot; disk = xSemaphoreCreateMutex(); queue = xQueueCreate(QueueSize, sizeof(Sample));
-  if (!disk || !queue) return; // Sensor/USB acquisition remains available.
+  runtimeLogQueue = xQueueCreate(256, sizeof(RuntimeLogEntry));
+  if (!disk || !queue || !runtimeLogQueue) return; // Sensor/USB acquisition remains available.
+  runtimeLogRecord("event=boot boot_id=%08lx monotonic_us=%llu free_heap=%u\n",
+    (unsigned long)bootId, (unsigned long long)esp_timer_get_time(), (unsigned)ESP.getFreeHeap());
   sdSpi.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
   if (xTaskCreatePinnedToCore(writer, "SD-writer", 8192, nullptr, 1, nullptr, 0) != pdPASS) return;
   xTaskCreatePinnedToCore(network, "AP-DNS", 4096, nullptr, 1, nullptr, 0);
 }
-void sensors(uint8_t value) { portENTER_CRITICAL(&mux); sensorMask = value; portEXIT_CRITICAL(&mux); }
+void sensors(uint8_t value) {
+  portENTER_CRITICAL(&mux); sensorMask = value; portEXIT_CRITICAL(&mux);
+  runtimeLogRecord("event=sensors mask=%02x\n", value);
+}
 void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], uint8_t flags) {
   Sample s = {}; s.sensor = sensor; s.us = us; s.flags = flags; memcpy(s.raw, raw, sizeof(s.raw));
-  portENTER_CRITICAL(&mux); s.sequence = sequence; history[sequence++ % HistorySize] = s; portEXIT_CRITICAL(&mux);
+  portENTER_CRITICAL(&mux);
+  zeroing.add(sensor, us, raw);
+  s.sequence = sequence; history[sequence++ % HistorySize] = s;
+  portEXIT_CRITICAL(&mux);
   if (accepting) {
     if (flags & 2) ++fifoFlagged;
     if (xQueueSend(queue, &s, 0) != pdTRUE) ++lost;
@@ -414,11 +858,18 @@ void hostActivity(uint32_t leaseSeconds) {
   uint64_t until = esp_timer_get_time() + uint64_t(leaseSeconds) * 1000000;
   if (until > hostUntil) hostUntil = until;
   portEXIT_CRITICAL(&mux);
+  runtimeLogRecord("event=usb_activity lease_seconds=%lu\n", (unsigned long)leaseSeconds);
   startRequested = false; accepting = false; stopRequested = true;
 }
-void hostDisconnected() { portENTER_CRITICAL(&mux); hostUntil = 0; portEXIT_CRITICAL(&mux); }
+void hostDisconnected() {
+  portENTER_CRITICAL(&mux); hostUntil = 0; portEXIT_CRITICAL(&mux);
+  runtimeLogRecord("event=usb_disconnected\n");
+}
 void setUtc(int64_t utcUs) {
   timeval tv = {}; tv.tv_sec = utcUs / 1000000; tv.tv_usec = utcUs % 1000000;
-  if (settimeofday(&tv, nullptr) == 0) { portENTER_CRITICAL(&mux); synchronized = true; portEXIT_CRITICAL(&mux); }
+  if (settimeofday(&tv, nullptr) == 0) {
+    portENTER_CRITICAL(&mux); synchronized = true; portEXIT_CRITICAL(&mux);
+    runtimeLogRecord("event=clock_sync unix_us=%lld\n", (long long)utcUs);
+  }
 }
 }

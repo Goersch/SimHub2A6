@@ -16,15 +16,17 @@ Masse und kurze Leitungen sind besonders bei gleichzeitigem WLAN wichtig.
 | --- | --- | --- |
 | VCC | 3V3 | — |
 | GND | GND | — |
-| CLK / SCK | GPIO 8 | `sck` |
-| DI / MOSI | GPIO 9 | `mosi` |
-| DO / MISO | GPIO 10 | `miso` |
-| CS | GPIO 14, direkt | `cs` |
+| CLK / SCK | GPIO 42 | `sck` |
+| DI / MOSI | GPIO 2 | `mosi` |
+| DO / MISO | GPIO 1 | `miso` |
+| CS | GPIO 41, direkt | `cs` |
 
 Die SD-Karte nutzt **HSPI**, die Sensoren weiterhin **FSPI** auf
 SCK 12, MISO 13, MOSI 11. CS der Sensoren: 4/6/15/17;
 INT1: 5/7/16/18. SD-CS geht nicht durch ein ODER-Gatter.
-SD-SPI startet mit 10 MHz; bei problematischen Leitungen reduzieren.
+SD-SPI nutzt 1 MHz für Datentransfers. Die Arduino-SD-Bibliothek initialisiert
+die Karte zunächst mit 400 kHz. Der niedrige Datentakt dient als Gegencheck
+bei problematischen Leitungen; er behebt keine falsche Versorgung oder Verdrahtung.
 
 Alle vier SD-GPIOs und der Takt stehen in
 [BoardConfig.h](Accelerometer/BoardConfig.h). Es handelt sich um
@@ -105,15 +107,15 @@ ESP32-Systemzeit, SD-/Aufnahmestatus und Verlustzählern. Über
 „Zur Messwertoberfläche“ geht es zurück. Der Seitenwechsel unterbricht keine
 SD-Aufnahme.
 
-Wildcard-DNS und HTTP-Weiterleitungen bedienen die üblichen Apple-
-`hotspot-detect.html`, Android-`generate_204`- und Windows-`connecttest`/`ncsi`-
-Proben sowie unbekannte HTTP-Pfade. Das automatische Öffnen hängt vom Client ab.
+Wildcard-DNS und HTTP-Weiterleitungen bedienen die üblichen
+`hotspot-detect.html`-, `generate_204`- und `connecttest`/`ncsi`-Proben
+sowie unbekannte HTTP-Pfade. Das automatische Öffnen hängt vom Client ab.
 Bei „WLAN ohne Internet“ die Verbindung beibehalten. HTTPS-Adressen können nicht
 transparent umgeleitet werden. Der Browser-Link nutzt ein neues Browserfenster;
-iPadOS kann trotzdem im Captive-Fenster bleiben. Dann die IP manuell in Safari
-eingeben. Sämtliche HTML-, CSS-, JavaScript- und Sprachressourcen liegen im Flash.
+Bleibt das WLAN-Anmeldefenster geöffnet, die IP manuell im Browser eingeben.
+Sämtliche HTML-, CSS-, JavaScript- und Sprachressourcen liegen im Flash.
 
-Die vier Diagramme zeigen X/Y/Z in m/s². Automatische oder symmetrische manuelle
+Die vier Diagramme heißen Port 1 bis Port 4 und zeigen X/Y/Z in m/s². Automatische oder symmetrische manuelle
 Y-Skalierung und 1/5/10/30/60 Sekunden sind einstellbar. Pausieren friert die
 Darstellung ein; Erfassung und Aufnahme laufen weiter. Die Live-Übertragung hat
 einen eigenen Ringpuffer von 512 Sensorabtastungen; ein langsamer Browser darf
@@ -131,10 +133,19 @@ Garantie für eine physikalische Genauigkeit von einer Mikrosekunde.
 
 ## USB-Vorrang
 
+Nach dem Start wartet der WLAN-Task zunächst 2,5 Sekunden, damit die C#-App
+den USB-Handshake vor dem Einschalten des Funkmoduls durchführen kann.
 Eine gültige Protokollanfrage der bestehenden C#-App aktiviert USB-Vorrang:
 Eine SD-Aufnahme endet geordnet, Downloads brechen ab, HTTP, DNS und WLAN-AP
 werden abgeschaltet. Die bestehende USB-Erfassung läuft weiter. Ein lediglich
 angestecktes USB-Stromkabel oder ein serielles Terminal deaktiviert das WLAN nicht.
+Ohne laufende SD-Aufnahme löst der Zeitabgleich keinen SD-Abschluss und keine
+Speicherabfrage mehr aus; während USB-Vorrang pausieren die SD-Kartenproben.
+
+Meldet die serielle Ausgabe `Brownout detector was triggered`, hat der ESP
+einen Versorgungsspannungseinbruch erkannt. USB-Kabel, Spannungsversorgung
+und Versorgung des SD-Moduls prüfen. Die Startverzögerung ersetzt keine stabile
+Versorgung; die Brownout-Erkennung bleibt eingeschaltet.
 
 Ein reguläres C#-Disconnect sendet `Stop` und gibt den AP sofort wieder frei.
 Bei abruptem App-Abbruch oder Abziehen ohne `Stop` gilt der letzte USB-Zeitanker
@@ -146,9 +157,48 @@ nach der Rückkehr zum AP nicht selbstständig neu.
 
 ## CSV und Fehlerverhalten
 
-Aufnahmen benötigen alle vier erkannten Sensoren. Fehlende Sensoren lassen
-USB und die übrigen Live-Diagramme weiterlaufen; SD-Aufnahmestart wird abgelehnt.
+Aufnahmen benötigen mindestens einen erkannten Sensor an einem beliebigen Port.
+Die beim Start erkannten Sensoren werden für diese Aufnahme festgehalten.
+Fällt einer davon aus, endet die Aufnahme geordnet; anschließend kann mit den
+verbleibenden Sensoren eine neue Aufnahme gestartet werden.
 Ohne SD-Karte funktionieren Messwerterfassung und Weboberfläche ebenfalls.
+Der Sperrgrund für den Aufnahmestart steht direkt unter den Bedienelementen.
+Die Dateiverwaltung öffnet sich als eigene Seite `/files` und zeigt auch eine
+leere Dateiliste oder Ladefehler ausdrücklich an. „Back“ führt zur Messwertseite
+zurück. Der Seitenwechsel unterbricht keine Aufnahme; die Dateiseite ruft keine
+Live-Messwerte ab.
+
+Bei jedem ESP-Start wird auf der SD-Karte unter `/logs/` eine separate,
+eindeutig benannte Laufzeitdatei angelegt. Sie enthält nur wichtige Ereignisse
+wie Boot, Kartenstatus, Sensorerkennung, Zeitabgleich, Aufnahmebeginn/-ende und
+Fehler; einzelne Messwerte werden nicht protokolliert. Die Einträge werden
+gepusht und vom SD-Schreibvorgang ohne Wartung der Mess-Sample-Queue geschrieben.
+Im Dateimanager kann über „Folder“ zwischen den Messaufzeichnungen und
+„Runtime logs“ gewechselt werden. Einzel- und Gruppendownloads sowie Löschen
+funktionieren für beide Ordner; die gerade aktive Logdatei ist geschützt.
+Die Webeinstellungen für Zeitbereich, automatische/manuelle Y-Achse,
+Nullwertanzeige und X/Y/Z-Kanäle stehen in `/settings.ini` auf der SD-Karte
+im Abschnitt `[Web]`. Änderungen werden gespeichert und beim nächsten Öffnen
+der Messwertseite wieder geladen.
+Die Firmware-Weboberfläche ist vollständig auf Englisch, einschließlich Status,
+Fehlern und Bestätigungen. „Detect SD card again“ befindet sich auf der Statusseite.
+Auch „Take Over Browser Time“ befindet sich auf der Statusseite. Die Messwertseite
+zeigt die aktuelle ESP32-Systemzeit in lokaler Zeitzone direkt oberhalb der
+Bedienelemente; ohne erfolgten Zeitabgleich erscheint „Time not synchronized“.
+
+Checkboxen vor den Dateinamen wählen Dateien aus.
+„Select files on this page“ wählt alle verfügbaren Dateien der aktuellen Seite
+(höchstens 32). Beim Aktualisieren oder Seitenwechsel wird die Auswahl geleert.
+„Delete selected“ bestätigt die konkrete Dateiliste einmalig und meldet anschließend
+Erfolge und Fehlschläge. Aktive Aufnahmedateien sind nicht auswählbar.
+„Download selected“ liefert die Auswahl als unkomprimiertes TAR-Archiv für den
+gewählten Ordner (`recordings.tar` oder `logs.tar`).
+Das Archiv wird mit konstantem RAM-Verbrauch in 4-KiB-Blöcken direkt vom ESP
+gestreamt; der Browser muss die Aufzeichnungen nicht vollständig zwischenspeichern.
+Auf dem PC kann das TAR mit üblichen Archivprogrammen entpackt werden.
+Während des Downloads schützt die Firmware die ausgewählten Dateien vor Löschen
+und erneutem Mounten der Karte. Netzwerk-/Lesefehler beenden die Übertragung
+unvollständig, statt einen erfolgreichen vollständigen Download vorzutäuschen.
 
 Dateien liegen unter `/recordings/`, zum Beispiel
 `2026-12-14_19-30-00_s1_0.csv`. Ohne Zeitsynchronisierung enthalten die Namen
@@ -156,22 +206,58 @@ Dateien liegen unter `/recordings/`, zum Beispiel
 Dateien werden niemals angehängt oder überschrieben. Vor 2 GiB wird in eine
 weitere Datei mit eigener Kopfzeile gewechselt.
 
-Der CSV-Kommentarheader enthält Magic `ACC4_RAW_CSV_V1`, Unix-Startzeit in
+Der CSV-Kommentarheader enthält Magic `ACC4_RAW_CSV_V3`, Unix-Startzeit in
 Mikrosekunden (0 bei fehlendem Abgleich), Synchronisationsstatus, Bootkennung,
-Teilnummer, Sensor- und Achsenzahl, Reihenfolge, Abtastrate, Messbereich,
+Teilnummer, Sensor- und Achsenzahl, Reihenfolge, aktive Sensormaske
+(`active_sensor_mask`, Bit 0 bis 3 entsprechen Port 1 bis 4), Abtastrate, Messbereich,
 Skalierungsfaktoren, Einheit und monotonen Zeitursprung. Zahlen sind unabhängig
 von der Client-Ländereinstellung mit Dezimalpunkt formatiert.
 
-Jede Datenzeile enthält `relative_us`, zwölf originale vorzeichenbehaftete
-16-Bit-Rohwerte in VL/VR/HL/HR- und X/Y/Z-Reihenfolge, zusätzlich je Sensor
-`*_us` und `*_flags` sowie kumulative Verlustzähler. Rohwerte werden nicht
-gerundet, genullt oder aus den USB-Floats zurückgerechnet.
+Jede Datenzeile beginnt mit `date_utc` (`DD.MM.YYYY`) und `time_utc`
+(`HH:MM:SS:fff`, drei Millisekundenstellen). Beide Spalten werden aus dem
+UTC-Startzeitanker und dem Zeitstempel des ersten aktiven Ports berechnet und
+bleiben ohne Synchronisierung leer. Danach folgen `relative_us`, zwölf originale
+vorzeichenbehaftete 16-Bit-Rohwerte in Port1/Port2/Port3/Port4- und X/Y/Z-
+Reihenfolge, zusätzlich je Sensor `*_us` und `*_flags` sowie kumulative
+Verlustzähler. Rohwerte werden nicht gerundet, genullt oder aus den USB-Floats
+zurückgerechnet. Die Spalten aller vier
+Ports bleiben erhalten; Werte, Zeitstempel und Flags fehlender Sensoren bleiben
+leer (`missing_sensor_values=empty`), statt erfundene Nullwerte zu enthalten.
 Umrechnung: `raw × 0.0039 g` oder `raw × 0.0039 × 9.80665 m/s²`.
 
+Jede neue Aufnahme bestimmt pro aktivem Sensor und Achse einen eigenen festen
+Nullpunkt aus dem arithmetischen Mittel der ersten zwei Sekunden. Das Fenster
+beginnt mit der ersten Sensorabtastung dieser Aufnahme; die Abtastung genau an
+der Zwei-Sekunden-Grenze gehört nicht mehr zum Mittelwert. Die Anfangsdaten werden
+in der vorhandenen Aufnahmequeue gepuffert. Nach dem Abgleich werden auch diese
+RAW-Daten zusammen mit ihren korrigierten Werten geschrieben.
+
+Die zwölf zusätzlichen Spalten `*_zeroed_m_s2` enthalten
+`(raw − Mittelwert) × 0.0039 × 9.80665`. Die ursprünglichen RAW-Spalten bleiben
+unverändert. Kommentarzeilen `zero_mean_lsb_port_1` bis `zero_mean_lsb_port_4`
+dokumentieren die Mittelwerte vor den Datenzeilen und in jeder neuen Teildatei.
+Die CSV umfasst damit 35 Spalten. Wird vor Abschluss des Abgleichs gestoppt,
+werden die RAW-Daten gespeichert und die korrigierten Felder bleiben ausdrücklich
+leer; die Oberfläche meldet den unvollständigen Abgleich. Pufferüberläufe werden
+wie bisher im Verlustzähler erfasst.
+
+„Show zeroed values“ schaltet ausschließlich die Web-Diagramme um; die Aufzeichnung
+enthält unabhängig von der Checkbox beide Varianten. Standardmäßig werden die
+Originalwerte angezeigt. Bei gewählter Nullung bleiben Diagramme ohne gültigen
+Nullpunkt während des Abgleichs leer. Liegt noch kein gültiger Nullpunkt vor,
+startet das Einschalten der Checkbox automatisch einen Abgleich über die nächsten
+zwei Sekunden, auch ohne Aufzeichnung und ohne eine Logdatei anzulegen. Erneutes
+Umschalten startet einen laufenden Abgleich nicht neu und verwendet einen bereits
+vorliegenden gültigen Nullpunkt weiter. Mindestens ein Sensor muss erkannt sein.
+Der ESP liefert denselben festen Nullpunkt an alle Browser, auch
+nach einem Seitenwechsel. Ein neuer Aufnahmestart verwirft den bisherigen Nullpunkt
+und startet den Zwei-Sekunden-Abgleich erneut.
+
 Die Sensoren laufen unabhängig: Eine Zeile kombiniert die jeweils nächste
-Abtastung aus vier Sensor-FIFOs, **keine behauptete simultane Messung**.
+Abtastung aus jedem aktiven Sensor-FIFO, **keine behauptete simultane Messung**.
 Für präzise Vergleiche die individuellen `*_us` verwenden; `relative_us`
-entspricht VL. Flag-Bit 1 kennzeichnet FIFO-Überlauf, Bit 2 geschätzte Zeitstempel.
+entspricht dem ersten aktiven Port in der Reihenfolge Port 1 bis 4.
+Flag-Bit 1 kennzeichnet FIFO-Überlauf, Bit 2 geschätzte Zeitstempel.
 Der Zeitpunkt wird wie bisher aus Data-Ready/FIFO hergeleitet.
 
 Die Erfassung läuft auf Core 1 mit höherer Priorität und wartet weder auf
@@ -195,7 +281,10 @@ beim Schreiben bzw. durch eine zusätzliche Leseprobe alle fünf Sekunden erkann
 Nach Kartenwechsel den Mount-Knopf verwenden. Downloads lesen keine vollständige
 Datei in RAM. Aktive Aufnahmedateien sind für Download und Löschen gesperrt;
 während Downloads werden Löschvorgänge abgelehnt. Die Oberfläche verlangt vor
-dem Löschen eine Bestätigung. Es werden nur flache, geprüfte CSV-Dateinamen
+dem Löschen eine Bestätigung direkt auf der Seite, sowohl bei einzelnen Dateien
+als auch bei einer Auswahl. Sie verwendet keinen nativen Browserdialog und
+funktioniert deshalb auch in WLAN-Anmeldefenstern, die `confirm()` unterdrücken.
+Es werden nur flache, geprüfte CSV-Dateinamen
 akzeptiert. Die HTTP-Bedienung ist für das lokale WPA2-AP-Netz gedacht.
 
 Ein regulärer Stop leert den RAM-Puffer, flusht und schließt die Datei.
@@ -215,10 +304,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/build
 
 In einer Visual-Studio-Developer-Konsole die nativen Tests mit `/EHsc /std:c++14
 /W4 /WX` kompilieren und ausführen: `Firmware/Tests/WireProtocolTests.cpp`
-und `Firmware/Tests/LoggerFormatTests.cpp`. Letztere prüfen Int16-Grenzen,
-alle zwölf Spalten, individuelle Zeitstempel, große monotone Zeitursprünge,
-Puffergrenzen, verlustbehaftete Sensor-FIFO-Gruppierung, die 2-GiB-Grenze und
-Pfadvalidierung. Der optionale Sprachtest benötigt Node.js und verwendet das
+und `Firmware/Tests/LoggerFormatTests.cpp`. Zusätzlich prüft
+`Firmware/Tests/ArchiveFormatTests.cpp` die Dateiauswahl, Pfadvalidierung,
+TAR-Header, Größenlimits und Blockgrenzen. Ein optionales Argument ist der Pfad
+eines Testarchivs mit Dateigrößen 0, 1, 511, 512 und 513 Bytes (jeweils ASCII `A`),
+das mit einem unabhängigen TAR-Programm geöffnet werden kann.
+Die Logger-Tests prüfen Int16-Grenzen, RAW- und genullte Spalten, fehlende
+Sensoren und unvollständigen Abgleich sowie individuelle Zeitstempel, große
+monotone Zeitursprünge, Puffergrenzen, verlustbehaftete Sensor-FIFO-Gruppierung,
+die 2-GiB-Grenze und Pfadvalidierung.
+`Firmware/Tests/ZeroingTests.cpp` prüft das Zwei-Sekunden-Fenster, unabhängige
+Sensoren, große Zeitstempel, gebrochene Mittelwerte und Extremwerte.
+Der optionale Sprachtest benötigt Node.js und verwendet das
 tatsächlich generierte JavaScript mit veränderten Sprachwerten:
 
 ```powershell
@@ -228,7 +325,7 @@ node -e "import('./Accelerometer/Firmware/Tests/WebLanguageTests.mjs').then(m=>m
 Hardwareabnahme (noch am realen Aufbau durchzuführen):
 
 1. Ohne SD und PC einschalten. AP, DHCP und vier Live-Diagramme prüfen.
-   iPad/iPhone, Android und Windows jeweils inklusive direktem IP-Aufruf testen;
+   Verschiedene Mobil- und Desktopbrowser inklusive direktem IP-Aufruf testen;
    zwei bis vier Clients parallel verbinden. Fehlende Uhrzeit und SD prüfen.
 2. FAT32-32-GB-Karte einsetzen, erkennen lassen, Zeitabgleich prüfen. Beim Bewegen
    jedes Sensors dessen X/Y/Z verfolgen; alle Zeitfenster und Y-Skalierungen testen.

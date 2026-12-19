@@ -2,120 +2,279 @@
 #pragma once
 #include <Arduino.h>
 static const char WEB_PAGE[] PROGMEM = R"WEBRESOURCE(<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title></title><style>
-:root{font:16px system-ui,sans-serif;color:#e5edf6;background:#101924;color-scheme:dark}body{max-width:1400px;margin:auto;padding:16px}h1{font-size:1.6rem}button,select,input{font:inherit;padding:9px;border:1px solid #71859c;border-radius:6px;background:#23364b;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}input{width:7em}a{color:#8ac9ff}#charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:16px}.chart,section{background:#192838;border-radius:10px;padding:12px;margin:12px 0}.chart h2{margin:0;font-size:1.1rem}canvas{width:100%;height:230px;display:block}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.toolbar>*{max-width:100%}.status{line-height:1.7;overflow-wrap:anywhere}#error{color:#ffb7a9;white-space:pre-wrap}table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{text-align:left;padding:9px 5px;border-bottom:1px solid #405267;overflow-wrap:anywhere}table button{padding:5px}#legend span{margin-right:20px}.x{color:#ff8c83}.y{color:#79e0a1}.z{color:#7fbaff}label{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center}#files{overflow-x:auto}[hidden]{display:none!important}.hint{color:#b4c6d9}
+:root{font:16px system-ui,sans-serif;color:#e5edf6;background:#101924;color-scheme:dark}body{max-width:1400px;margin:auto;padding:16px}h1{font-size:1.6rem}button,select,input{font:inherit;padding:9px;border:1px solid #71859c;border-radius:6px;background:#23364b;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}input{width:7em}input[type=checkbox]{width:auto;margin:0;padding:0;flex:none}a{color:#8ac9ff}#charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:16px}.chart,section{background:#192838;border-radius:10px;padding:12px;margin:12px 0}.chart h2{margin:0;font-size:1.1rem}canvas{width:100%;height:230px;display:block}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.toolbar>*{max-width:100%}.status{line-height:1.7;overflow-wrap:anywhere}#error{color:#ffb7a9;white-space:pre-wrap}table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{text-align:left;padding:9px 5px;border-bottom:1px solid #405267;overflow-wrap:anywhere}table button{padding:5px}#legend span{margin-right:20px}.x{color:#ff8c83}.y{color:#79e0a1}.z{color:#7fbaff}label{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center}#files{overflow-x:auto}[hidden]{display:none!important}.hint{color:#b4c6d9}
 </style></head><body>
 <main id="statusPage" hidden>
 <h1 data-i18n="title"></h1>
 <p><a id="browser" href="http://192.168.4.1/" target="_blank" rel="noopener" data-i18n="browser_link"></a></p>
 <p class="hint" data-i18n="browser_hint"></p>
 <section class="status"><div id="clock"></div><div id="sd"></div><div id="state"></div><div id="loss"></div><div id="error" role="alert"></div></section>
+<button id="mount" data-i18n="mount" disabled></button>
+<button id="time" data-i18n="sync"></button>
 <p><a id="measurementsLink" href="/" data-i18n="measurements_link"></a></p>
 </main>
 <main id="measurementPage" hidden>
+<div id="measurementClock" class="status" data-i18n="unsynced"></div>
 <div class="toolbar">
-<button id="start" data-i18n="start"></button><button id="stop" data-i18n="stop"></button>
-<button id="pause" data-i18n="pause"></button><button id="time" data-i18n="sync"></button>
-<button id="manage" data-i18n="files"></button><button id="mount" data-i18n="mount"></button>
+<button id="start" data-i18n="start" disabled></button><button id="stop" data-i18n="stop" disabled></button>
+<button id="pause" data-i18n="pause"></button>
+<button id="zeroing" data-i18n="zeroing"></button>
+<button id="manage" data-i18n="files"></button>
 <a id="statusLink" href="/status" data-i18n="status_link"></a>
 </div>
-<div id="measurementError" class="hint" role="alert"></div>
 <section class="toolbar">
 <label><span data-i18n="window"></span><select id="window"></select></label>
 <label><input id="auto" type="checkbox" checked><span data-i18n="auto_scale"></span></label>
 <label><span data-i18n="limit"></span><input id="limit" type="number" value="20" min="0.01" max="100000" step="1" disabled></label>
-<div id="legend"><span class="x" data-i18n="axis_x"></span><span class="y" data-i18n="axis_y"></span><span class="z" data-i18n="axis_z"></span></div>
+<label><input id="zeroed" type="checkbox"><span data-i18n="show_zeroed"></span></label>
+<div id="legend">
+<label class="x"><input id="axisX" type="checkbox" checked><span data-i18n="axis_x"></span></label>
+<label class="y"><input id="axisY" type="checkbox" checked><span data-i18n="axis_y"></span></label>
+<label class="z"><input id="axisZ" type="checkbox" checked><span data-i18n="axis_z"></span></label>
+</div>
 </section>
 <div id="charts"></div>
-<section id="files" hidden><h2 data-i18n="files"></h2><button id="refresh" data-i18n="refresh"></button>
-<table><thead><tr><th data-i18n="file_name"></th><th data-i18n="file_date"></th><th data-i18n="file_size"></th><th data-i18n="file_actions"></th></tr></thead><tbody id="fileRows"></tbody></table>
-<button id="previous" data-i18n="previous"></button><button id="next" data-i18n="next"></button></section>
 </main>
+<main id="filesPage" hidden>
+<div class="toolbar"><button id="filesBack" data-i18n="back"></button><h1 data-i18n="files"></h1></div>
+<div id="filesError" class="hint" role="alert"></div>
+<section id="files"><div class="toolbar"><label><span data-i18n="file_folder"></span><select id="fileFolder"><option value="recordings" data-i18n="recordings_folder"></option><option value="logs" data-i18n="logs_folder"></option></select></label><button id="refresh" data-i18n="refresh"></button></div>
+<div class="toolbar"><button id="downloadSelected" data-i18n="download_selected" disabled></button><button id="deleteSelected" data-i18n="delete_selected" disabled></button><span id="selectionCount" role="status"></span></div>
+<p class="hint" data-i18n="download_archive_hint"></p>
+<p id="fileStatus" class="hint" role="status"></p>
+<table><thead><tr><th><label><input id="selectAll" type="checkbox"><span data-i18n="select_page"></span></label></th><th data-i18n="file_name"></th><th data-i18n="file_date"></th><th data-i18n="file_size"></th><th data-i18n="file_actions"></th></tr></thead><tbody id="fileRows"></tbody></table>
+<button id="previous" data-i18n="previous"></button><button id="next" data-i18n="next"></button></section>
+<form id="downloadSelectionForm" action="/api/download" method="post" enctype="text/plain" target="downloadFrame"><input id="downloadNames" name="files" type="hidden"></form>
+<iframe id="downloadFrame" name="downloadFrame" hidden></iframe>
+</main>
+<div id="deleteDialog" role="dialog" aria-modal="true" aria-labelledby="deleteQuestion" hidden style="position:fixed;inset:0;z-index:10;background:#000b;display:grid;place-items:center;padding:16px">
+<section style="max-width:40em;max-height:85vh;overflow:auto"><p id="deleteQuestion" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><div class="toolbar"><button id="cancelDeletion" data-i18n="cancel_delete"></button><button id="confirmDeletion" data-i18n="delete"></button></div></section>
+</div>
 <script>
 'use strict';
-const L={"status_link":"Status und Informationen","measurements_link":"Zur Messwertoberfläche","locale":"de","title":"Accelerometer – autarker Datenlogger","browser_link":"Messwertoberfläche im normalen Browser öffnen","browser_hint":"Falls das WLAN-Fenster geöffnet bleibt: http://192.168.4.1 in Safari oder einem anderen Browser eingeben. iPadOS erlaubt kein zuverlässiges Erzwingen von Safari.","start":"Aufzeichnung starten","stop":"Aufzeichnung stoppen","pause":"Live-Anzeige pausieren","resume":"Live-Anzeige fortsetzen","sync":"Zeit vom iPad übernehmen","files":"Dateiverwaltung","mount":"SD-Karte erneut erkennen","window":"Sichtbarer Zeitbereich","seconds":"{seconds} Sekunden","auto_scale":"Y-Achse automatisch","limit":"Y-Achse ± (m/s²)","axis_x":"X","axis_y":"Y","axis_z":"Z","sensor_vl":"Vorne links (VL)","sensor_vr":"Vorne rechts (VR)","sensor_hl":"Hinten links (HL)","sensor_hr":"Hinten rechts (HR)","unit":"m/s²","seconds_ago":"−{seconds} s","now":"jetzt","refresh":"Aktualisieren","file_name":"Datei","file_date":"Aufzeichnungsbeginn (lokal)","file_size":"Größe","file_actions":"Aktionen","previous":"Vorherige Seite","next":"Nächste Seite","bytes":"{value} MiB","storage":"SD: {status} · Belegt: {used} · Frei: {free} · Gesamt: {total}","state":"Aufnahme: {state} {path} · Sensormaske (HR HL VR VL): {sensors}","loss":"Verlorene Sensorabtastungen: {lost} · Abtastungen mit FIFO-Überlaufmarkierung: {fifo} · Lücken der Live-Übertragung: {live}","clock":"ESP32-Systemzeit (lokal): {time}","unsynced":"Zeit nicht synchronisiert","sd_missing":"Keine SD-Karte erkannt","sd_fat32":"FAT32 erforderlich – Karte am PC formatieren","sd_error":"SD-Kartenfehler – Karte und Anschluss prüfen","sd_full":"SD-Karte voll","sd_ready":"SD-Karte bereit","idle":"Gestoppt","recording":"Aufzeichnung läuft","record_error":"Aufzeichnung fehlgeschlagen – SD-Karte prüfen","record_full":"Aufzeichnung beendet – SD-Karte voll","sensors_missing":"Für die Aufnahme müssen alle vier Sensoren erkannt werden","busy":"Gerät beschäftigt – bitte erneut versuchen","invalid_file":"Ungültige oder nicht vorhandene Datei","active_file":"Datei wird gerade verwendet","invalid_request":"Ungültige Anfrage","usb_active":"USB-Anwendung verbunden – Webbetrieb deaktiviert","invalid_time":"Ungültige Zeitangabe","delete_error":"Datei konnte nicht gelöscht werden","request_error":"Anfrage fehlgeschlagen","external_error":"Anfrage fehlgeschlagen: {error}","download":"Herunterladen","delete":"Löschen","confirm_delete":"Datei „{name}“ endgültig löschen?"};
+const L={"zeroing":"Zeroing","cancel_delete":"Cancel","show_zeroed":"Show zeroed values","zero_waiting":"Enable zeroed display to determine a zero point over the next two seconds. Every recording determines a new zero point.","zero_collecting":"Determining zero point from two seconds of measurements…","zero_ready":"Zero point ready. Switch between original and zeroed values. Each recording measures a new zero point.","zero_incomplete":"Zeroing was not completed. Select original values or enable zeroed display again to retry.","zero_no_sensors":"At least one sensor must be detected to determine a zero point.","record_zeroing":"Recording – buffering the first two seconds for zeroing","record_zero_incomplete":"Recording stopped before zeroing completed. That log contains RAW data only.","back":"Back","file_folder":"Folder","recordings_folder":"Measurements","logs_folder":"Runtime logs","checking_status":"Checking device status – please wait","start_blocked":"Cannot record: {reason}","files_loading":"Loading files…","files_empty":"No files on this page.","port_title":"Port {number}","sd_mounting":"Detecting SD card – please wait","status_link":"Status and information","measurements_link":"Back to measurements","locale":"en","title":"Accelerometer – standalone data logger","browser_link":"Open measurements in a regular browser","browser_hint":"If the Wi-Fi window stays open, enter http://192.168.4.1 in your browser.","start":"Start recording","stop":"Stop recording","pause":"Pause live display","resume":"Resume live display","sync":"Take Over Browser Time","files":"File management","mount":"Detect SD card again","window":"Visible time range","seconds":"{seconds} seconds","auto_scale":"Automatic Y-axis","limit":"Y-axis ± (m/s²)","axis_x":"X","axis_y":"Y","axis_z":"Z","sensor_vl":"Front left (VL)","sensor_vr":"Front right (VR)","sensor_hl":"Rear left (HL)","sensor_hr":"Rear right (HR)","unit":"m/s²","seconds_ago":"−{seconds} s","now":"now","refresh":"Refresh","file_name":"File","file_date":"Date (local)","file_size":"Size","file_actions":"Actions","previous":"Previous page","next":"Next page","bytes":"{value} MiB","storage":"SD: {status} · Used: {used} · Free: {free} · Total: {total}","state":"Recording: {state} {path}: {sensors}","loss":"Lost sensor samples: {lost} · Samples flagged for FIFO overflow: {fifo} · Live transmission gaps: {live}","clock":"ESP32 system time (local): {time}","unsynced":"Time not synchronized","sd_missing":"No SD card detected","sd_fat32":"FAT32 required – format the card on a PC","sd_error":"SD card error – check the card and connection","sd_full":"SD card full","sd_ready":"SD card ready","idle":"Stopped","recording":"Recording in progress","record_error":"Recording failed – check the SD card","record_full":"Recording stopped – SD card full","sensors_missing":"At least one sensor must be detected to record – any port can be used","busy":"Device busy – please try again","invalid_file":"Invalid or missing file","active_file":"File is currently in use","invalid_request":"Invalid request","usb_active":"USB application connected – web operation disabled","invalid_time":"Invalid time","delete_error":"Could not delete file","request_error":"Request failed","external_error":"Request failed: {error}","download":"Download","delete":"Delete","confirm_delete":"Permanently delete file \"{name}\"?","select_page":"Select files on this page","select_file":"Select {name}","selected_files":"{count} file(s) selected","download_selected":"Download selected","delete_selected":"Delete selected","confirm_delete_selected":"Permanently delete {count} selected files? {names}","deleting_files":"Deleting selected files…","delete_summary":"Deleted: {deleted}. Failed: {failed}.","download_archive":"Archive download requested. Check your browser downloads.","archive_error":"Archive download failed","download_archive_hint":"Selected files are downloaded together as a TAR archive."};
 const t=(key,args={})=>Object.entries(args).reduce((s,[k,v])=>s.split('{'+k+'}').join(String(v)),L[key]||key);
 const $=id=>document.getElementById(id);
 const isStatusPage=window.location.pathname==='/status';
-$('statusPage').hidden=!isStatusPage;$('measurementPage').hidden=isStatusPage;
-document.title=t('title'); document.documentElement.lang=t('locale');
+const isFilesPage=window.location.pathname==='/files',isMeasurementPage=!isStatusPage&&!isFilesPage;
+$('statusPage').hidden=!isStatusPage;$('measurementPage').hidden=!isMeasurementPage;$('filesPage').hidden=!isFilesPage;
+document.title=t(isFilesPage?'files':'title'); document.documentElement.lang=t('locale');
 document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
 for(const seconds of [1,5,10,30,60]){const o=new Option(t('seconds',{seconds}),String(seconds));$('window').add(o)}$('window').value='10';
 const histories=[[],[],[],[]],charts=[],colors=['#ff8c83','#79e0a1','#7fbaff'];
-for(const [i,key] of ['sensor_vl','sensor_vr','sensor_hl','sensor_hr'].entries()){
- const box=document.createElement('section');box.className='chart';const title=document.createElement('h2');title.textContent=t(key);box.append(title);
- const canvas=document.createElement('canvas');canvas.setAttribute('aria-label',t(key));box.append(canvas);$('charts').append(box);charts.push(canvas);
+let zeroReady=0,zeroOffsets=Array.from({length:4},()=>[0,0,0]),zeroGeneration=0,zeroCollecting=false;
+let zeroRequestPending=false;
+for(let i=0;isMeasurementPage&&i<4;i++){
+ const name=t('port_title',{number:i+1});
+ const box=document.createElement('section');box.className='chart';const title=document.createElement('h2');title.textContent=name;box.append(title);
+ const canvas=document.createElement('canvas');canvas.setAttribute('aria-label',name);box.append(canvas);$('charts').append(box);charts.push(canvas);
 }
-let after=0,paused=false,liveGaps=0,latest=0,clockMs=0,clockAt=0,clockSynced=false,attemptedSync=false,offset=0,nextOffset=0;
-const bytes=n=>t('bytes',{value:(Number(n)/1048576).toLocaleString(undefined,{maximumFractionDigits:1})});
+let after=0,paused=false,liveGaps=0,latest=0,clockMs=0,clockAt=0,clockSynced=false,attemptedSync=false,offset=0,nextOffset=0,fileFolder='recordings';
+let settingsLoaded=false,settingsTimer=null,settingsSaving=false,settingsSavePending=false;
+const selected=new Set(),fileChecks=new Map();let fileBusy=false,fileLoading=false;
+const bytes=n=>t('bytes',{value:(Number(n)/1048576).toLocaleString(t('locale'),{maximumFractionDigits:1})});
 async function api(path,post=false){
  const r=await fetch(path,{method:post?'POST':'GET',headers:post?{'X-Accelerometer':'1'}:{},cache:'no-store'});
  const data=await r.json();if(!r.ok){const e=Error(L[data.error]?t(data.error):t('request_error'));e.localized=true;throw e}return data;
 }
-function showError(e){const text=e.localized?e.message:t('external_error',{error:e.message||String(e)});$('error').textContent=text;$('measurementError').textContent=text}
+function showError(e){const text=e.localized?e.message:t('external_error',{error:e.message||String(e)});$('error').textContent=text;$('filesError').textContent=text}
 async function command(action,extra=''){await api('/api/command?do='+action+extra,true)}
-function action(id,fn){$(id).onclick=async()=>{try{$('error').textContent='';$('measurementError').textContent='';await fn()}catch(e){showError(e)}}}
+function settingsQuery(){
+ const limitMilli=Math.round(Number($('limit').value)*1000);
+ return '&window_seconds='+encodeURIComponent($('window').value)+
+  '&auto_y_axis='+($('auto').checked?1:0)+'&y_limit_milli='+limitMilli+
+  '&show_zeroed='+($('zeroed').checked?1:0)+'&axis_x='+($('axisX').checked?1:0)+
+  '&axis_y='+($('axisY').checked?1:0)+'&axis_z='+($('axisZ').checked?1:0);
+}
+function saveSettings(){
+ if(settingsSaving)return;
+ settingsSaving=true;
+ (async()=>{
+  while(settingsSavePending){
+   settingsSavePending=false;
+   try{await command('settings',settingsQuery())}
+   catch(e){settingsSavePending=false;showError(e)}
+  }
+  settingsSaving=false;
+ })();
+}
+function queueSettingsSave(){
+ if(!settingsLoaded||!Number.isFinite(Number($('limit').value))||Number($('limit').value)<0.01||Number($('limit').value)>100000)return;
+ settingsSavePending=true;
+ if(settingsTimer!==null)clearTimeout(settingsTimer);
+ settingsTimer=setTimeout(()=>{settingsTimer=null;saveSettings()},300);
+}
+async function loadWebSettings(){
+ try{
+  const s=await api('/api/settings');
+  $('window').value=String(s.window_seconds);
+  $('auto').checked=!!s.auto_y_axis;
+  $('limit').value=String(s.y_limit_milli/1000);$('limit').disabled=$('auto').checked;
+  $('zeroed').checked=!!s.show_zeroed;
+  $('axisX').checked=!!s.axis_x;$('axisY').checked=!!s.axis_y;$('axisZ').checked=!!s.axis_z;
+  settingsLoaded=true;draw();
+ }catch(e){settingsLoaded=true;showError(e)}
+}
+function clearErrors(){$('error').textContent='';$('filesError').textContent=''}
+async function requestZeroIfNeeded(){
+ if(!$('zeroed').checked||zeroReady||zeroCollecting||zeroRequestPending)return;
+ zeroRequestPending=true;clearErrors();
+ try{await command('zero')}catch(e){$('zeroed').checked=false;showError(e);queueSettingsSave()}finally{zeroRequestPending=false}
+}
+function action(id,fn){$(id).onclick=async()=>{try{clearErrors();await fn()}catch(e){showError(e)}}}
+function confirmDelete(message){
+ if(!$('deleteDialog').hidden)return Promise.resolve(false);
+ const previous=document.activeElement;
+ $('deleteQuestion').textContent=message;$('deleteDialog').hidden=false;
+ return new Promise(resolve=>{
+  const finish=accepted=>{$('deleteDialog').hidden=true;$('cancelDeletion').onclick=$('confirmDeletion').onclick=null;if(previous&&previous.focus)previous.focus();resolve(accepted)};
+  $('cancelDeletion').onclick=()=>finish(false);$('confirmDeletion').onclick=()=>finish(true);
+  $('deleteDialog').onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();finish(false)}};
+  $('cancelDeletion').focus();
+ });
+}
+function updateSelection(){
+ const locked=fileBusy||fileLoading;
+ let available=0;for(const [name,box] of fileChecks){if(!box.dataset.active)++available;box.checked=selected.has(name);box.disabled=locked||!!box.dataset.active}
+ $('selectionCount').textContent=t('selected_files',{count:selected.size});
+ $('selectAll').disabled=locked||!available;$('selectAll').checked=available>0&&selected.size===available;$('selectAll').indeterminate=selected.size>0&&selected.size<available;
+ $('downloadSelected').disabled=$('deleteSelected').disabled=locked||!selected.size;
+ $('refresh').disabled=locked;$('previous').disabled=locked||offset===0;$('next').disabled=locked||!nextOffset;
+}
+$('selectAll').onchange=()=>{if(fileBusy||fileLoading)return;selected.clear();if($('selectAll').checked)for(const [name,box] of fileChecks)if(!box.dataset.active)selected.add(name);updateSelection()};
+action('deleteSelected',async()=>{
+ if(fileBusy||fileLoading||!selected.size)return;
+ const names=[...selected];
+ if(!await confirmDelete(t('confirm_delete_selected',{count:names.length,names:names.join('\n')})))return;
+ fileBusy=true;updateSelection();$('fileStatus').textContent=t('deleting_files');
+ let deleted=0,failed=0,lastError=null;
+ try{
+  for(const name of names){try{await command('delete','&name='+encodeURIComponent(name)+(fileFolder==='logs'?'&folder=logs':''));++deleted}catch(e){++failed;lastError=e}}
+  try{await loadFiles(offset)}catch(e){lastError=e}
+  $('fileStatus').textContent=t('delete_summary',{deleted,failed});if(lastError)showError(lastError);
+ }finally{fileBusy=false;updateSelection()}
+});
+action('downloadSelected',()=>{
+ if(fileBusy||fileLoading||!selected.size)return;
+ $('downloadNames').value=[...selected].join(',');
+ $('downloadSelectionForm').action='/api/download'+(fileFolder==='logs'?'?folder=logs':'');
+ $('fileStatus').textContent=t('download_archive');$('downloadSelectionForm').submit();
+});
+$('downloadFrame').onload=()=>{
+ try{const text=$('downloadFrame').contentDocument.body.textContent;if(!text)return;const data=JSON.parse(text);if(data.error){const e=Error(L[data.error]?t(data.error):t('archive_error'));e.localized=true;showError(e)}}catch(e){showError(e)}
+};
 action('start',()=>command('start'));action('stop',()=>command('stop'));action('mount',()=>command('mount'));
 action('time',()=>command('time','&ms='+Date.now()));
-action('manage',async()=>{$('files').hidden=!$('files').hidden;if(!$('files').hidden)await loadFiles(0)});
-action('refresh',()=>loadFiles(offset));action('previous',()=>loadFiles(Math.max(0,offset-32)));action('next',()=>loadFiles(nextOffset));
+$('manage').onclick=()=>{window.location.href='/files'};
+$('filesBack').onclick=()=>{window.location.href='/'};
+action('refresh',()=>{if(!fileBusy&&!fileLoading)return loadFiles(offset)});action('previous',()=>{if(!fileBusy&&!fileLoading)return loadFiles(Math.max(0,offset-32))});action('next',()=>{if(!fileBusy&&!fileLoading)return loadFiles(nextOffset)});
+$('fileFolder').onchange=()=>{if(fileBusy||fileLoading)return;fileFolder=$('fileFolder').value;loadFiles(0).catch(showError)};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=t(paused?'resume':'pause');if(!paused)draw()};
-$('auto').onchange=()=>{$('limit').disabled=$('auto').checked;draw()};$('limit').onchange=draw;$('window').onchange=draw;
+$('zeroing').onclick=async()=>{
+ if(zeroRequestPending||zeroCollecting)return;
+ zeroRequestPending=true;clearErrors();
+ try{await command('zero')}catch(e){showError(e)}finally{zeroRequestPending=false}
+};
+$('auto').onchange=()=>{$('limit').disabled=$('auto').checked;draw();queueSettingsSave()};
+$('limit').onchange=()=>{draw();queueSettingsSave()};
+$('window').onchange=()=>{draw();queueSettingsSave()};
+$('axisX').onchange=()=>{draw();queueSettingsSave()};
+$('axisY').onchange=()=>{draw();queueSettingsSave()};
+$('axisZ').onchange=()=>{draw();queueSettingsSave()};
+$('zeroed').onchange=async()=>{
+ await requestZeroIfNeeded();
+ draw();
+ queueSettingsSave();
+};
+function valueForPlot(point,axis){return (point[axis+3]-($('zeroed').checked?zeroOffsets[point[1]][axis]:0))*0.038245935}
 function draw(){
- if(paused||isStatusPage)return;
+ if(paused||!isMeasurementPage)return;
  const span=Number($('window').value)*1e6,end=latest,start=end-span;
  charts.forEach((canvas,s)=>{
   const ratio=window.devicePixelRatio||1,w=canvas.clientWidth,h=230;canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
   const c=canvas.getContext('2d');c.scale(ratio,ratio);const left=56,right=w-12,top=16,bottom=h-28;
   let bound=Number($('limit').value);if(!Number.isFinite(bound)||bound<=0)bound=20;
-  const data=histories[s];if($('auto').checked){bound=1;for(const p of data)if(p[2]>=start)for(let a=3;a<6;a++)bound=Math.max(bound,Math.abs(p[a]*0.038245935));bound*=1.1}
+  const data=$('zeroed').checked&&!(zeroReady&(1<<s))?[]:histories[s];const selectedAxes=[$('axisX').checked, $('axisY').checked, $('axisZ').checked];if($('auto').checked){bound=1;for(const p of data)if(p[2]>=start)for(let a=0;a<3;a++)if(selectedAxes[a])bound=Math.max(bound,Math.abs(valueForPlot(p,a)));bound*=1.1}
   c.font='12px system-ui';c.fillStyle='#b4c6d9';c.strokeStyle='#405267';
   for(let i=0;i<5;i++){const y=top+(bottom-top)*i/4;c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.fillText((bound*(1-i/2)).toFixed(1),0,y+4)}
   c.textAlign='right';c.fillText(t('unit'),right,10);c.textAlign='left';c.fillText(t('seconds_ago',{seconds:$('window').value}),left,h-8);c.textAlign='right';c.fillText(t('now'),right,h-8);c.textAlign='left';
-  for(let a=0;a<3;a++){
+  for(let a=0;a<3;a++){if(!selectedAxes[a])continue;
    c.beginPath();c.strokeStyle=colors[a];let previous=0;
-   for(const p of data){if(p[2]<start)continue;const x=left+(p[2]-start)/span*(right-left),y=top+(bound-p[a+3]*0.038245935)/(2*bound)*(bottom-top);
+   for(const p of data){if(p[2]<start)continue;const x=left+(p[2]-start)/span*(right-left),y=top+(bound-valueForPlot(p,a))/(2*bound)*(bottom-top);
     if(!previous||p[2]-previous>20000)c.moveTo(x,Math.max(top,Math.min(bottom,y)));else c.lineTo(x,Math.max(top,Math.min(bottom,y)));previous=p[2];}
    c.stroke();
   }
  });
 }
-new ResizeObserver(draw).observe($('charts'));
+if(isMeasurementPage)new ResizeObserver(draw).observe($('charts'));
 async function pollLive(){
+ let received=false;
  try{
   const data=await api('/api/live?after='+after);after=data.next;if(data.gap)++liveGaps;
+  zeroGeneration=data.zero_generation||0;zeroReady=data.zero_ready||0;zeroCollecting=!!data.zero_collecting;
+  zeroOffsets=data.zero_offsets||Array.from({length:4},()=>[0,0,0]);
+  $('zeroing').disabled=zeroRequestPending||zeroCollecting;
   for(const p of data.samples){histories[p[1]].push(p);latest=Math.max(latest,p[2])}
   for(const data of histories){let n=0;while(n<data.length&&data[n][2]<latest-60e6)++n;if(n)data.splice(0,n);if(data.length>12500)data.splice(0,data.length-12500)}draw();
+  received=true;
  }catch(e){showError(e)}finally{setTimeout(pollLive,100)}
+ return received;
+}
+async function initializeMeasurement(){
+ await loadWebSettings();
+ if(await pollLive())await requestZeroIfNeeded();
 }
 async function pollStatus(){
  try{
-  const s=await api('/api/status');clockMs=s.unix_ms;clockAt=performance.now();clockSynced=s.synced;
+  const s=await api('/api/status');
+  $('mount').disabled=!!s.mounting||!!s.recording;
+  if(s.mounting){$('sd').textContent=t('sd_mounting');$('start').disabled=true;return}
+  clockMs=s.unix_ms;clockAt=performance.now();clockSynced=s.synced;
+  renderClock();
   $('sd').textContent=t('storage',{status:t(s.sd),used:bytes(s.used),free:bytes(Math.max(0,s.total-s.used)),total:bytes(s.total)});
   $('state').textContent=t('state',{state:t(s.state),path:s.path,sensors:s.sensors.toString(2).padStart(4,'0')});
   $('loss').textContent=t('loss',{lost:s.lost,fifo:s.fifo,live:liveGaps});
-  $('start').disabled=s.recording||s.sd!=='sd_ready'||s.sensors!==15;$('stop').disabled=!s.recording;
+  $('start').disabled=s.recording||s.sd!=='sd_ready'||!s.sensors;$('stop').disabled=!s.recording;
+  $('zeroing').disabled=!s.sensors||zeroRequestPending||zeroCollecting;
   if(!s.synced&&!attemptedSync){attemptedSync=true;await command('time','&if_unsynced=1&ms='+Date.now())}
  }catch(e){showError(e)}finally{setTimeout(pollStatus,1000)}
 }
-setInterval(()=>{$('clock').textContent=clockSynced?t('clock',{time:new Date(clockMs+performance.now()-clockAt).toLocaleString()}):t('unsynced')},250);
+function renderClock(){
+ const text=clockSynced?t('clock',{time:new Date(clockMs+performance.now()-clockAt).toLocaleString(t('locale'))}):t('unsynced');
+ $('clock').textContent=text;$('measurementClock').textContent=text;
+}
+setInterval(renderClock,250);
 function recordingDate(file){
  if(file.name.startsWith('unsynced_'))return t('unsynced');
  const parts=file.name.match(/^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})(?=_|\.csv$)/);
  const ms=parts?Date.UTC(Number(parts[1]),Number(parts[2])-1,Number(parts[3]),Number(parts[4]),Number(parts[5]),Number(parts[6])):file.unix_s*1000;
- return new Date(ms).toLocaleString();
+ return new Date(ms).toLocaleString(t('locale'));
 }
 async function loadFiles(page){
- const data=await api('/api/files?offset='+page);offset=page;nextOffset=data.next;$('fileRows').replaceChildren();
+ fileLoading=true;updateSelection();
+ $('fileStatus').textContent=t('files_loading');
+ try{
+ const data=await api('/api/files?offset='+page+(fileFolder==='logs'?'&folder=logs':''));offset=page;nextOffset=data.next;$('fileRows').replaceChildren();selected.clear();fileChecks.clear();
+ $('fileStatus').textContent=data.files.length?'':t('files_empty');
  for(const f of data.files){
-  const row=document.createElement('tr');for(const text of [f.name,recordingDate(f),bytes(f.size)]){const cell=document.createElement('td');cell.textContent=text;row.append(cell)}
-  const cell=document.createElement('td'),link=document.createElement('a');link.textContent=t('download');link.href='/api/download?name='+encodeURIComponent(f.name);link.download=f.name;
+  const row=document.createElement('tr'),selection=document.createElement('td'),box=document.createElement('input');box.type='checkbox';box.setAttribute('aria-label',t('select_file',{name:f.name}));box.dataset.active=f.active?'1':'';box.disabled=!!f.active;
+  box.onchange=()=>{if(fileBusy||fileLoading||f.active)return;if(box.checked)selected.add(f.name);else selected.delete(f.name);updateSelection()};fileChecks.set(f.name,box);selection.append(box);row.append(selection);
+  for(const text of [f.name,recordingDate(f),bytes(f.size)]){const cell=document.createElement('td');cell.textContent=text;row.append(cell)}
+  const cell=document.createElement('td'),link=document.createElement('a');link.textContent=t('download');link.href='/api/download?name='+encodeURIComponent(f.name)+(fileFolder==='logs'?'&folder=logs':'');link.download=f.name;
   if(!f.active)cell.append(link);else cell.textContent=t('active_file');
-  const button=document.createElement('button');button.textContent=t('delete');button.disabled=f.active;button.onclick=async()=>{if(!confirm(t('confirm_delete',{name:f.name})))return;try{await command('delete','&name='+encodeURIComponent(f.name));await loadFiles(page)}catch(e){showError(e)}};cell.append(' ',button);row.append(cell);$('fileRows').append(row);
+  const button=document.createElement('button');button.textContent=t('delete');button.disabled=f.active;button.onclick=async()=>{
+   if(fileBusy||fileLoading||f.active||!await confirmDelete(t('confirm_delete',{name:f.name})))return;
+   fileBusy=true;updateSelection();button.disabled=true;
+   try{await command('delete','&name='+encodeURIComponent(f.name)+(fileFolder==='logs'?'&folder=logs':''));await loadFiles(page)}catch(e){showError(e)}finally{fileBusy=false;button.disabled=f.active;updateSelection()}
+  };cell.append(' ',button);row.append(cell);$('fileRows').append(row);
  }
- $('previous').disabled=offset===0;$('next').disabled=!nextOffset;
+ updateSelection();
+ }catch(e){$('fileStatus').textContent=e.localized?e.message:t('external_error',{error:e.message||String(e)});throw e}
+ finally{fileLoading=false;updateSelection()}
 }
-if(!isStatusPage)pollLive();pollStatus();
+if(isFilesPage)loadFiles(0).catch(showError);
+else{if(isMeasurementPage)initializeMeasurement();pollStatus()}
 </script></body></html>
 )WEBRESOURCE";
