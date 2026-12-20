@@ -119,7 +119,7 @@ namespace SimHub2SimRig.Accelerometer
             if (packet.Type == PacketType.Hello)
             {
                 DeviceInfo device = DeviceInfo.Read(packet.Payload);
-                if (device.Profile != 1 || device.ConfigurationId != 0xAD340001u) throw new AcquisitionException("profile_invalid");
+                if (device.Profile != 1 || device.ConfigurationId != 0xAD340002u) throw new AcquisitionException("profile_invalid");
                 if (haveDevice && device.BootId != view.Device.BootId) throw new AcquisitionException("device_restarted");
                 if (!haveDevice)
                 {

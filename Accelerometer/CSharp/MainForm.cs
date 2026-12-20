@@ -26,6 +26,7 @@ namespace SimHub2SimRig.Accelerometer
         readonly ComRecordingMonitor comRecording;
         readonly NumericUpDown max = new NumericUpDown { Name = "max", Width = 100, DecimalPlaces = 3, Maximum = Settings.ThresholdLimit };
         readonly NumericUpDown maxmax = new NumericUpDown { Name = "maxmax", Width = 100, DecimalPlaces = 3, Maximum = Settings.ThresholdLimit };
+        readonly CheckBox filtered = new CheckBox { Name = "useFilteredValues", AutoSize = true };
         bool updatingThresholds;
         double[][] zeroingMeans = new double[4][];
         Sample[] displayedSamples = new Sample[0];
@@ -56,6 +57,7 @@ namespace SimHub2SimRig.Accelerometer
         public MainForm(Settings settings, Language language, Func<string, ITransport> transportFactory, Func<ComRecordingState> comStatus)
         {
             this.settings = settings; this.language = language; this.transportFactory = transportFactory;
+            filtered.Text = language.T("use_filtered");
             recordingControl = new RecordingControl(TryZeroSamples);
             Name = "accelerometerMain"; Text = language.T("title"); Font = new Font("Segoe UI", 9);
             Size = new Size(1360, 960); MinimumSize = new Size(960, 760); StartPosition = FormStartPosition.CenterScreen;
@@ -83,6 +85,7 @@ namespace SimHub2SimRig.Accelerometer
             max.Value = settings.Max; maxmax.Value = settings.MaxMax;
             time.Controls.Add(LabelFor("max", max)); time.Controls.Add(max);
             time.Controls.Add(LabelFor("maxmax", maxmax)); time.Controls.Add(maxmax);
+            time.Controls.Add(filtered);
             zeroing.Click += (s, e) => {
                 Sample[] samples = session == null ? displayedSamples : session.Snapshot().Samples;
                 if (TryZeroSamples(samples)) ShowSamples(samples);
@@ -99,6 +102,10 @@ namespace SimHub2SimRig.Accelerometer
             connect.Click += async (s, e) => { connectionOperation = ToggleConnection(); await connectionOperation; };
             firmware.Click += async (s, e) => { firmwareOperation = UploadFirmware(); await firmwareOperation; };
             window.ValueChanged += (s, e) => RefreshView();
+            filtered.CheckedChanged += (s, e) => {
+                if (TryZeroSamples(displayedSamples)) ShowSamples(displayedSamples);
+                else RefreshView();
+            };
             timer.Interval = settings.RefreshMs; timer.Tick += (s, e) => RefreshView();
             reconnectTimer.Tick += (s, e) => TryReconnect();
             Shown += (s, e) => { TryReconnect(); reconnectTimer.Start(); };
@@ -109,7 +116,7 @@ namespace SimHub2SimRig.Accelerometer
         FlowLayoutPanel Flow() { return new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 0, 0, 4) }; }
         bool TryZeroSamples(Sample[] samples)
         {
-            double[][] means = ChartData.ZeroingMeans(samples);
+            double[][] means = ChartData.ZeroingMeans(samples, filtered.Checked);
             if (means == null) return false;
             if (session != null) session.SetZeroing(means);
             zeroingMeans = means; return true;
@@ -244,21 +251,24 @@ namespace SimHub2SimRig.Accelerometer
         public void ShowSamples(Sample[] samples)
         {
             displayedSamples = samples;
-            zeroing.Enabled = !busy && !disconnecting && ChartData.ZeroingMeans(samples) != null;
+            zeroing.Enabled = !busy && !disconnecting && ChartData.ZeroingMeans(samples, filtered.Checked) != null;
             ulong newest = samples.Length == 0 ? 0 : samples.Max(s => s.EspUs);
             double[] thresholds = { (double)max.Value, -(double)max.Value, (double)maxmax.Value, -(double)maxmax.Value };
             for (int sensor = 0; sensor < 4; sensor++)
             {
                 Chart chart = charts[sensor]; chart.ChartAreas[0].AxisX.Minimum = -window.Value; chart.ChartAreas[0].AxisX.Maximum = 0; chart.ChartAreas[0].AxisX.Interval = Math.Max(0.2, window.Value / 5.0);
                 Sample latest = samples.Where(s => s.Sensor == sensor).OrderByDescending(s => s.EspUs).FirstOrDefault();
-                double peak = latest == null ? 0 : Enumerable.Range(0, 3).Max(axis => Math.Abs(latest.Values[axis] - (zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis])));
+                double peak = latest == null ? 0 : Enumerable.Range(0, 3).Max(axis =>
+                    filtered.Checked
+                        ? Math.Abs(latest.FilteredValues[axis] - (zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis]))
+                        : Math.Abs(latest.Values[axis] - (zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis])));
                 Color background = peak > (double)maxmax.Value ? Color.Orange : peak > (double)max.Value ? Color.Yellow : Color.White;
                 chart.BackColor = chart.ChartAreas[0].BackColor = chart.Legends[0].BackColor = background;
                 for (int axis = 0; axis < 3; axis++)
                 {
                     Series series = chart.Series[axis]; series.Points.Clear();
                     double mean = zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis];
-                    foreach (PlotPoint point in ChartData.Reduce(samples, sensor, axis, newest, window.Value, Math.Max(100, chart.Width)))
+                    foreach (PlotPoint point in ChartData.Reduce(samples, sensor, axis, newest, window.Value, Math.Max(100, chart.Width), filtered.Checked))
                         series.Points.Add(new DataPoint(point.X, point.Y - mean) { IsEmpty = point.Gap });
                 }
                 for (int i = 0; i < ThresholdSeriesNames.Length; i++)

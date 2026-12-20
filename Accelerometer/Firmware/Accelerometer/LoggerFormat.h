@@ -12,6 +12,7 @@ struct Sample {
   uint64_t us;
   uint32_t sequence;
   int16_t raw[3];
+  float filtered[3];
   uint8_t sensor, flags;
 };
 struct Assembler {
@@ -87,6 +88,14 @@ inline size_t row(char* out, size_t capacity, const Sample samples[4], uint64_t 
   }
   for (int s = 0; s < 4 && used >= 0 && size_t(used) < capacity; ++s) {
     int n = activeMask & (1 << s)
+      ? snprintf(out + used, capacity - used, ",%.9f,%.9f,%.9f",
+          double(samples[s].filtered[0]), double(samples[s].filtered[1]), double(samples[s].filtered[2]))
+      : snprintf(out + used, capacity - used, ",,,");
+    if (n < 0) return 0;
+    used += n;
+  }
+  for (int s = 0; s < 4 && used >= 0 && size_t(used) < capacity; ++s) {
+    int n = activeMask & (1 << s)
       ? snprintf(out + used, capacity - used, ",%llu,%u", (unsigned long long)(samples[s].us - origin), samples[s].flags)
       : snprintf(out + used, capacity - used, ",,");
     if (n < 0) return 0;
@@ -102,6 +111,16 @@ inline size_t row(char* out, size_t capacity, const Sample samples[4], uint64_t 
           (samples[s].raw[0] - zero->offsets[s][0]) * Zeroing::Scale,
           (samples[s].raw[1] - zero->offsets[s][1]) * Zeroing::Scale,
           (samples[s].raw[2] - zero->offsets[s][2]) * Zeroing::Scale)
+      : snprintf(out + used, capacity - used, ",,,");
+    if (n < 0) return 0;
+    used += n;
+  }
+  for (int s = 0; s < 4 && used >= 0 && size_t(used) < capacity; ++s) {
+    n = zero && (activeMask & zero->readyMask & (1 << s))
+      ? snprintf(out + used, capacity - used, ",%.9f,%.9f,%.9f",
+          double(samples[s].filtered[0]) - zero->offsets[s][0] * Zeroing::Scale,
+          double(samples[s].filtered[1]) - zero->offsets[s][1] * Zeroing::Scale,
+          double(samples[s].filtered[2]) - zero->offsets[s][2] * Zeroing::Scale)
       : snprintf(out + used, capacity - used, ",,,");
     if (n < 0) return 0;
     used += n;

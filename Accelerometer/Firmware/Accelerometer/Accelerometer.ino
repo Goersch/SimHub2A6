@@ -5,6 +5,7 @@
 #include "BoardConfig.h"
 #include "WireProtocol.h"
 #include "Autonomous.h"
+#include "Filter.h"
 
 #if !defined(CONFIG_IDF_TARGET_ESP32S3)
 #error This wiring profile targets an ESP32-S3.
@@ -16,6 +17,7 @@ struct Measurement {
   uint64_t espUs;
   int64_t utcUs;
   float xyz[3];
+  float filtered[3];
 };
 SPIClass sensorSpi(FSPI);
 QueueHandle_t measurements;
@@ -29,6 +31,7 @@ uint32_t bootId, packetSequence = 0, sampleIndex = 0;
 uint64_t clockEsp = 0, clockLeaseUntil = 0;
 int64_t clockUtc = 0;
 WireProtocol::Decoder commands;
+SampleFilter::SensorFilter sensorFilter;
 
 void IRAM_ATTR sensorReady(void* arg) {
   const int sensor = int(reinterpret_cast<intptr_t>(arg));
@@ -101,7 +104,9 @@ void acquire(void*) {
         sample.flags = (overrun ? 2 : 0) | ((estimated || i > 0 || adjusted) ? 4 : 0);
         int16_t raw[3];
         readAxes(sensor, sample.xyz, raw);
-        Autonomous::sample(sensor, sample.espUs, raw, sample.flags);
+        for (int axis = 0; axis < 3; ++axis)
+          sample.filtered[axis] = sensorFilter.sensors[sensor].axes[axis].update(sample.xyz[axis]);
+        Autonomous::sample(sensor, sample.espUs, raw, sample.filtered, sample.flags);
         portENTER_CRITICAL(&stateMux);
         if (clockLeaseUntil > uint64_t(esp_timer_get_time())) {
           sample.utcUs = clockUtc + int64_t(sample.espUs) - int64_t(clockEsp); sample.flags |= 1;
@@ -119,7 +124,7 @@ void acquire(void*) {
   }
 }
 void sendPacket(WireProtocol::Type type, const uint8_t* payload, size_t length) {
-  uint8_t frame[12 + 12 + BLOCK_SAMPLES * 34 + 4];
+  uint8_t frame[12 + 12 + BLOCK_SAMPLES * 46 + 4];
   WireProtocol::Writer writer(frame);
   writer.u8('A'); writer.u8('C'); writer.u8('C'); writer.u8('4');
   writer.u8(1); writer.u8(type); writer.u16(length); writer.u32(packetSequence++);
@@ -130,7 +135,7 @@ void sendPacket(WireProtocol::Type type, const uint8_t* payload, size_t length) 
 void hello() {
   uint8_t data[16]; WireProtocol::Writer writer(data);
   writer.u32(bootId); writer.u16(SAMPLE_RATE_HZ); writer.u16(BLOCK_SAMPLES);
-  writer.u8(sensorMask); writer.u8(1); writer.u16(12); writer.u32(CONFIGURATION_ID);
+  writer.u8(sensorMask); writer.u8(1); writer.u16(24); writer.u32(CONFIGURATION_ID);
   sendPacket(WireProtocol::Hello, data, sizeof(data));
 }
 void receiveCommand(WireProtocol::Type type, const uint8_t* data, size_t length) {
@@ -209,13 +214,14 @@ void loop() {
       ++count;
     }
     if (count && (count == BLOCK_SAMPLES || now - blockStarted >= MAX_BLOCK_AGE_US)) {
-      uint8_t payload[12 + BLOCK_SAMPLES * 34]; WireProtocol::Writer writer(payload);
+      uint8_t payload[12 + BLOCK_SAMPLES * 46]; WireProtocol::Writer writer(payload);
       writer.u32(bootId); writer.u32(lost); writer.u16(count); writer.u16(SAMPLE_RATE_HZ);
       for (int i = 0; i < count; ++i) {
         const Measurement& sample = block[i];
         writer.u8(sample.sensor); writer.u8(sample.flags); writer.u32(sample.index);
         writer.u64(sample.espUs); writer.u64(uint64_t(sample.utcUs));
         for (int axis = 0; axis < 3; ++axis) writer.f32(sample.xyz[axis]);
+        for (int axis = 0; axis < 3; ++axis) writer.f32(sample.filtered[axis]);
       }
       sendPacket(WireProtocol::Samples, payload, writer.size); count = 0;
     }

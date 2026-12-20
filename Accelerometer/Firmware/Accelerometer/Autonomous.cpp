@@ -285,15 +285,22 @@ bool openPart() {
     "# boot_id=%08lx\n# part=%u\n# sensors=4\n# axes=3\n# sensor_order=Port1,Port2,Port3,Port4\n"
     "# active_sensor_mask=%u\n# missing_sensor_values=empty\n"
     "# sample_rate_hz=%u\n# range_g=16\n# scale_g_per_lsb=0.0039\n# scale_m_s2_per_lsb=%.9f\n"
-    "# unit=int16_lsb\n# relative_origin_esp_us=%llu\n"
+    "# unit=int16_lsb\n# filtered_unit=m_s2\n# filtered_definition=2nd_order_Butterworth_low_pass_10Hz_200Hz\n"
+    "# relative_origin_esp_us=%llu\n"
     "# zeroed_unit=m_s2\n# zeroing_window_us=2000000\n# zeroing_reference=recording_start_per_sensor\n# unavailable_zeroed_values=empty\n"
     "# flags=bit1:fifo_overrun;bit2:timestamp_estimated\n"
     "# grouping=independent_sensor_fifos;see_per_sensor_timestamps\n"
     "# calendar_time=UTC;date=DD.MM.YYYY;time=HH:MM:SS:fff;unsynchronized=empty\n"
     "date_utc,time_utc,relative_us,Port1_X,Port1_Y,Port1_Z,Port2_X,Port2_Y,Port2_Z,Port3_X,Port3_Y,Port3_Z,Port4_X,Port4_Y,Port4_Z,"
+    "Port1_X_filtered_m_s2,Port1_Y_filtered_m_s2,Port1_Z_filtered_m_s2,Port2_X_filtered_m_s2,Port2_Y_filtered_m_s2,Port2_Z_filtered_m_s2,"
+    "Port3_X_filtered_m_s2,Port3_Y_filtered_m_s2,Port3_Z_filtered_m_s2,Port4_X_filtered_m_s2,Port4_Y_filtered_m_s2,Port4_Z_filtered_m_s2,"
     "Port1_us,Port1_flags,Port2_us,Port2_flags,Port3_us,Port3_flags,Port4_us,Port4_flags,lost_samples,fifo_flagged_samples,"
     "Port1_X_zeroed_m_s2,Port1_Y_zeroed_m_s2,Port1_Z_zeroed_m_s2,Port2_X_zeroed_m_s2,Port2_Y_zeroed_m_s2,Port2_Z_zeroed_m_s2,"
-    "Port3_X_zeroed_m_s2,Port3_Y_zeroed_m_s2,Port3_Z_zeroed_m_s2,Port4_X_zeroed_m_s2,Port4_Y_zeroed_m_s2,Port4_Z_zeroed_m_s2\n",
+    "Port3_X_zeroed_m_s2,Port3_Y_zeroed_m_s2,Port3_Z_zeroed_m_s2,Port4_X_zeroed_m_s2,Port4_Y_zeroed_m_s2,Port4_Z_zeroed_m_s2,"
+    "Port1_X_filtered_zeroed_m_s2,Port1_Y_filtered_zeroed_m_s2,Port1_Z_filtered_zeroed_m_s2,"
+    "Port2_X_filtered_zeroed_m_s2,Port2_Y_filtered_zeroed_m_s2,Port2_Z_filtered_zeroed_m_s2,"
+    "Port3_X_filtered_zeroed_m_s2,Port3_Y_filtered_zeroed_m_s2,Port3_Z_filtered_zeroed_m_s2,"
+    "Port4_X_filtered_zeroed_m_s2,Port4_Y_filtered_zeroed_m_s2,Port4_Z_filtered_zeroed_m_s2\n",
     (long long)startUtc, startUtc != 0, (unsigned long)bootId, part - 1, unsigned(assembler.activeMask), SAMPLE_RATE_HZ,
     double(ACCELERATION_SCALE), (unsigned long long)origin);
   if (n <= 0 || size_t(n) >= sizeof(header) || fwrite(header, 1, n, recording) != size_t(n)) { fail(); return false; }
@@ -493,7 +500,10 @@ esp_err_t liveHandler(httpd_req_t* r) {
     Sample s;
     portENTER_CRITICAL(&mux); s = history[pos % HistorySize]; portEXIT_CRITICAL(&mux);
     if (s.sequence != pos) continue; // Writer wrapped while a slow client was sending.
-    int n = snprintf(batch + used, sizeof(batch) - used, "%s[%lu,%u,%llu,%d,%d,%d,%u]", first ? "" : ",", (unsigned long)s.sequence, s.sensor, (unsigned long long)s.us, s.raw[0], s.raw[1], s.raw[2], s.flags);
+    int n = snprintf(batch + used, sizeof(batch) - used,
+      "%s[%lu,%u,%llu,%.9f,%.9f,%.9f,%u]", first ? "" : ",",
+      (unsigned long)s.sequence, s.sensor, (unsigned long long)s.us,
+      double(s.filtered[0]), double(s.filtered[1]), double(s.filtered[2]), s.flags);
     used += n; first = false;
     if (used > sizeof(batch) - 128) {
       if (httpd_resp_send_chunk(r, batch, used) != ESP_OK) return ESP_FAIL;
@@ -842,8 +852,10 @@ void sensors(uint8_t value) {
   portENTER_CRITICAL(&mux); sensorMask = value; portEXIT_CRITICAL(&mux);
   runtimeLogRecord("event=sensors mask=%02x\n", value);
 }
-void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], uint8_t flags) {
-  Sample s = {}; s.sensor = sensor; s.us = us; s.flags = flags; memcpy(s.raw, raw, sizeof(s.raw));
+void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], const float filtered[3], uint8_t flags) {
+  Sample s = {}; s.sensor = sensor; s.us = us; s.flags = flags;
+  memcpy(s.raw, raw, sizeof(s.raw));
+  memcpy(s.filtered, filtered, sizeof(s.filtered));
   portENTER_CRITICAL(&mux);
   zeroing.add(sensor, us, raw);
   s.sequence = sequence; history[sequence++ % HistorySize] = s;

@@ -26,7 +26,7 @@ namespace SimHub2SimRig.Accelerometer
 
     public static class Protocol
     {
-        public const int MaxPayload = 4096, SampleBytes = 34;
+        public const int MaxPayload = 4096, SampleBytes = 46;
         public static uint Crc(byte[] bytes, int offset, int count)
         {
             uint crc = 0xffffffff;
@@ -93,7 +93,7 @@ namespace SimHub2SimRig.Accelerometer
             {
                 var info = new DeviceInfo { BootId = reader.ReadUInt32(), Rate = reader.ReadUInt16(), BlockSize = reader.ReadUInt16(), SensorMask = reader.ReadByte(), Profile = reader.ReadByte() };
                 int channels = reader.ReadUInt16(); info.ConfigurationId = reader.ReadUInt32();
-                if (channels != 12 || info.Rate < 1 || info.Rate > 1000 || info.BlockSize < 1 || info.BlockSize > 32 || (info.SensorMask & ~15) != 0)
+                if (channels != 24 || info.Rate < 1 || info.Rate > 1000 || info.BlockSize < 1 || info.BlockSize > 32 || (info.SensorMask & ~15) != 0)
                     throw new AcquisitionException("hello_invalid");
                 return info;
             }
@@ -106,6 +106,7 @@ namespace SimHub2SimRig.Accelerometer
         public long UtcUs;
         public byte Sensor, Flags;
         public readonly float[] Values = new float[3];
+        public readonly float[] FilteredValues = new float[3];
         public bool Synchronized { get { return (Flags & 1) != 0 && UtcUs > 0; } }
     }
     public sealed class SampleBlock
@@ -131,6 +132,11 @@ namespace SimHub2SimRig.Accelerometer
                     for (int j = 0; j < 3; j++)
                     {
                         float value = reader.ReadSingle(); sample.Values[j] = value;
+                        if (float.IsNaN(value) || float.IsInfinity(value)) throw new AcquisitionException("samples_invalid");
+                    }
+                    for (int j = 0; j < 3; j++)
+                    {
+                        float value = reader.ReadSingle(); sample.FilteredValues[j] = value;
                         if (float.IsNaN(value) || float.IsInfinity(value)) throw new AcquisitionException("samples_invalid");
                     }
                     if (i > 0 && unchecked(sample.Index - block.Samples[i - 1].Index) == 0)

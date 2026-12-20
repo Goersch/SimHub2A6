@@ -188,7 +188,7 @@ $('zeroed').onchange=async()=>{
  draw();
  queueSettingsSave();
 };
-function valueForPlot(point,axis){return (point[axis+3]-($('zeroed').checked?zeroOffsets[point[1]][axis]:0))*0.038245935}
+function valueForPlot(point,axis){return point[axis+3]-($('zeroed').checked?zeroOffsets[point[1]][axis]*0.038245935:0)}
 function draw(){
  if(paused||!isMeasurementPage)return;
  const span=Number($('window').value)*1e6,end=latest,start=end-span;

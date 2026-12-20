@@ -33,7 +33,7 @@ namespace AccelerometerTests
         {
             Check(Protocol.Crc(Encoding.ASCII.GetBytes("123456789"), 0, 9) == 0xcbf43926, "Standard CRC32 vector");
             // Independent Python struct/zlib vector, matching the documented wire layout.
-            byte[] golden = Hex("4143433401092e002a00000078563412020000000100c800020307000000404b4c00000000000000389b786206000000a03f000020c00ae81c418b9b9017");
+            byte[] golden = Hex("4143433401093a002a00000078563412020000000100c800020307000000404b4c00000000000000389b786206000000a03f000020c00ae81c410000a03f000020c00ae81c4152311dcf");
             for (int split = 1; split < golden.Length; split++)
             {
                 var decoder = new PacketDecoder(); var packets = new List<Packet>();
@@ -54,15 +54,15 @@ namespace AccelerometerTests
             Check(recovered.Count == 2 && recovery.Rejected >= 1, "Recover after boot text and corrupt CRC");
             var malformed = new Packet { Payload = new byte[12], Type = PacketType.Samples };
             Throws(() => SampleBlock.Read(malformed), "samples_invalid");
-            byte[] invalidSensor = golden.Skip(12).Take(46).ToArray(); invalidSensor[12] = 4;
+            byte[] invalidSensor = golden.Skip(12).Take(58).ToArray(); invalidSensor[12] = 4;
             Throws(() => SampleBlock.Read(new Packet { Payload = invalidSensor }), "samples_invalid");
-            byte[] invalidValue = golden.Skip(12).Take(46).ToArray(); Array.Copy(BitConverter.GetBytes(float.NaN), 0, invalidValue, 34, 4);
+            byte[] invalidValue = golden.Skip(12).Take(58).ToArray(); Array.Copy(BitConverter.GetBytes(float.NaN), 0, invalidValue, 34, 4);
             Throws(() => SampleBlock.Read(new Packet { Payload = invalidValue }), "samples_invalid");
             foreach (long utc in new[] { -1L, 0L, 253402300800000000L }) {
-                byte[] invalidTime = golden.Skip(12).Take(46).ToArray(); Array.Copy(BitConverter.GetBytes(utc), 0, invalidTime, 26, 8);
+                byte[] invalidTime = golden.Skip(12).Take(58).ToArray(); Array.Copy(BitConverter.GetBytes(utc), 0, invalidTime, 26, 8);
                 Throws(() => SampleBlock.Read(new Packet { Payload = invalidTime }), "samples_invalid");
             }
-            byte[] unsynchronized = golden.Skip(12).Take(46).ToArray(); unsynchronized[13] = 0;
+            byte[] unsynchronized = golden.Skip(12).Take(58).ToArray(); unsynchronized[13] = 0;
             Throws(() => SampleBlock.Read(new Packet { Payload = unsynchronized }), "samples_invalid");
             Array.Clear(unsynchronized, 26, 8);
             Check(!SampleBlock.Read(new Packet { Payload = unsynchronized }).Samples[0].Synchronized, "Unsynchronized samples require zero UTC");
@@ -87,7 +87,9 @@ namespace AccelerometerTests
         static Sample MakeSample(int sensor, uint index, ulong time, float value)
         {
             var sample = new Sample { Sensor = (byte)sensor, Index = index, EspUs = time, UtcUs = 1797120000000000L + (long)time, Flags = 1 };
-            sample.Values[0] = value; sample.Values[1] = -value; sample.Values[2] = 9.80665f; return sample;
+            sample.Values[0] = value; sample.Values[1] = -value; sample.Values[2] = 9.80665f;
+            sample.FilteredValues[0] = value; sample.FilteredValues[1] = -value; sample.FilteredValues[2] = 9.80665f;
+            return sample;
         }
         static void Logging(string root)
         {
@@ -100,8 +102,8 @@ namespace AccelerometerTests
             Check(path != other, "Unique log paths for simultaneous sessions");
             Check(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path), @"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:_\d+)?\.csv$"), "SimHub filename convention");
             string[] lines = File.ReadAllLines(path); Check(lines.Length == 3, "All queued rows flushed on close");
-            string[] row = lines[1].Split(';'); Check(row.Length == 17 && row[5] == "VL" && row[6] == "1.234567" && row[9] == "1" && row[11] == "1" && row[12] == "3", "CSV channel, invariant numeric value, estimated timestamp and loss metadata");
-            Check(row.Skip(14).All(value => value == ""), "Zeroed CSV columns stay empty before zeroing");
+            string[] row = lines[1].Split(';'); Check(row.Length == 23 && row[5] == "VL" && row[6] == "1.234567" && row[9] == "1" && row[11] == "1" && row[12] == "3", "CSV channel, invariant numeric value, estimated timestamp and loss metadata");
+            Check(row.Skip(17).All(value => value == ""), "Zeroed CSV columns stay empty before zeroing");
             row = lines[2].Split(';'); Check(row[0] == "" && row[1] == "" && row[5] == "HR" && row[9] == "0" && row[10] == "1", "Unsynchronized timestamps remain empty; FIFO loss retained");
         }
         static void DualLogging(string root)
@@ -116,13 +118,13 @@ namespace AccelerometerTests
                 log.Add(block, offsets);
             }
             string[] lines = File.ReadAllLines(path);
-            Check(lines.Length == 13 && lines[0].Split(';').Skip(14).SequenceEqual(new[] { "X_zeroed_m_s2", "Y_zeroed_m_s2", "Z_zeroed_m_s2" }), "CSV appends three named zeroed channels while retaining existing column positions");
+            Check(lines.Length == 13 && lines[0].Split(';').Skip(14).Take(3).SequenceEqual(new[] { "X_filtered_m_s2", "Y_filtered_m_s2", "Z_filtered_m_s2" }), "CSV appends named filtered channels");
             for (int pass = 0; pass < 3; pass++) for (int sensor = 0; sensor < 4; sensor++) {
                 string[] row = lines[1 + pass * 4 + sensor].Split(';');
                 for (int axis = 0; axis < 3; axis++) {
                     Check(row[6 + axis] == block.Samples[sensor].Values[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Raw CSV data remains unchanged across zeroing");
-                    if (pass == 0 || original[sensor] == null) Check(row[14 + axis] == "", "No invented zeroed values for a sensor without zeroing");
-                    else Check(Math.Abs(double.Parse(row[14 + axis], System.Globalization.CultureInfo.InvariantCulture) - (block.Samples[sensor].Values[axis] - original[sensor][axis] - (pass == 2 ? 10 : 0))) < 0.000000001, "Queued CSV samples retain their own per-sensor per-axis offset snapshot");
+                    if (pass == 0 || original[sensor] == null) Check(row[17 + axis] == "", "No invented zeroed values for a sensor without zeroing");
+                    else Check(Math.Abs(double.Parse(row[17 + axis], System.Globalization.CultureInfo.InvariantCulture) - (block.Samples[sensor].Values[axis] - original[sensor][axis] - (pass == 2 ? 10 : 0))) < 0.000000001, "Queued CSV samples retain their own per-sensor per-axis offset snapshot");
                 }
             }
         }
@@ -142,8 +144,8 @@ namespace AccelerometerTests
                 Check(session.Snapshot().Samples.All(sample => sample.Values[0] == 1.25f + sample.Sensor), "CSV correction preserves the raw history used for future zeroing");
             }
             string[][] rows = File.ReadAllLines(path).Skip(1).Select(line => line.Split(';')).ToArray();
-            Check(rows.Any(row => row[14] == "") && rows.Any(row => row[14] == "0"), "Zeroing during recording affects subsequent CSV rows without rewriting earlier rows");
-            Check(rows.Where(row => row[14] != "").All(row => row.Skip(14).All(value => double.Parse(value, System.Globalization.CultureInfo.InvariantCulture) == 0)), "Session records zeroed XYZ alongside raw values using a copied offset");
+            Check(rows.Any(row => row[17] == "") && rows.Any(row => row[17] == "0"), "Zeroing during recording affects subsequent CSV rows without rewriting earlier rows");
+            Check(rows.Where(row => row[17] != "").All(row => row.Skip(17).Take(3).All(value => double.Parse(value, System.Globalization.CultureInfo.InvariantCulture) == 0)), "Session records zeroed XYZ alongside raw values using a copied offset");
         }
         static void Reduction()
         {
@@ -205,7 +207,7 @@ namespace AccelerometerTests
             public void Dispose() { Close(); }
             ulong EspNow { get { return (ulong)ClockSync.MonotonicUs; } }
             void Emit(PacketType type, byte[] payload) { incoming.Add(Protocol.Encode(type, sequence++, payload)); }
-            public void Hello() { Emit(PacketType.Hello, Protocol.Payload(w => { w.Write(Boot); w.Write((ushort)200); w.Write((ushort)32); w.Write((byte)15); w.Write((byte)1); w.Write((ushort)12); w.Write(0xAD340001u); })); }
+            public void Hello() { Emit(PacketType.Hello, Protocol.Payload(w => { w.Write(Boot); w.Write((ushort)200); w.Write((ushort)32); w.Write((byte)15); w.Write((byte)1); w.Write((ushort)24); w.Write(0xAD340002u); })); }
             void Samples()
             {
                 ulong time = EspNow;
@@ -214,6 +216,7 @@ namespace AccelerometerTests
                     for (int sensor = 0; sensor < 4; sensor++) {
                         if (index == 4) index += 2;
                         w.Write((byte)sensor); w.Write((byte)1); w.Write(++index); w.Write(time); w.Write(anchorUtc + (long)time - (long)anchorEsp);
+                        w.Write(1.25f + sensor + ValueOffset); w.Write(-2.5f); w.Write(9.80665f);
                         w.Write(1.25f + sensor + ValueOffset); w.Write(-2.5f); w.Write(9.80665f);
                     }
                 })); nextBlock = ClockSync.MonotonicUs + 100000;
@@ -430,6 +433,7 @@ namespace AccelerometerTests
             SetLanguage(file, "menu_tools", "Translated configuration tools");
             SetLanguage(file, "menu_firmware", "Translated firmware maintenance");
             SetLanguage(file, "zeroing", "Translated zero all sensor axes using two seconds of measurements");
+            SetLanguage(file, "use_filtered", "Translated use low-pass filtered acceleration values");
             SetLanguage(file, "max", "Translated warning limit [metres per second squared]");
             SetLanguage(file, "maxmax", "Translated upper warning limit [metres per second squared]");
             SetLanguage(file, "port", "Translated ESP32 serial communication port");
@@ -592,7 +596,9 @@ namespace AccelerometerTests
                             Check(charts.All(c => c.ChartAreas[0].AxisX.Minimum == -seconds && c.ChartAreas[0].AxisX.Maximum == 0), "Slider changes all charts");
                         }
                         var zeroing = Descendants(form).OfType<Button>().Single(c => c.Name == "zeroing");
+                        var filteredValues = Descendants(form).OfType<CheckBox>().Single(c => c.Name == "useFilteredValues");
                         Check(zeroing.Text == language.T("zeroing"), "Zeroing button reads edited Language.ini value");
+                        Check(filteredValues.Text == language.T("use_filtered"), "Filtered-values checkbox reads edited Language.ini value");
                         slider.Value = 1; form.ShowSamples(samples);
                         Check(zeroing.Enabled, "Zeroing available after two seconds even with a one-second chart window");
                         double[][] means = ChartData.ZeroingMeans(samples);
@@ -616,7 +622,7 @@ namespace AccelerometerTests
                             form.Size = size; Application.DoEvents(); form.ShowSamples(samples);
                             var view = new SessionView { Device = new DeviceInfo { SensorMask = 15, Rate = 200 }, Samples = samples, Running = true, Streaming = true, Synchronized = true, Received = 1234567, Missing = 42, DeviceDropped = 17, Rejected = 3, Overruns = 2, RoundTripMs = 1.25, RecordingRequested = true, Recording = true, FilePath = recordingView.FilePath };
                             form.ShowSession(view); form.PerformLayout();
-                            foreach (Control control in Descendants(form).Where(c => c.Name == "maxCaption" || c.Name == "maxmaxCaption" || c.Name == "max" || c.Name == "maxmax")) {
+                            foreach (Control control in Descendants(form).Where(c => c.Name == "maxCaption" || c.Name == "maxmaxCaption" || c.Name == "max" || c.Name == "maxmax" || c.Name == "useFilteredValues")) {
                                 Check(control.Width >= control.PreferredSize.Width && control.Right <= control.Parent.ClientSize.Width && control.Bottom <= control.Parent.ClientSize.Height, "Long translated threshold label and field fit toolbar: " + control.Name);
                                 Point position = form.PointToClient(control.PointToScreen(Point.Empty));
                                 Check(position.X + control.Width <= form.ClientSize.Width && position.Y + control.Height <= form.ClientSize.Height, "Threshold label and field stay inside main window: " + control.Name);
@@ -763,7 +769,7 @@ namespace AccelerometerTests
                         Interlocked.Exchange(ref comState, new ComRecordingState(true, false));
                         Wait(() => { Application.DoEvents(); return !((Session)sessionField.GetValue(form)).Snapshot().Recording; });
                         string[][] correctedRows = File.ReadAllLines(secondAuto.FilePath).Skip(1).Select(line => line.Split(';')).ToArray();
-                        Check(correctedRows.Length > 0 && correctedRows.All(row => row.Skip(14).All(value => value != "" && Math.Abs(double.Parse(value, System.Globalization.CultureInfo.InvariantCulture)) < 0.000001)), "COM auto-zeroed recordings contain corrected XYZ from the first row");
+                        Check(correctedRows.Length > 0 && correctedRows.All(row => row.Skip(17).Take(6).All(value => value != "" && Math.Abs(double.Parse(value, System.Globalization.CultureInfo.InvariantCulture)) < 0.000001)), "COM auto-zeroed recordings contain corrected XYZ from the first row");
                         Check(correctedRows.All(row => double.Parse(row[6], System.Globalization.CultureInfo.InvariantCulture) >= 6.25), "COM recording preserves raw measurements alongside zeroed values");
                         form.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "toolsMenu").DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
                         var dialog = form.OwnedForms.Single(c => c.Name == "accelerometerFirmware");

@@ -218,6 +218,7 @@ Die Dateinamen entsprechen dem Schema der SimHub-Daten:
 | `BootId` | hexadezimale ESP-Sitzungskennung |
 | `Sensor` | `VL`, `VR`, `HL`, `HR` |
 | `X_m_s2`, `Y_m_s2`, `Z_m_s2` | Unveränderte Rohbeschleunigung mit kulturunabhängigem Dezimalpunkt |
+| `X_filtered_m_s2`, `Y_filtered_m_s2`, `Z_filtered_m_s2` | Gefilterte Beschleunigung: Butterworth-Tiefpass 2. Ordnung, 10 Hz bei 200 Hz |
 | `ClockSynchronized` | `1`, wenn der ESP-Zeitanker beim Erfassen gültig war |
 | `FifoOverrun` | `1` bei erkanntem Sensor-FIFO-Datenverlust |
 | `TimestampEstimated` | `1` bei rekonstruiertem/ersetztem Data-Ready-Zeitpunkt |

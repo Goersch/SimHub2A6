@@ -21,6 +21,6 @@ constexpr uint16_t SAMPLE_RATE_HZ = 200;
 constexpr uint8_t ADXL_BW_RATE = 0x0B;  // 200 Hz, normal power, nominal 100 Hz bandwidth
 constexpr uint16_t BLOCK_SAMPLES = 32;
 constexpr uint32_t MAX_BLOCK_AGE_US = 50000;
-constexpr uint32_t CONFIGURATION_ID = 0xAD340001;
+constexpr uint32_t CONFIGURATION_ID = 0xAD340002;
 constexpr float ACCELERATION_SCALE = 0.0039f * 9.80665f;  // full resolution: 3.9 mg/LSB
 static_assert(BLOCK_SAMPLES <= 32, "Protocol limit");

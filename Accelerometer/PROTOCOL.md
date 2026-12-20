@@ -38,7 +38,9 @@ integrity protocol, without authentication or retransmission.
 | 9 `Samples` | ESP -> PC | block header followed by sample records, below |
 
 Profile 1: four ADXL345, IDs 0/1/2/3 = VL/VR/HL/HR. Each supplies its local
-X/Y/Z in m/s². `channels = 12`, `configurationId = 0xAD340001`.
+raw X/Y/Z and additionally filtered X/Y/Z in m/s². `channels = 24`,
+`configurationId = 0xAD340002`. The filter is a 2nd-order Butterworth
+low-pass with 10 Hz cutoff at 200 Hz per sensor axis.
 `sensorMask` bit N indicates a detected sensor N. Firmware announces every
 second and responds to explicit requests. Current configuration: 200 Hz per
 sensor, blockSize 32. The host rejects unsupported profiles and rates above
@@ -82,7 +84,7 @@ five seconds; it does not automatically flash or reconnect a device.
 ## Sample block
 
 Header (12 bytes): bootId:u32, droppedQueueSamples:u32, count:u16, rateHz:u16.
-`count` is 1–32. Each record is exactly **34 bytes**:
+`count` is 1–32. Each record is exactly **46 bytes**:
 
 | Offset in record | Type | Field |
 | --- | --- | --- |
@@ -94,6 +96,9 @@ Header (12 bytes): bootId:u32, droppedQueueSamples:u32, count:u16, rateHz:u16.
 | 22 | f32 | X acceleration, m/s² |
 | 26 | f32 | Y acceleration, m/s² |
 | 30 | f32 | Z acceleration, m/s² |
+| 34 | f32 | filtered X acceleration, m/s² |
+| 38 | f32 | filtered Y acceleration, m/s² |
+| 42 | f32 | filtered Z acceleration, m/s² |
 
 Flags: bit 0 = clock synchronized at acquisition; bit 1 = FIFO overrun detected
 for this sensor batch; bit 2 = estimated/reconstructed timestamp. Other bits
