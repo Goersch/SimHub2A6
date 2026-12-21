@@ -20,7 +20,7 @@ export async function testWebLanguage(root) {
     title:'Localized title with deliberately longer wording', start:'Localized start with deliberately longer wording',
     resume:'Localized resume', storage:'Storage {status} / {free} / {used} / {total}',
     state:'State {state} {path} {sensors}', loss:'Loss {lost} {fifo} {live}',
-    clock:'Clock {time}', unsynced:'No synchronized clock', sd_ready:'Storage ready',
+    clock:'Clock {time}', clock_unavailable:'Localized ESP time unavailable without a current device response', unsynced:'No synchronized clock', sd_ready:'Storage ready',
     recording:'Recording active', port_title:'Localized sensor port {number} with longer wording',
     sd_mounting:'Localized card detection in progress',
     checking_status:'Localized checking status', start_blocked:'Blocked: {reason}',
@@ -134,6 +134,8 @@ export async function testWebLanguage(root) {
   assert.match(measurements,/id="axisX"[^>]*type="checkbox"[^>]*checked/);
   assert.match(measurements,/id="axisY"[^>]*type="checkbox"[^>]*checked/);
   assert.match(measurements,/id="axisZ"[^>]*type="checkbox"[^>]*checked/);
+  assert.match(measurements,/id="pause"[^>]*disabled/);
+  assert.match(measurements,/id="zeroing"[^>]*disabled/);
   assert.match(html, /<form id="downloadSelectionForm" action="\/api\/download" method="post" enctype="text\/plain" target="downloadFrame">/);
   for(let i=0;i<4;i++)assert.equal(ids.get('charts').children[i].children[0].textContent,replacement.port_title.replace('{number}',String(i+1)));
   assert.equal(ids.get('state').textContent,'State Recording active /recordings/test.csv 1111');
@@ -145,15 +147,18 @@ export async function testWebLanguage(root) {
   await ids.get('zeroing').onclick();
   assert.equal(ids.get('zeroed').checked,false);
   assert(commands.some(url=>url==='/api/command?do=zero'));
+  live={...live,zero_collecting:true};await vm.runInContext('pollLive()',context);
   ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
   assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,1);
   ids.get('zeroed').checked=false;await ids.get('zeroed').onchange();
-  live={...live,next:1,samples:[[0,0,10000000,11,0,0,0]],zero_generation:1,zero_collecting:true};
+  live={...live,next:1,samples:[[0,0,10000000,11*0.038245935,0,0,0]],zero_generation:1,zero_collecting:true};
+  await vm.runInContext('pollLive()',context);
   ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
   assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,1);
   ids.get('zeroed').checked=false;await ids.get('zeroed').onchange();
   assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-11*0.038245935)<1e-12);
   live={...live,samples:[],zero_collecting:false,zero_ready:1,zero_offsets:[[10.5,0,0],[0,0,0],[0,0,0],[0,0,0]]};
+  await vm.runInContext('pollLive()',context);
   const originalHistory=vm.runInContext('JSON.stringify(histories)',context);
   ids.get('zeroed').checked=true;ids.get('zeroed').onchange();
   assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,1);
@@ -162,6 +167,7 @@ export async function testWebLanguage(root) {
   assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-11*0.038245935)<1e-12);
   assert.equal(vm.runInContext('JSON.stringify(histories)',context),originalHistory);
   live={...live,zero_generation:2,zero_ready:0,zero_collecting:true,zero_offsets:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]};
+  await vm.runInContext('pollLive()',context);
   assert.equal(vm.runInContext('zeroReady',context),0);
   live={...live,zero_collecting:false};await vm.runInContext('pollLive()',context);
   const fetchBeforeZeroFailure=sandbox.fetch;
@@ -190,7 +196,26 @@ export async function testWebLanguage(root) {
   for(let sensors=0;sensors<16;sensors++){
     status={...readyStatus,recording:false,sensors};await vm.runInContext('pollStatus()',context);
     assert.equal(ids.get('start').disabled,sensors===0);
+    assert.equal(ids.get('pause').disabled,sensors===0);
+    assert.equal(ids.get('zeroing').disabled,sensors===0);
+    await vm.runInContext('pollLive()',context);
+    assert.equal(ids.get('pause').disabled,sensors===0);
+    assert.equal(ids.get('zeroing').disabled,sensors===0);
   }
+  live={...live,zero_collecting:true};await vm.runInContext('pollLive()',context);
+  assert.equal(ids.get('zeroing').disabled,true);
+  assert.equal(ids.get('pause').disabled,false);
+  live={...live,zero_collecting:false};await vm.runInContext('pollLive()',context);
+  assert.equal(ids.get('zeroing').disabled,false);
+  ids.get('pause').onclick();
+  status={...readyStatus,sensors:0};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('pause').disabled,true);
+  assert.equal(ids.get('pause').textContent,replacement.resume);
+  status={...readyStatus,sensors:4};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('pause').disabled,false);
+  assert.equal(ids.get('zeroing').disabled,false);
+  assert.equal(ids.get('pause').textContent,replacement.resume);
+  ids.get('pause').onclick();
   status={...readyStatus,recording:false,sd:'sd_missing'};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('start').disabled,true);
   status=readyStatus;
@@ -200,7 +225,38 @@ export async function testWebLanguage(root) {
   assert.match(ids.get('clock').textContent,/^Clock /);
   assert.equal(ids.get('measurementClock').textContent,ids.get('clock').textContent);
   performanceNow+=2000;intervals[0]();
-  assert.equal(ids.get('measurementClock').textContent,'Clock '+new Date(status.unix_ms+2000).toLocaleString('en'));
+  const reportedClock='Clock '+new Date(status.unix_ms).toLocaleString('en');
+  assert.equal(ids.get('measurementClock').textContent,reportedClock);
+  performanceNow+=1001;intervals[0]();
+  assert.equal(ids.get('measurementClock').textContent,replacement.clock_unavailable);
+  assert.equal(ids.get('clock').textContent,replacement.clock_unavailable);
+  status={...status,unix_ms:status.unix_ms+9000};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('measurementClock').textContent,'Clock '+new Date(status.unix_ms).toLocaleString('en'));
+  const clockFetch=sandbox.fetch;
+  sandbox.fetch=async()=>{throw Error('offline')};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('measurementClock').textContent,replacement.clock_unavailable);
+  sandbox.fetch=clockFetch;await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('measurementClock').textContent,'Clock '+new Date(status.unix_ms).toLocaleString('en'));
+  // A stalled request must expire the clock even before fetch rejects.
+  let resolveStatus;
+  sandbox.fetch=()=>new Promise(resolve=>{resolveStatus=resolve});
+  const pendingStatus=vm.runInContext('pollStatus()',context);
+  performanceNow+=3001;intervals[0]();
+  assert.equal(ids.get('measurementClock').textContent,replacement.clock_unavailable);
+  status={...status,unix_ms:status.unix_ms+7000};
+  resolveStatus({ok:true,json:async()=>status});await pendingStatus;
+  assert.equal(ids.get('measurementClock').textContent,'Clock '+new Date(status.unix_ms).toLocaleString('en'));
+  sandbox.fetch=clockFetch;
+  const synchronizedStatus=status;
+  status={mounting:true};await vm.runInContext('pollStatus()',context);
+  performanceNow+=3001;intervals[0]();
+  assert.equal(ids.get('clock').textContent,replacement.clock_unavailable);
+  status={...synchronizedStatus,synced:false};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('clock').textContent,replacement.unsynced);
+  performanceNow+=3001;intervals[0]();
+  assert.equal(ids.get('clock').textContent,replacement.clock_unavailable);
+  status=synchronizedStatus;await vm.runInContext('pollStatus()',context);
+  vm.runInContext('clearErrors()',context);
   await ids.get('time').onclick();assert(commands.some(url=>/^\/api\/command\?do=time&ms=\d+$/.test(url)));
   ids.get('pause').onclick();assert.equal(ids.get('pause').textContent,replacement.resume);
   ids.get('pause').onclick();assert(drawLabels.includes(replacement.unit));assert(drawLabels.includes(replacement.now));
@@ -213,6 +269,7 @@ export async function testWebLanguage(root) {
   assert.equal(ids.get('fileRows').children[1].children[2].textContent,new Date(Date.UTC(2026,11,14,19,30,0)).toLocaleString('en'));
   assert.equal(ids.get('fileRows').children[2].children[2].textContent,new Date(1700000000000).toLocaleString('en'));
   ids.get('fileFolder').value='logs';await ids.get('fileFolder').onchange();
+  await new Promise(resolve=>setImmediate(resolve));
   assert(requests.includes('/api/files?offset=0&folder=logs'));
   assert.equal(ids.get('fileRows').children[0].children[1].textContent,'boot_ab123456_1234.log');
   assert.equal(ids.get('fileRows').children[0].children[0].children[0].disabled,true);
@@ -225,6 +282,7 @@ export async function testWebLanguage(root) {
   await clickDelete(ids.get('deleteSelected'));
   assert(commands.includes('/api/command?do=delete&name=boot_cd789012_5678.log&folder=logs'));
   ids.get('fileFolder').value='recordings';await ids.get('fileFolder').onchange();
+  await new Promise(resolve=>setImmediate(resolve));
   const normalFetch=sandbox.fetch;
   async function clickDelete(button){
     const operation=button.onclick();await Promise.resolve();
@@ -232,7 +290,7 @@ export async function testWebLanguage(root) {
     ids.get('confirmDeletion').onclick();
     await operation;
   }
-  const firstBox=row.children[0].children[0];
+  const firstBox=ids.get('fileRows').children[0].children[0].children[0];
   assert.equal(firstBox['aria-label'],'Localized select file unsynced_test.csv');
   assert.equal(ids.get('downloadSelected').disabled,true);
   firstBox.checked=true;firstBox.onchange();
@@ -251,6 +309,7 @@ export async function testWebLanguage(root) {
   assert(commands.filter(url=>url.includes('do=delete')).length>=2);
   sandbox.fetch=async url=>url.includes('do=delete')&&url.includes('2026-12-14')
     ?{ok:false,json:async()=>({error:'invalid_file'})}:normalFetch(url);
+  ids.get('selectAll').checked=true;ids.get('selectAll').onchange();
   await clickDelete(ids.get('deleteSelected'));
   assert.equal(ids.get('fileStatus').textContent,'Localized deleted 1, failed 1');
   assert.equal(ids.get('filesError').textContent,replacement.invalid_file);
@@ -294,10 +353,10 @@ export async function testWebLanguage(root) {
   assert.throws(generate,/Unknown web language placeholder in storage/);
   fs.writeFileSync(catalogFile,translated);generate();
   const statusIds=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
-  const requests=[];
+  const statusRequests=[];
   const statusSandbox={...sandbox,window:{devicePixelRatio:1,location:{pathname:'/status'}},
     document:{...sandbox.document,getElementById:id=>statusIds.get(id)},
-    fetch:async url=>{requests.push(url);return {ok:true,json:async()=>status}}};
+    fetch:async url=>{statusRequests.push(url);return {ok:true,json:async()=>status}}};
   const statusContext=vm.createContext(statusSandbox);vm.runInContext(script,statusContext);
   for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
   assert.equal(statusIds.get('statusPage').hidden,false);
@@ -306,8 +365,8 @@ export async function testWebLanguage(root) {
   assert.match(statusIds.get('sd').textContent,/^Storage Storage ready/);
   vm.runInContext('showError({message:"localized status failure",localized:true})',statusContext);
   assert.equal(statusIds.get('error').textContent,'localized status failure');
-  assert(requests.includes('/api/status'));
-  assert(!requests.some(url=>url.startsWith('/api/live')));
+  assert(statusRequests.includes('/api/status'));
+  assert(!statusRequests.some(url=>url.startsWith('/api/live')));
   const fileIds=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
   const fileRequests=[];
   const fileSandbox={...sandbox,window:{devicePixelRatio:1,location:{pathname:'/files'}},

@@ -16,6 +16,8 @@ static_assert(sizeof(WIFI_AP_PASSWORD) >= 9 && sizeof(WIFI_AP_PASSWORD) <= 64,
 #include <SD.h>
 #include <esp_http_server.h>
 #include <esp_timer.h>
+#include <esp_heap_caps.h>
+#include <freertos/idf_additions.h>
 #include <sys/time.h>
 #include <time.h>
 #include <ff.h>
@@ -90,7 +92,8 @@ struct WebSettings {
   bool showZeroed;
   uint8_t axesMask;
 };
-WebSettings webSettings = {10, true, 20000, false, 7};
+constexpr WebSettings DefaultWebSettings = {10, true, 20000, false, 7};
+WebSettings webSettings = DefaultWebSettings;
 bool flushRuntimeLog() {
   if (!runtimeLog) return false;
   if (!fflush(runtimeLog) && !fsync(fileno(runtimeLog))) return true;
@@ -214,7 +217,7 @@ bool writeWebSettingsFile(const WebSettings& settings) {
   return true;
 }
 void loadWebSettings() {
-  WebSettings loaded = {10, true, 20000, false, 7};
+  WebSettings loaded = DefaultWebSettings;
   if (readWebSettingsFile("/sd/settings.ini", loaded) ||
       readWebSettingsFile("/sd/settings.ini.bak", loaded)) {
     webSettings = loaded;
@@ -226,6 +229,7 @@ void loadWebSettings() {
 }
 void mount() {
   if (runtimeLog) { fflush(runtimeLog); fclose(runtimeLog); runtimeLog = nullptr; }
+  webSettings = DefaultWebSettings;
   SD.end(); totalBytes = usedBytes = 0;
   if (!SD.begin(SD_CS, sdSpi, SD_HZ, "/sd", 8, false) || SD.cardType() == CARD_NONE) { sdState = "sd_missing"; return; }
   // SD is the first/only FAT volume in this firmware. Reject FAT12/16/exFAT.
@@ -544,11 +548,6 @@ esp_err_t filesHandler(httpd_req_t* r) {
 }
 esp_err_t settingsHandler(httpd_req_t* r) {
   if (!diskLock(r)) return ESP_OK;
-  if (strcmp(sdState, "sd_ready")) {
-    const char* failure = sdState;
-    xSemaphoreGive(disk);
-    return error(r, "503 Service Unavailable", failure);
-  }
   String out = "{\"window_seconds\":" + String(webSettings.windowSeconds) +
     ",\"auto_y_axis\":" + (webSettings.autoYAxis ? "true" : "false") +
     ",\"y_limit_milli\":" + String(webSettings.yLimitMilli) +
@@ -839,8 +838,11 @@ void network(void*) {
 }
 }
 void begin(uint32_t boot) {
-  bootId = boot; disk = xSemaphoreCreateMutex(); queue = xQueueCreate(QueueSize, sizeof(Sample));
-  runtimeLogQueue = xQueueCreate(256, sizeof(RuntimeLogEntry));
+  bootId = boot; disk = xSemaphoreCreateMutex();
+  // Keep the large recording/log queues out of internal RAM. Wi-Fi and the
+  // HTTP task need internal memory even when PSRAM still has ample free space.
+  queue = xQueueCreateWithCaps(QueueSize, sizeof(Sample), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  runtimeLogQueue = xQueueCreateWithCaps(256, sizeof(RuntimeLogEntry), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!disk || !queue || !runtimeLogQueue) return; // Sensor/USB acquisition remains available.
   runtimeLogRecord("event=boot boot_id=%08lx monotonic_us=%llu free_heap=%u\n",
     (unsigned long)bootId, (unsigned long long)esp_timer_get_time(), (unsigned)ESP.getFreeHeap());

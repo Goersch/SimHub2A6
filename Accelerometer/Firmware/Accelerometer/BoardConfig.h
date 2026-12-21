@@ -10,8 +10,8 @@ constexpr int INT_PINS[4] = {5, 7, 16, 18};  // per sensor: VL VR HL HR
 // Each 74HC32 gate: output_i = GPIO11 OR CS_PINS[i] -> SDA/SDI_i.
 // With active-low CS selected, SDI follows MOSI unchanged; deselected SDI is HIGH.
 // Gate outputs stay separate. GPIO11 remains the normal hardware-SPI MOSI pin.
-constexpr int SD_SCK = 42;
-constexpr int SD_MOSI = 2;
+constexpr int SD_SCK = 2;
+constexpr int SD_MOSI = 42;
 constexpr int SD_MISO = 1;
 constexpr int SD_CS = 41;
 constexpr unsigned SD_HZ = 1000000;  // Conservative transfer clock; card initialization uses 400 kHz.

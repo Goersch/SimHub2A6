@@ -16,8 +16,8 @@ Masse und kurze Leitungen sind besonders bei gleichzeitigem WLAN wichtig.
 | --- | --- | --- |
 | VCC | 3V3 | — |
 | GND | GND | — |
-| CLK / SCK | GPIO 42 | `sck` |
-| DI / MOSI | GPIO 2 | `mosi` |
+| CLK / SCK | GPIO 2 | `sck` |
+| DI / MOSI | GPIO 42 | `mosi` |
 | DO / MISO | GPIO 1 | `miso` |
 | CS | GPIO 41, direkt | `cs` |
 
@@ -48,6 +48,10 @@ Verwendet werden ausschließlich Komponenten des installierten
 **Arduino-ESP32 3.3.12**: WiFi, DNSServer, SPI, SD/FatFs und der ESP-IDF
 HTTP-Server mit asynchronen Downloads. Zusätzliche Arduino-Bibliotheken sind
 nicht erforderlich. Geprüft mit Arduino CLI 1.5.1.
+
+Die großen Aufnahme- und Laufzeitlog-Warteschlangen liegen im PSRAM des
+N16R8-Profils. So bleibt der interne RAM für WLAN und den Webserver frei;
+der PSRAM muss beim Kompilieren wie unten angegeben aktiviert sein.
 
 Im Repository-Hauptverzeichnis:
 
@@ -117,7 +121,9 @@ Sämtliche HTML-, CSS-, JavaScript- und Sprachressourcen liegen im Flash.
 
 Die vier Diagramme heißen Port 1 bis Port 4 und zeigen X/Y/Z in m/s². Automatische oder symmetrische manuelle
 Y-Skalierung und 1/5/10/30/60 Sekunden sind einstellbar. Pausieren friert die
-Darstellung ein; Erfassung und Aufnahme laufen weiter. Die Live-Übertragung hat
+Darstellung ein; Erfassung und Aufnahme laufen weiter. Ohne erkannten Sensor
+sind die Schaltflächen zum Pausieren der Live-Anzeige und zum Nullen deaktiviert.
+Die Live-Übertragung hat
 einen eigenen Ringpuffer von 512 Sensorabtastungen; ein langsamer Browser darf
 Live-Punkte verlieren. Solche Übertragungslücken werden separat angezeigt und
 beeinflussen die SD-Aufnahme nicht. Bis zu zwei Downloads können parallel laufen.
@@ -127,6 +133,10 @@ Beim Öffnen übernimmt der ESP die Clientzeit mittels `Date.now()` und
 `settimeofday()`, sofern noch keine Synchronisierung vorliegt. Der Zeitknopf
 kann sie später korrigieren. Intern gilt UTC, die Anzeige verwendet die lokale
 Clientzeitzone. Vor dem Zeitabgleich erscheint ein eindeutiger Hinweis.
+Die Webanzeige übernimmt nur den zuletzt vom ESP gemeldeten Zeitwert und
+rechnet ihn im Browser nicht weiter. Bei einer fehlgeschlagenen Statusabfrage
+oder nach mehr als drei Sekunden ohne neuen Zeitwert erscheint stattdessen
+ein Hinweis, dass die ESP-Zeit nicht verfügbar ist.
 Dateinamen verwenden UTC. Monotone Mikrosekunden aus `esp_timer_get_time()`
 bleiben von jeder Kalenderzeitkorrektur unberührt. Die Anzeige ist keine
 Garantie für eine physikalische Genauigkeit von einer Mikrosekunde.
@@ -162,6 +172,8 @@ Die beim Start erkannten Sensoren werden für diese Aufnahme festgehalten.
 Fällt einer davon aus, endet die Aufnahme geordnet; anschließend kann mit den
 verbleibenden Sensoren eine neue Aufnahme gestartet werden.
 Ohne SD-Karte funktionieren Messwerterfassung und Weboberfläche ebenfalls.
+Die Webeinstellungen verwenden dann die Firmware-Standardwerte; ohne Karte
+können Änderungen daran nicht gespeichert werden.
 Der Sperrgrund für den Aufnahmestart steht direkt unter den Bedienelementen.
 Die Dateiverwaltung öffnet sich als eigene Seite `/files` und zeigt auch eine
 leere Dateiliste oder Ladefehler ausdrücklich an. „Back“ führt zur Messwertseite

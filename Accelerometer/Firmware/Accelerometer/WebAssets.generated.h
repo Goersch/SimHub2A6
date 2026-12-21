@@ -19,8 +19,8 @@ static const char WEB_PAGE[] PROGMEM = R"WEBRESOURCE(<!doctype html>
 <div id="measurementClock" class="status" data-i18n="unsynced"></div>
 <div class="toolbar">
 <button id="start" data-i18n="start" disabled></button><button id="stop" data-i18n="stop" disabled></button>
-<button id="pause" data-i18n="pause"></button>
-<button id="zeroing" data-i18n="zeroing"></button>
+<button id="pause" data-i18n="pause" disabled></button>
+<button id="zeroing" data-i18n="zeroing" disabled></button>
 <button id="manage" data-i18n="files"></button>
 <a id="statusLink" href="/status" data-i18n="status_link"></a>
 </div>
@@ -54,7 +54,7 @@ static const char WEB_PAGE[] PROGMEM = R"WEBRESOURCE(<!doctype html>
 </div>
 <script>
 'use strict';
-const L={"zeroing":"Zeroing","cancel_delete":"Cancel","show_zeroed":"Show zeroed values","zero_waiting":"Enable zeroed display to determine a zero point over the next two seconds. Every recording determines a new zero point.","zero_collecting":"Determining zero point from two seconds of measurements…","zero_ready":"Zero point ready. Switch between original and zeroed values. Each recording measures a new zero point.","zero_incomplete":"Zeroing was not completed. Select original values or enable zeroed display again to retry.","zero_no_sensors":"At least one sensor must be detected to determine a zero point.","record_zeroing":"Recording – buffering the first two seconds for zeroing","record_zero_incomplete":"Recording stopped before zeroing completed. That log contains RAW data only.","back":"Back","file_folder":"Folder","recordings_folder":"Measurements","logs_folder":"Runtime logs","checking_status":"Checking device status – please wait","start_blocked":"Cannot record: {reason}","files_loading":"Loading files…","files_empty":"No files on this page.","port_title":"Port {number}","sd_mounting":"Detecting SD card – please wait","status_link":"Status and information","measurements_link":"Back to measurements","locale":"en","title":"Accelerometer – standalone data logger","browser_link":"Open measurements in a regular browser","browser_hint":"If the Wi-Fi window stays open, enter http://192.168.4.1 in your browser.","start":"Start recording","stop":"Stop recording","pause":"Pause live display","resume":"Resume live display","sync":"Take Over Browser Time","files":"File management","mount":"Detect SD card again","window":"Visible time range","seconds":"{seconds} seconds","auto_scale":"Automatic Y-axis","limit":"Y-axis ± (m/s²)","axis_x":"X","axis_y":"Y","axis_z":"Z","sensor_vl":"Front left (VL)","sensor_vr":"Front right (VR)","sensor_hl":"Rear left (HL)","sensor_hr":"Rear right (HR)","unit":"m/s²","seconds_ago":"−{seconds} s","now":"now","refresh":"Refresh","file_name":"File","file_date":"Date (local)","file_size":"Size","file_actions":"Actions","previous":"Previous page","next":"Next page","bytes":"{value} MiB","storage":"SD: {status} · Used: {used} · Free: {free} · Total: {total}","state":"Recording: {state} {path}: {sensors}","loss":"Lost sensor samples: {lost} · Samples flagged for FIFO overflow: {fifo} · Live transmission gaps: {live}","clock":"ESP32 system time (local): {time}","unsynced":"Time not synchronized","sd_missing":"No SD card detected","sd_fat32":"FAT32 required – format the card on a PC","sd_error":"SD card error – check the card and connection","sd_full":"SD card full","sd_ready":"SD card ready","idle":"Stopped","recording":"Recording in progress","record_error":"Recording failed – check the SD card","record_full":"Recording stopped – SD card full","sensors_missing":"At least one sensor must be detected to record – any port can be used","busy":"Device busy – please try again","invalid_file":"Invalid or missing file","active_file":"File is currently in use","invalid_request":"Invalid request","usb_active":"USB application connected – web operation disabled","invalid_time":"Invalid time","delete_error":"Could not delete file","request_error":"Request failed","external_error":"Request failed: {error}","download":"Download","delete":"Delete","confirm_delete":"Permanently delete file \"{name}\"?","select_page":"Select files on this page","select_file":"Select {name}","selected_files":"{count} file(s) selected","download_selected":"Download selected","delete_selected":"Delete selected","confirm_delete_selected":"Permanently delete {count} selected files? {names}","deleting_files":"Deleting selected files…","delete_summary":"Deleted: {deleted}. Failed: {failed}.","download_archive":"Archive download requested. Check your browser downloads.","archive_error":"Archive download failed","download_archive_hint":"Selected files are downloaded together as a TAR archive."};
+const L={"zeroing":"Zeroing","cancel_delete":"Cancel","show_zeroed":"Show zeroed values","zero_waiting":"Enable zeroed display to determine a zero point over the next two seconds. Every recording determines a new zero point.","zero_collecting":"Determining zero point from two seconds of measurements…","zero_ready":"Zero point ready. Switch between original and zeroed values. Each recording measures a new zero point.","zero_incomplete":"Zeroing was not completed. Select original values or enable zeroed display again to retry.","zero_no_sensors":"At least one sensor must be detected to determine a zero point.","record_zeroing":"Recording – buffering the first two seconds for zeroing","record_zero_incomplete":"Recording stopped before zeroing completed. That log contains RAW data only.","back":"Back","file_folder":"Folder","recordings_folder":"Measurements","logs_folder":"Runtime logs","checking_status":"Checking device status – please wait","start_blocked":"Cannot record: {reason}","files_loading":"Loading files…","files_empty":"No files on this page.","port_title":"Port {number}","sd_mounting":"Detecting SD card – please wait","status_link":"Status and information","measurements_link":"Back to measurements","locale":"en","title":"Accelerometer – standalone data logger","browser_link":"Open measurements in a regular browser","browser_hint":"If the Wi-Fi window stays open, enter http://192.168.4.1 in your browser.","start":"Start recording","stop":"Stop recording","pause":"Pause live display","resume":"Resume live display","sync":"Take Over Browser Time","files":"File management","mount":"Detect SD card again","window":"Visible time range","seconds":"{seconds} seconds","auto_scale":"Automatic Y-axis","limit":"Y-axis ± (m/s²)","axis_x":"X","axis_y":"Y","axis_z":"Z","sensor_vl":"Front left (VL)","sensor_vr":"Front right (VR)","sensor_hl":"Rear left (HL)","sensor_hr":"Rear right (HR)","unit":"m/s²","seconds_ago":"−{seconds} s","now":"now","refresh":"Refresh","file_name":"File","file_date":"Date (local)","file_size":"Size","file_actions":"Actions","previous":"Previous page","next":"Next page","bytes":"{value} MiB","storage":"SD: {status} · Used: {used} · Free: {free} · Total: {total}","state":"Recording: {state} {path}: {sensors}","loss":"Lost sensor samples: {lost} · Samples flagged for FIFO overflow: {fifo} · Live transmission gaps: {live}","clock":"ESP32 system time (local): {time}","clock_unavailable":"ESP32 time unavailable – no current response from device","unsynced":"Time not synchronized","sd_missing":"No SD card detected","sd_fat32":"FAT32 required – format the card on a PC","sd_error":"SD card error – check the card and connection","sd_full":"SD card full","sd_ready":"SD card ready","idle":"Stopped","recording":"Recording in progress","record_error":"Recording failed – check the SD card","record_full":"Recording stopped – SD card full","sensors_missing":"At least one sensor must be detected to record – any port can be used","busy":"Device busy – please try again","invalid_file":"Invalid or missing file","active_file":"File is currently in use","invalid_request":"Invalid request","usb_active":"USB application connected – web operation disabled","invalid_time":"Invalid time","delete_error":"Could not delete file","request_error":"Request failed","external_error":"Request failed: {error}","download":"Download","delete":"Delete","confirm_delete":"Permanently delete file \"{name}\"?","select_page":"Select files on this page","select_file":"Select {name}","selected_files":"{count} file(s) selected","download_selected":"Download selected","delete_selected":"Delete selected","confirm_delete_selected":"Permanently delete {count} selected files? {names}","deleting_files":"Deleting selected files…","delete_summary":"Deleted: {deleted}. Failed: {failed}.","download_archive":"Archive download requested. Check your browser downloads.","archive_error":"Archive download failed","download_archive_hint":"Selected files are downloaded together as a TAR archive."};
 const t=(key,args={})=>Object.entries(args).reduce((s,[k,v])=>s.split('{'+k+'}').join(String(v)),L[key]||key);
 const $=id=>document.getElementById(id);
 const isStatusPage=window.location.pathname==='/status';
@@ -64,14 +64,15 @@ document.title=t(isFilesPage?'files':'title'); document.documentElement.lang=t('
 document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
 for(const seconds of [1,5,10,30,60]){const o=new Option(t('seconds',{seconds}),String(seconds));$('window').add(o)}$('window').value='10';
 const histories=[[],[],[],[]],charts=[],colors=['#ff8c83','#79e0a1','#7fbaff'];
-let zeroReady=0,zeroOffsets=Array.from({length:4},()=>[0,0,0]),zeroGeneration=0,zeroCollecting=false;
+let sensorMask=0,zeroReady=0,zeroOffsets=Array.from({length:4},()=>[0,0,0]),zeroGeneration=0,zeroCollecting=false;
 let zeroRequestPending=false;
 for(let i=0;isMeasurementPage&&i<4;i++){
  const name=t('port_title',{number:i+1});
  const box=document.createElement('section');box.className='chart';const title=document.createElement('h2');title.textContent=name;box.append(title);
  const canvas=document.createElement('canvas');canvas.setAttribute('aria-label',name);box.append(canvas);$('charts').append(box);charts.push(canvas);
 }
-let after=0,paused=false,liveGaps=0,latest=0,clockMs=0,clockAt=0,clockSynced=false,attemptedSync=false,offset=0,nextOffset=0,fileFolder='recordings';
+let after=0,paused=false,liveGaps=0,latest=0,clockMs=0,clockAt=null,clockSynced=false,attemptedSync=false,offset=0,nextOffset=0,fileFolder='recordings';
+const clockMaxAgeMs=3000;
 let settingsLoaded=false,settingsTimer=null,settingsSaving=false,settingsSavePending=false;
 const selected=new Set(),fileChecks=new Map();let fileBusy=false,fileLoading=false;
 const bytes=n=>t('bytes',{value:(Number(n)/1048576).toLocaleString(t('locale'),{maximumFractionDigits:1})});
@@ -118,6 +119,10 @@ async function loadWebSettings(){
  }catch(e){settingsLoaded=true;showError(e)}
 }
 function clearErrors(){$('error').textContent='';$('filesError').textContent=''}
+function updateSensorControls(){
+ $('pause').disabled=!sensorMask;
+ $('zeroing').disabled=!sensorMask||zeroRequestPending||zeroCollecting;
+}
 async function requestZeroIfNeeded(){
  if(!$('zeroed').checked||zeroReady||zeroCollecting||zeroRequestPending)return;
  zeroRequestPending=true;clearErrors();
@@ -215,7 +220,7 @@ async function pollLive(){
   const data=await api('/api/live?after='+after);after=data.next;if(data.gap)++liveGaps;
   zeroGeneration=data.zero_generation||0;zeroReady=data.zero_ready||0;zeroCollecting=!!data.zero_collecting;
   zeroOffsets=data.zero_offsets||Array.from({length:4},()=>[0,0,0]);
-  $('zeroing').disabled=zeroRequestPending||zeroCollecting;
+  updateSensorControls();
   for(const p of data.samples){histories[p[1]].push(p);latest=Math.max(latest,p[2])}
   for(const data of histories){let n=0;while(n<data.length&&data[n][2]<latest-60e6)++n;if(n)data.splice(0,n);if(data.length>12500)data.splice(0,data.length-12500)}draw();
   received=true;
@@ -237,14 +242,17 @@ async function pollStatus(){
   $('state').textContent=t('state',{state:t(s.state),path:s.path,sensors:s.sensors.toString(2).padStart(4,'0')});
   $('loss').textContent=t('loss',{lost:s.lost,fifo:s.fifo,live:liveGaps});
   $('start').disabled=s.recording||s.sd!=='sd_ready'||!s.sensors;$('stop').disabled=!s.recording;
-  $('zeroing').disabled=!s.sensors||zeroRequestPending||zeroCollecting;
+  sensorMask=s.sensors;updateSensorControls();
   if(!s.synced&&!attemptedSync){attemptedSync=true;await command('time','&if_unsynced=1&ms='+Date.now())}
- }catch(e){showError(e)}finally{setTimeout(pollStatus,1000)}
+ }catch(e){clockAt=null;renderClock();showError(e)}finally{setTimeout(pollStatus,1000)}
 }
 function renderClock(){
- const text=clockSynced?t('clock',{time:new Date(clockMs+performance.now()-clockAt).toLocaleString(t('locale'))}):t('unsynced');
+ // The browser timer only expires old snapshots; it never advances ESP time.
+ const stale=clockAt===null||performance.now()-clockAt>clockMaxAgeMs;
+ const text=stale?t('clock_unavailable'):clockSynced?t('clock',{time:new Date(clockMs).toLocaleString(t('locale'))}):t('unsynced');
  $('clock').textContent=text;$('measurementClock').textContent=text;
 }
+renderClock();
 setInterval(renderClock,250);
 function recordingDate(file){
  if(file.name.startsWith('unsynced_'))return t('unsynced');
