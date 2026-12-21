@@ -1,312 +1,316 @@
-# Autarker ESP32-S3-Datenlogger
+# Standalone ESP32-S3 Data Logger
 
-Die Firmware erweitert das bestehende Profil **ESP32-S3 DevKitC-1 N16R8**
-(16 MB Quad-Flash, 8 MB Octal-PSRAM). Alle vier ADXL345, ihre Register,
-200 Hz je Sensor, ±16 g, Interrupts und die USB-Protokollversion bleiben
-erhalten. Die vorhandene ODER-Gatterschaltung wird nicht verändert.
+The firmware extends the existing **ESP32-S3 DevKitC-1 N16R8** profile
+(16 MB Quad Flash, 8 MB Octal PSRAM). All four ADXL345 sensors, their
+registers, 200 Hz per sensor, ±16 g range, interrupts, and the USB protocol
+version are retained. The existing OR-gate circuit is unchanged.
 
-## Anschluss der microSD-Karte
+## Connecting the microSD card
 
-Ein **3,3-V-kompatibles SPI-microSD-Modul** verwenden; keine 5-V-Signale.
-Die tatsächliche Modulbeschaltung und zusätzliche Verbraucher auf dem Board
-sind vor dem Anschließen zu prüfen. Ausreichende 3,3-V-Versorgung, gemeinsame
-Masse und kurze Leitungen sind besonders bei gleichzeitigem WLAN wichtig.
+Use a **3.3 V-compatible SPI microSD module**; do not use 5 V signals.
+Check the actual module wiring and any additional loads on the board before
+connecting it. A stable 3.3 V supply, common ground, and short wires are
+particularly important when Wi-Fi is active at the same time.
 
-| microSD-Modul | ESP32-S3 | Einstellung `[sd]` |
+| microSD module | ESP32-S3 | `[sd]` setting |
 | --- | --- | --- |
 | VCC | 3V3 | — |
 | GND | GND | — |
 | CLK / SCK | GPIO 2 | `sck` |
 | DI / MOSI | GPIO 42 | `mosi` |
 | DO / MISO | GPIO 1 | `miso` |
-| CS | GPIO 41, direkt | `cs` |
+| CS | GPIO 41, direct | `cs` |
 
-Die SD-Karte nutzt **HSPI**, die Sensoren weiterhin **FSPI** auf
-SCK 12, MISO 13, MOSI 11. CS der Sensoren: 4/6/15/17;
-INT1: 5/7/16/18. SD-CS geht nicht durch ein ODER-Gatter.
-SD-SPI nutzt 1 MHz für Datentransfers. Die Arduino-SD-Bibliothek initialisiert
-die Karte zunächst mit 400 kHz. Der niedrige Datentakt dient als Gegencheck
-bei problematischen Leitungen; er behebt keine falsche Versorgung oder Verdrahtung.
+The SD card uses **HSPI**; the sensors continue to use **FSPI** on
+SCK 12, MISO 13, and MOSI 11. Sensor CS pins: 4/6/15/17;
+INT1 pins: 5/7/16/18. SD-CS does not pass through an OR gate.
+SD-SPI runs at 1 MHz for data transfers. The Arduino SD library initially
+initializes the card at 400 kHz. The low data clock can help diagnose
+problematic wiring; it cannot fix an incorrect power supply or wiring.
 
-Alle vier SD-GPIOs und der Takt stehen in
-[BoardConfig.h](Accelerometer/BoardConfig.h). Es handelt sich um
-**Build-Einstellungen**, nicht um eine Datei auf der SD-Karte. Nach Änderungen
-neu kompilieren und übertragen. Andere Boardvarianten benötigen ein geprüftes
-Boardprofil; deren Verdrahtung wird nicht automatisch erkannt.
+All four SD GPIO pins and the clock are defined in
+[BoardConfig.h](Accelerometer/BoardConfig.h). These are **build settings**,
+not a file on the SD card. Recompile and upload after changing them. Other
+board variants require a verified board profile; their wiring is not detected
+automatically.
 
-**FAT32**, mindestens mit einer 32-GB-Karte testen. FAT12, FAT16 und exFAT
-werden abgelehnt; die Firmware formatiert keine Karte. Standardmäßig gibt es
-keine weitere FAT-Partition im Firmwarebetrieb; die Prüfung nutzt deshalb
-FatFs-Laufwerk `0:`. Bei später zusätzlich gemounteten FAT-Volumes muss diese
-Zuordnung angepasst werden. Karten vor dem Start einsetzen oder bei gestoppter
-Aufnahme über „SD-Karte erneut erkennen“ mounten. Diese Aktion ist während
-Aufnahmen und Downloads gesperrt. Keine Karte im laufenden Schreibbetrieb ziehen.
+Use **FAT32**; testing with a card of at least 32 GB is recommended. FAT12,
+FAT16, and exFAT are rejected; the firmware does not format cards. By default,
+the firmware uses no additional FAT partitions, so the check uses FatFs drive
+`0:`. If additional FAT volumes are mounted later, this mapping must be
+adjusted. Insert cards before startup, or mount one while recording is stopped
+using “Detect SD card again”. This action is disabled during recordings and
+downloads. Do not remove a card while it is being written.
 
-## Kompilieren und starten
+## Building and starting
 
-Verwendet werden ausschließlich Komponenten des installierten
-**Arduino-ESP32 3.3.12**: WiFi, DNSServer, SPI, SD/FatFs und der ESP-IDF
-HTTP-Server mit asynchronen Downloads. Zusätzliche Arduino-Bibliotheken sind
-nicht erforderlich. Geprüft mit Arduino CLI 1.5.1.
+The firmware uses only components included with the installed
+**Arduino-ESP32 3.3.12**: WiFi, DNSServer, SPI, SD/FatFs, and the ESP-IDF
+HTTP server with asynchronous downloads. No additional Arduino libraries are
+required. Verified with Arduino CLI 1.5.1.
 
-Die großen Aufnahme- und Laufzeitlog-Warteschlangen liegen im PSRAM des
-N16R8-Profils. So bleibt der interne RAM für WLAN und den Webserver frei;
-der PSRAM muss beim Kompilieren wie unten angegeben aktiviert sein.
+The large recording and runtime-log queues are stored in PSRAM on the N16R8
+profile. This leaves internal RAM available for Wi-Fi and the web server;
+PSRAM must be enabled when compiling as shown below.
 
-Im Repository-Hauptverzeichnis:
+From the repository root:
 
-Vor dem ersten Firmware-Build die leere Vorlage
-`Accelerometer/Firmware/Accelerometer/WifiSecrets.example.h` nach
-`Accelerometer/Firmware/Accelerometer/WifiSecrets.h` kopieren. In der lokalen
-Datei `WIFI_AP_PASSWORD` auf ein eigenes Passwort mit 8–63 Bytes setzen.
-Eine fehlende Datei oder ein leeres/zu langes/zu kurzes Passwort verhindert
-das Kompilieren; es gibt kein eingebautes Ersatzpasswort. Änderungen an dieser
-Datei werden erst nach erneutem Firmware-Build und Upload auf dem ESP wirksam.
+Before the first firmware build, copy the empty template
+`Accelerometer/Firmware/Accelerometer/WifiSecrets.example.h` to
+`Accelerometer/Firmware/Accelerometer/WifiSecrets.h`. In the local file, set
+`WIFI_AP_PASSWORD` to a custom password of 8–63 bytes. A missing file or an
+empty, too-long, or too-short password prevents compilation; there is no
+built-in fallback password. Changes to this file take effect on the ESP only
+after rebuilding and uploading the firmware.
 
-`WifiSecrets.h` wird durch `.gitignore` vom normalen Commit/Push ausgeschlossen.
-Nur die leere Vorlage gehört ins Repository. Die lokale Datei enthält Klartext
-und darf nicht separat geteilt oder mit `git add -f` hinzugefügt werden.
-Auch kompilierte Firmware und Build-Ausgaben können das Passwort enthalten;
-die Standard-Buildverzeichnisse sind deshalb ebenfalls ignoriert. Für andere
-Buildpfade selbst auf den Ausschluss achten. Dies schützt vor versehentlicher
-Veröffentlichung, nicht vor dem Auslesen der Firmware auf dem Gerät.
-Bereits früher veröffentlichte Passwörter bleiben in der Git-Historie und
-sollten durch ein neues Passwort ersetzt werden.
+`.gitignore` excludes `WifiSecrets.h` from normal commits and pushes. Only the
+empty template belongs in the repository. The local file contains plaintext
+and must not be shared separately or added with `git add -f`. Compiled
+firmware and build outputs may also contain the password, so the standard
+build directories are ignored as well. If you use other build paths, make
+sure they are excluded too. This prevents accidental publication; it does not
+prevent someone from extracting the password from firmware on the device.
+Passwords published previously remain in Git history and should be replaced.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/build.ps1
 ```
 
-Alternativer CLI-Pfad: `-Cli C:/Pfad/arduino-cli.exe`. Das Buildskript erzeugt
-`WebAssets.generated.h` aus WebUi.html und **`INI/Language.ini`, Sektion
-`[AccelerometerWeb]`**. Diese generierte Datei ist für direkte Arduino-IDE-Builds
-eingecheckt;
-vor einem direkten CLI-/IDE-Build nach Konfigurations- oder Sprachänderungen:
+Alternative CLI path: `-Cli C:/Path/arduino-cli.exe`. The build script
+generates `WebAssets.generated.h` from WebUi.html and **`INI/Language.ini`,
+section `[AccelerometerWeb]`**. This generated file is checked in for direct
+Arduino IDE builds. After configuration or language changes, run this before
+a direct CLI/IDE build:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Prepare-Firmware.ps1
 ```
 
-`-Check` prüft die Aktualität ohne Änderungen. Die C#-Funktion **Tools / Firmware**
-führt die Generierung automatisch vor dem Kompilieren aus. Das bestehende
-Profil bleibt:
+`-Check` verifies that generated files are up to date without changing them.
+The C# **Tools / Firmware** feature runs the generator automatically before
+compiling. The existing profile is:
 
 ```text
 esp32:esp32:esp32s3:FlashSize=16M,FlashMode=qio,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,CDCOnBoot=cdc,USBMode=hwcdc
 ```
 
-Für einen USB/UART-Adapter `CDCOnBoot=default` verwenden. Der Build allein
-überträgt nichts. Upload wie bisher über die C#-Anwendung oder explizit mit
-`arduino-cli upload --fqbn ... --port COM... --input-dir ...`.
+For a USB/UART adapter, use `CDCOnBoot=default`. Building alone does not
+upload the firmware. Upload as before through the C# application or explicitly
+with `arduino-cli upload --fqbn ... --port COM... --input-dir ...`.
 
-Nach dem Einschalten WLAN **Accelerometer** und das lokal in
-`WifiSecrets.h` gesetzte Passwort wählen.
-DHCP vergibt Adressen im Netz `192.168.4.0/24`; bis zu vier WLAN-Clients können
-verbunden sein. Die Bedienoberfläche liegt unter **http://192.168.4.1/**.
-Ein Router, PC, Internet, NTP oder externe RTC sind nicht erforderlich.
+After powering on, connect to the **Accelerometer** Wi-Fi network and use the
+password set locally in `WifiSecrets.h`.
+DHCP assigns addresses on `192.168.4.0/24`; up to four Wi-Fi clients can be
+connected. The web interface is at **http://192.168.4.1/**. No router, PC,
+Internet connection, NTP, or external RTC is required.
 
-Die Startseite beginnt direkt mit den Bedienbuttons und Messdiagrammen.
-„Status und Informationen“ öffnet `/status` mit Titel, Browserhinweis,
-ESP32-Systemzeit, SD-/Aufnahmestatus und Verlustzählern. Über
-„Zur Messwertoberfläche“ geht es zurück. Der Seitenwechsel unterbricht keine
-SD-Aufnahme.
+The home page opens directly to the control buttons and measurement charts.
+“Status and information” opens `/status`, which shows the title, browser hint,
+ESP32 system time, SD/recording status, and loss counters. “Back to
+measurements” returns to the measurement page. Changing pages does not
+interrupt an SD recording.
 
-Wildcard-DNS und HTTP-Weiterleitungen bedienen die üblichen
-`hotspot-detect.html`-, `generate_204`- und `connecttest`/`ncsi`-Proben
-sowie unbekannte HTTP-Pfade. Das automatische Öffnen hängt vom Client ab.
-Bei „WLAN ohne Internet“ die Verbindung beibehalten. HTTPS-Adressen können nicht
-transparent umgeleitet werden. Der Browser-Link nutzt ein neues Browserfenster;
-Bleibt das WLAN-Anmeldefenster geöffnet, die IP manuell im Browser eingeben.
-Sämtliche HTML-, CSS-, JavaScript- und Sprachressourcen liegen im Flash.
+Wildcard DNS and HTTP redirects handle the usual
+`hotspot-detect.html`-, `generate_204`-, and `connecttest`/`ncsi` probes, as
+well as unknown HTTP paths. Whether the page opens automatically depends on
+the client. Keep the connection when prompted that Wi-Fi has no Internet
+access. HTTPS addresses cannot be transparently redirected. The browser link
+opens a new browser window; if the Wi-Fi sign-in window stays open, enter the
+IP address manually in a browser. All HTML, CSS, JavaScript, and language
+resources are stored in flash.
 
-Die vier Diagramme heißen Port 1 bis Port 4 und zeigen X/Y/Z in m/s². Automatische oder symmetrische manuelle
-Y-Skalierung und 1/5/10/30/60 Sekunden sind einstellbar. Pausieren friert die
-Darstellung ein; Erfassung und Aufnahme laufen weiter. Ohne erkannten Sensor
-sind die Schaltflächen zum Pausieren der Live-Anzeige und zum Nullen deaktiviert.
-Die Live-Übertragung hat
-einen eigenen Ringpuffer von 512 Sensorabtastungen; ein langsamer Browser darf
-Live-Punkte verlieren. Solche Übertragungslücken werden separat angezeigt und
-beeinflussen die SD-Aufnahme nicht. Bis zu zwei Downloads können parallel laufen.
-Die Dateiliste ist auf 32 Einträge pro Seite begrenzt.
+The four charts are named Port 1 through Port 4 and show X/Y/Z in m/s².
+Automatic or symmetric manual Y-axis scaling and windows of
+1/5/10/30/60 seconds can be selected. Pausing freezes the display; acquisition
+and recording continue. The live-display pause and zeroing buttons are
+disabled when no sensor is detected. Live transmission has its own ring
+buffer of 512 sensor samples; a slow browser may miss live points. These
+transmission gaps are shown separately and do not affect SD recording. Up to
+two downloads can run in parallel. The file list is limited to 32 entries per
+page.
 
-Beim Öffnen übernimmt der ESP die Clientzeit mittels `Date.now()` und
-`settimeofday()`, sofern noch keine Synchronisierung vorliegt. Der Zeitknopf
-kann sie später korrigieren. Intern gilt UTC, die Anzeige verwendet die lokale
-Clientzeitzone. Vor dem Zeitabgleich erscheint ein eindeutiger Hinweis.
-Die Webanzeige übernimmt nur den zuletzt vom ESP gemeldeten Zeitwert und
-rechnet ihn im Browser nicht weiter. Bei einer fehlgeschlagenen Statusabfrage
-oder nach mehr als drei Sekunden ohne neuen Zeitwert erscheint stattdessen
-ein Hinweis, dass die ESP-Zeit nicht verfügbar ist.
-Dateinamen verwenden UTC. Monotone Mikrosekunden aus `esp_timer_get_time()`
-bleiben von jeder Kalenderzeitkorrektur unberührt. Die Anzeige ist keine
-Garantie für eine physikalische Genauigkeit von einer Mikrosekunde.
+When the page opens, the ESP adopts the client time using `Date.now()` and
+`settimeofday()` if it has not yet been synchronized. The time button can
+correct it later. UTC is used internally; the display uses the client's local
+time zone. A clear notice is shown before time synchronization.
+The web display uses only the latest time value reported by the ESP and does
+not continue advancing it in the browser. If a status request fails or no
+new time value arrives for more than three seconds, a notice indicates that
+the ESP time is unavailable.
+File names use UTC. Monotonic microseconds from `esp_timer_get_time()` are
+unaffected by calendar-time corrections. The display does not guarantee
+physical accuracy to one microsecond.
 
-## USB-Vorrang
+## USB priority
 
-Nach dem Start wartet der WLAN-Task zunächst 2,5 Sekunden, damit die C#-App
-den USB-Handshake vor dem Einschalten des Funkmoduls durchführen kann.
-Eine gültige Protokollanfrage der bestehenden C#-App aktiviert USB-Vorrang:
-Eine SD-Aufnahme endet geordnet, Downloads brechen ab, HTTP, DNS und WLAN-AP
-werden abgeschaltet. Die bestehende USB-Erfassung läuft weiter. Ein lediglich
-angestecktes USB-Stromkabel oder ein serielles Terminal deaktiviert das WLAN nicht.
-Ohne laufende SD-Aufnahme löst der Zeitabgleich keinen SD-Abschluss und keine
-Speicherabfrage mehr aus; während USB-Vorrang pausieren die SD-Kartenproben.
+After startup, the Wi-Fi task waits 2.5 seconds so the C# application can
+complete the USB handshake before the radio is enabled.
+A valid protocol request from the existing C# application activates USB
+priority: an SD recording is stopped cleanly, downloads are aborted, and
+HTTP, DNS, and the Wi-Fi AP are shut down. Existing USB acquisition continues.
+A USB power cable or serial terminal alone does not disable Wi-Fi.
+When no SD recording is active, time synchronization no longer triggers an
+SD close or a storage query; SD card probes are paused while USB has priority.
 
-Meldet die serielle Ausgabe `Brownout detector was triggered`, hat der ESP
-einen Versorgungsspannungseinbruch erkannt. USB-Kabel, Spannungsversorgung
-und Versorgung des SD-Moduls prüfen. Die Startverzögerung ersetzt keine stabile
-Versorgung; die Brownout-Erkennung bleibt eingeschaltet.
+If the serial output reports `Brownout detector was triggered`, the ESP has
+detected a supply-voltage drop. Check the USB cable, power supply, and SD
+module supply. The startup delay is not a substitute for a stable supply; the
+brownout detector remains enabled.
 
-Ein reguläres C#-Disconnect sendet `Stop` und gibt den AP sofort wieder frei.
-Bei abruptem App-Abbruch oder Abziehen ohne `Stop` gilt der letzte USB-Zeitanker
-plus zehn Sekunden als Timeout: mit den Standard-PC-Einstellungen etwa
-100 Sekunden nach dem letzten Zeitabgleich, maximal 910 Sekunden bei größter
-konfigurierter Lease. Während eines Downloads kann die Abschaltung zusätzlich
-bis zum zweisekündigen Socket-Timeout dauern. Eine frühere SD-Aufnahme startet
-nach der Rückkehr zum AP nicht selbstständig neu.
+A regular C# disconnect sends `Stop` and immediately makes the AP available
+again. If the application exits abruptly or is unplugged without sending
+`Stop`, the last USB time anchor plus ten seconds is used as the timeout:
+with the default PC settings, about 100 seconds after the last time
+synchronization, or at most 910 seconds with the longest configured lease.
+During a download, shutdown may take up to the two-second socket timeout
+longer. An earlier SD recording does not restart automatically when the AP
+returns.
 
-## CSV und Fehlerverhalten
+## CSV and error handling
 
-Aufnahmen benötigen mindestens einen erkannten Sensor an einem beliebigen Port.
-Die beim Start erkannten Sensoren werden für diese Aufnahme festgehalten.
-Fällt einer davon aus, endet die Aufnahme geordnet; anschließend kann mit den
-verbleibenden Sensoren eine neue Aufnahme gestartet werden.
-Ohne SD-Karte funktionieren Messwerterfassung und Weboberfläche ebenfalls.
-Die Webeinstellungen verwenden dann die Firmware-Standardwerte; ohne Karte
-können Änderungen daran nicht gespeichert werden.
-Der Sperrgrund für den Aufnahmestart steht direkt unter den Bedienelementen.
-Die Dateiverwaltung öffnet sich als eigene Seite `/files` und zeigt auch eine
-leere Dateiliste oder Ladefehler ausdrücklich an. „Back“ führt zur Messwertseite
-zurück. Der Seitenwechsel unterbricht keine Aufnahme; die Dateiseite ruft keine
-Live-Messwerte ab.
+Recordings require at least one detected sensor on any port. The sensors
+detected when recording starts are fixed for that recording. If one of them
+fails, the recording is stopped cleanly; a new recording can then be started
+with the remaining sensors.
+Measurement acquisition and the web interface also work without an SD card.
+In that case, web settings use the firmware defaults; changes cannot be saved
+without a card.
+The reason recording cannot start is shown directly below the controls.
+File management opens as a separate `/files` page and explicitly shows an
+empty file list or loading errors. “Back” returns to the measurement page.
+Changing pages does not interrupt a recording; the file page does not request
+live measurements.
 
-Bei jedem ESP-Start wird auf der SD-Karte unter `/logs/` eine separate,
-eindeutig benannte Laufzeitdatei angelegt. Sie enthält nur wichtige Ereignisse
-wie Boot, Kartenstatus, Sensorerkennung, Zeitabgleich, Aufnahmebeginn/-ende und
-Fehler; einzelne Messwerte werden nicht protokolliert. Die Einträge werden
-gepusht und vom SD-Schreibvorgang ohne Wartung der Mess-Sample-Queue geschrieben.
-Im Dateimanager kann über „Folder“ zwischen den Messaufzeichnungen und
-„Runtime logs“ gewechselt werden. Einzel- und Gruppendownloads sowie Löschen
-funktionieren für beide Ordner; die gerade aktive Logdatei ist geschützt.
-Die Webeinstellungen für Zeitbereich, automatische/manuelle Y-Achse,
-Nullwertanzeige und X/Y/Z-Kanäle stehen in `/settings.ini` auf der SD-Karte
-im Abschnitt `[Web]`. Änderungen werden gespeichert und beim nächsten Öffnen
-der Messwertseite wieder geladen.
-Die Firmware-Weboberfläche ist vollständig auf Englisch, einschließlich Status,
-Fehlern und Bestätigungen. „Detect SD card again“ befindet sich auf der Statusseite.
-Auch „Take Over Browser Time“ befindet sich auf der Statusseite. Die Messwertseite
-zeigt die aktuelle ESP32-Systemzeit in lokaler Zeitzone direkt oberhalb der
-Bedienelemente; ohne erfolgten Zeitabgleich erscheint „Time not synchronized“.
+At every ESP startup, a separate, uniquely named runtime log is created on
+the SD card under `/logs/`. It contains only important events such as boot,
+card status, sensor detection, time synchronization, recording start/stop,
+and errors; individual measurements are not logged. Entries are queued and
+written by the SD task without servicing the measurement-sample queue.
+In the file manager, use “Folder” to switch between measurement recordings
+and “Runtime logs”. Individual and group downloads and deletion work for
+both folders; the currently active log file is protected.
+Web settings for the time range, automatic/manual Y-axis, zeroed display, and
+X/Y/Z channels are stored in `/settings.ini` on the SD card in the `[Web]`
+section. Changes are saved and loaded again the next time the measurement
+page opens.
+The firmware web interface is entirely in English, including status, errors,
+and confirmations. “Detect SD card again” is on the status page.
+“Take Over Browser Time” is also on the status page. The measurement page
+shows the current ESP32 system time in the local time zone directly above
+the controls; before time synchronization it shows “Time not synchronized”.
 
-Checkboxen vor den Dateinamen wählen Dateien aus.
-„Select files on this page“ wählt alle verfügbaren Dateien der aktuellen Seite
-(höchstens 32). Beim Aktualisieren oder Seitenwechsel wird die Auswahl geleert.
-„Delete selected“ bestätigt die konkrete Dateiliste einmalig und meldet anschließend
-Erfolge und Fehlschläge. Aktive Aufnahmedateien sind nicht auswählbar.
-„Download selected“ liefert die Auswahl als unkomprimiertes TAR-Archiv für den
-gewählten Ordner (`recordings.tar` oder `logs.tar`).
-Das Archiv wird mit konstantem RAM-Verbrauch in 4-KiB-Blöcken direkt vom ESP
-gestreamt; der Browser muss die Aufzeichnungen nicht vollständig zwischenspeichern.
-Auf dem PC kann das TAR mit üblichen Archivprogrammen entpackt werden.
-Während des Downloads schützt die Firmware die ausgewählten Dateien vor Löschen
-und erneutem Mounten der Karte. Netzwerk-/Lesefehler beenden die Übertragung
-unvollständig, statt einen erfolgreichen vollständigen Download vorzutäuschen.
+Checkboxes next to file names select files.
+“Select files on this page” selects all available files on the current page
+(up to 32). The selection is cleared when refreshing or changing pages.
+“Delete selected” displays the specific file list for confirmation once,
+then reports successes and failures. Active recording files cannot be
+selected.
+“Download selected” returns the selection as an uncompressed TAR archive for
+the selected folder (`recordings.tar` or `logs.tar`).
+The archive is streamed directly from the ESP in 4 KiB blocks with constant
+RAM usage; the browser does not need to buffer all recordings.
+The TAR can be extracted on a PC with standard archive utilities.
+During a download, the firmware protects the selected files from deletion
+and prevents the card from being remounted. Network or read errors terminate
+the transfer incompletely rather than falsely presenting a truncated
+download as successful.
 
-Dateien liegen unter `/recordings/`, zum Beispiel
-`2026-12-14_19-30-00_s1_0.csv`. Ohne Zeitsynchronisierung enthalten die Namen
-`unsynced`, eine zufällige Bootkennung und monotone Mikrosekunden. Vorhandene
-Dateien werden niemals angehängt oder überschrieben. Vor 2 GiB wird in eine
-weitere Datei mit eigener Kopfzeile gewechselt.
+Files are stored under `/recordings/`, for example
+`2026-12-14_19-30-00_s1_0.csv`. Without time synchronization, names contain
+`unsynced`, a random boot identifier, and monotonic microseconds. Existing
+files are never appended to or overwritten. A new file with its own header
+is started before reaching 2 GiB.
 
-Der CSV-Kommentarheader enthält Magic `ACC4_RAW_CSV_V3`, Unix-Startzeit in
-Mikrosekunden (0 bei fehlendem Abgleich), Synchronisationsstatus, Bootkennung,
-Teilnummer, Sensor- und Achsenzahl, Reihenfolge, aktive Sensormaske
-(`active_sensor_mask`, Bit 0 bis 3 entsprechen Port 1 bis 4), Abtastrate, Messbereich,
-Skalierungsfaktoren, Einheit und monotonen Zeitursprung. Zahlen sind unabhängig
-von der Client-Ländereinstellung mit Dezimalpunkt formatiert.
+The CSV comment header contains the magic value `ACC4_RAW_CSV_V3`, Unix start
+time in microseconds (0 if not synchronized), synchronization status, boot
+identifier, part number, sensor and axis counts, ordering, active sensor mask
+(`active_sensor_mask`, bits 0 through 3 correspond to Ports 1 through 4),
+sample rate, measurement range, scaling factors, unit, and monotonic time
+origin. Numbers use a decimal point regardless of the client locale.
 
-Jede Datenzeile beginnt mit `date_utc` (`DD.MM.YYYY`) und `time_utc`
-(`HH:MM:SS:fff`, drei Millisekundenstellen). Beide Spalten werden aus dem
-UTC-Startzeitanker und dem Zeitstempel des ersten aktiven Ports berechnet und
-bleiben ohne Synchronisierung leer. Danach folgen `relative_us`, zwölf originale
-vorzeichenbehaftete 16-Bit-Rohwerte in Port1/Port2/Port3/Port4- und X/Y/Z-
-Reihenfolge, zusätzlich je Sensor `*_us` und `*_flags` sowie kumulative
-Verlustzähler. Rohwerte werden nicht gerundet, genullt oder aus den USB-Floats
-zurückgerechnet. Die Spalten aller vier
-Ports bleiben erhalten; Werte, Zeitstempel und Flags fehlender Sensoren bleiben
-leer (`missing_sensor_values=empty`), statt erfundene Nullwerte zu enthalten.
-Umrechnung: `raw × 0.0039 g` oder `raw × 0.0039 × 9.80665 m/s²`.
+Each data row begins with `date_utc` (`DD.MM.YYYY`) and `time_utc`
+(`HH:MM:SS:fff`, three millisecond digits). Both columns are calculated from
+the UTC start-time anchor and the timestamp of the first active port; they
+remain empty without synchronization. They are followed by `relative_us`,
+twelve original signed 16-bit raw values in Port1/Port2/Port3/Port4 and
+X/Y/Z order, then `*_us` and `*_flags` for each sensor, and cumulative loss
+counters. Raw values are not rounded, zeroed, or reconstructed from USB
+floats. Columns for all four ports are retained; values, timestamps, and
+flags for missing sensors remain empty (`missing_sensor_values=empty`)
+rather than containing fabricated zeroes.
+Conversion: `raw × 0.0039 g` or `raw × 0.0039 × 9.80665 m/s²`.
 
-Jede neue Aufnahme bestimmt pro aktivem Sensor und Achse einen eigenen festen
-Nullpunkt aus dem arithmetischen Mittel der ersten zwei Sekunden. Das Fenster
-beginnt mit der ersten Sensorabtastung dieser Aufnahme; die Abtastung genau an
-der Zwei-Sekunden-Grenze gehört nicht mehr zum Mittelwert. Die Anfangsdaten werden
-in der vorhandenen Aufnahmequeue gepuffert. Nach dem Abgleich werden auch diese
-RAW-Daten zusammen mit ihren korrigierten Werten geschrieben.
+Each new recording determines a separate fixed zero point for each active
+sensor and axis from the arithmetic mean of the first two seconds. The
+window starts with the first sensor sample in that recording; the sample
+exactly at the two-second boundary is excluded from the mean. Initial data
+are buffered in the existing recording queue. After calibration, these RAW
+data are written along with their corrected values.
 
-Die zwölf zusätzlichen Spalten `*_zeroed_m_s2` enthalten
-`(raw − Mittelwert) × 0.0039 × 9.80665`. Die ursprünglichen RAW-Spalten bleiben
-unverändert. Kommentarzeilen `zero_mean_lsb_port_1` bis `zero_mean_lsb_port_4`
-dokumentieren die Mittelwerte vor den Datenzeilen und in jeder neuen Teildatei.
-Die CSV umfasst damit 35 Spalten. Wird vor Abschluss des Abgleichs gestoppt,
-werden die RAW-Daten gespeichert und die korrigierten Felder bleiben ausdrücklich
-leer; die Oberfläche meldet den unvollständigen Abgleich. Pufferüberläufe werden
-wie bisher im Verlustzähler erfasst.
+The twelve additional `*_zeroed_m_s2` columns contain
+`(raw − mean) × 0.0039 × 9.80665`. The original RAW columns remain unchanged.
+Comment lines `zero_mean_lsb_port_1` through `zero_mean_lsb_port_4` document
+the means before the data rows and in each new part file.
+The CSV therefore has 35 columns. If recording is stopped before calibration
+is complete, RAW data are saved and the corrected fields remain explicitly
+empty; the interface reports that calibration was incomplete. Buffer
+overflows are counted in the loss counter as before.
 
-„Show zeroed values“ schaltet ausschließlich die Web-Diagramme um; die Aufzeichnung
-enthält unabhängig von der Checkbox beide Varianten. Standardmäßig werden die
-Originalwerte angezeigt. Bei gewählter Nullung bleiben Diagramme ohne gültigen
-Nullpunkt während des Abgleichs leer. Liegt noch kein gültiger Nullpunkt vor,
-startet das Einschalten der Checkbox automatisch einen Abgleich über die nächsten
-zwei Sekunden, auch ohne Aufzeichnung und ohne eine Logdatei anzulegen. Erneutes
-Umschalten startet einen laufenden Abgleich nicht neu und verwendet einen bereits
-vorliegenden gültigen Nullpunkt weiter. Mindestens ein Sensor muss erkannt sein.
-Der ESP liefert denselben festen Nullpunkt an alle Browser, auch
-nach einem Seitenwechsel. Ein neuer Aufnahmestart verwirft den bisherigen Nullpunkt
-und startet den Zwei-Sekunden-Abgleich erneut.
+“Show zeroed values” affects only the web charts; recordings contain both
+variants regardless of the checkbox. Original values are displayed by
+default. With zeroing enabled, charts without a valid zero point remain empty
+while calibration is in progress. If no valid zero point exists yet,
+enabling the checkbox automatically starts a two-second calibration, even
+without a recording and without creating a log file. Toggling it again does
+not restart an active calibration and continues to use an existing valid
+zero point. At least one sensor must be detected. The ESP provides the same
+fixed zero point to all browsers, including after a page change. Starting a
+new recording discards the previous zero point and starts the two-second
+calibration again.
 
-Die Sensoren laufen unabhängig: Eine Zeile kombiniert die jeweils nächste
-Abtastung aus jedem aktiven Sensor-FIFO, **keine behauptete simultane Messung**.
-Für präzise Vergleiche die individuellen `*_us` verwenden; `relative_us`
-entspricht dem ersten aktiven Port in der Reihenfolge Port 1 bis 4.
-Flag-Bit 1 kennzeichnet FIFO-Überlauf, Bit 2 geschätzte Zeitstempel.
-Der Zeitpunkt wird wie bisher aus Data-Ready/FIFO hergeleitet.
+The sensors run independently: each row combines the next sample from every
+active sensor FIFO; it does **not** claim that the measurements are
+simultaneous. For precise comparisons, use the individual `*_us` columns;
+`relative_us` corresponds to the first active port in Port 1 through Port 4
+order. Flag bit 1 marks FIFO overflow; bit 2 marks an estimated timestamp.
+As before, timestamps are derived from Data-Ready/FIFO.
 
-Die Erfassung läuft auf Core 1 mit höherer Priorität und wartet weder auf
-Netzwerk noch SD. Ein begrenzter RAM-Puffer für 2.048 Sensorabtastungen
-(etwa 2,56 Sekunden bei vier Sensoren) entkoppelt den SD-Schreibtask auf Core 0.
-Er gruppiert über je 64 zusätzliche FIFO-Plätze und schreibt in 8-KiB-Blöcken;
-spätestens jede Sekunde wird auch ein Teilblock geschrieben und geflusht.
-SD-Dateioperationen teilen sich einen Mutex; Downloads lesen nur jeweils
-4 KiB darunter und geben ihn vor dem Netzwerksenden frei.
+Acquisition runs on Core 1 at higher priority and does not wait for the
+network or SD card. A bounded RAM buffer for 2,048 sensor samples (about
+2.56 seconds at four sensors) decouples the SD writer task on Core 0.
+It groups samples across 64 additional FIFO slots and writes in 8 KiB blocks;
+at least once per second, a partial block is also written and flushed.
+SD file operations share a mutex; downloads read only 4 KiB at a time under
+the lock and release it before sending data over the network.
 
-`lost_samples` zählt nicht in vollständigen CSV-Zeilen gespeicherte
-Sensorabtastungen durch volle RAM-/Gruppierungspuffer und Restgruppen beim Stop.
-Die abschließenden Kommentarzeilen enthalten auch die Stop-Verluste.
-`fifo_flagged_samples` zählt mit Sensor-FIFO-Überlauf markierte Abtastungen;
-die genaue Anzahl zuvor im ADXL verlorener Samples ist hardwarebedingt unbekannt.
-Nach einem SD-Schreibfehler kann die Zahl tatsächlich ungespeicherter Werte
-größer sein als der Pufferverlustzähler; der Fehler wird ausdrücklich angezeigt.
+`lost_samples` counts sensor samples not stored in complete CSV rows because
+of full RAM/grouping buffers and incomplete groups at stop. The final comment
+lines also contain stop losses.
+`fifo_flagged_samples` counts samples marked with sensor FIFO overflow; the
+exact number of samples previously lost in the ADXL is unknown due to
+hardware limitations.
+After an SD write error, the number of values actually not saved may be
+greater than the buffer loss counter; the error is reported explicitly.
 
-Bei voller Karte oder Schreibfehler endet die Aufnahme. Kartenentnahme wird
-beim Schreiben bzw. durch eine zusätzliche Leseprobe alle fünf Sekunden erkannt.
-Nach Kartenwechsel den Mount-Knopf verwenden. Downloads lesen keine vollständige
-Datei in RAM. Aktive Aufnahmedateien sind für Download und Löschen gesperrt;
-während Downloads werden Löschvorgänge abgelehnt. Die Oberfläche verlangt vor
-dem Löschen eine Bestätigung direkt auf der Seite, sowohl bei einzelnen Dateien
-als auch bei einer Auswahl. Sie verwendet keinen nativen Browserdialog und
-funktioniert deshalb auch in WLAN-Anmeldefenstern, die `confirm()` unterdrücken.
-Es werden nur flache, geprüfte CSV-Dateinamen
-akzeptiert. Die HTTP-Bedienung ist für das lokale WPA2-AP-Netz gedacht.
+If the card is full or a write fails, recording stops. Card removal is
+detected during writes or by an additional read probe every five seconds.
+After changing the card, use the mount button. Downloads do not read an
+entire file into RAM. Active recording files are blocked from download and
+deletion; deletion is rejected during downloads. Before deleting, the
+interface asks for confirmation on the page, both for individual files and
+for a selection. It does not use a native browser dialog, so it also works in
+Wi-Fi sign-in windows that suppress `confirm()`.
+Only flat, validated CSV file names are accepted. HTTP controls are intended
+for the local WPA2 AP network.
 
-Ein regulärer Stop leert den RAM-Puffer, flusht und schließt die Datei.
-Ein Stromausfall kann RAM-/Controllerpuffer sowie FAT-Metadaten verlieren;
-ein Flush ist keine Stromausfallsicherung. Stabile Versorgung und geordneter
-Stop sind für wertvolle Messungen erforderlich.
+A regular stop drains the RAM buffer, flushes, and closes the file.
+A power failure can lose RAM/controller buffers and FAT metadata; a flush is
+not protection against power loss. A stable power supply and orderly stop are
+required for valuable measurements.
 
-## Testanleitung
+## Test instructions
 
-Softwareprüfungen vom Repository-Hauptverzeichnis:
+Run software checks from the repository root:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/build.ps1 -Test
@@ -314,51 +318,56 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Prepa
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/build.ps1
 ```
 
-In einer Visual-Studio-Developer-Konsole die nativen Tests mit `/EHsc /std:c++14
-/W4 /WX` kompilieren und ausführen: `Firmware/Tests/WireProtocolTests.cpp`
-und `Firmware/Tests/LoggerFormatTests.cpp`. Zusätzlich prüft
-`Firmware/Tests/ArchiveFormatTests.cpp` die Dateiauswahl, Pfadvalidierung,
-TAR-Header, Größenlimits und Blockgrenzen. Ein optionales Argument ist der Pfad
-eines Testarchivs mit Dateigrößen 0, 1, 511, 512 und 513 Bytes (jeweils ASCII `A`),
-das mit einem unabhängigen TAR-Programm geöffnet werden kann.
-Die Logger-Tests prüfen Int16-Grenzen, RAW- und genullte Spalten, fehlende
-Sensoren und unvollständigen Abgleich sowie individuelle Zeitstempel, große
-monotone Zeitursprünge, Puffergrenzen, verlustbehaftete Sensor-FIFO-Gruppierung,
-die 2-GiB-Grenze und Pfadvalidierung.
-`Firmware/Tests/ZeroingTests.cpp` prüft das Zwei-Sekunden-Fenster, unabhängige
-Sensoren, große Zeitstempel, gebrochene Mittelwerte und Extremwerte.
-Der optionale Sprachtest benötigt Node.js und verwendet das
-tatsächlich generierte JavaScript mit veränderten Sprachwerten:
+In a Visual Studio Developer Command Prompt, compile and run the native tests
+with `/EHsc /std:c++14 /W4 /WX`: `Firmware/Tests/WireProtocolTests.cpp` and
+`Firmware/Tests/LoggerFormatTests.cpp`. `Firmware/Tests/ArchiveFormatTests.cpp`
+also checks file selection, path validation, TAR headers, size limits, and
+block boundaries. An optional argument is the path to a test archive with
+file sizes 0, 1, 511, 512, and 513 bytes (each containing ASCII `A`), which
+can be opened with an independent TAR utility.
+The logger tests cover Int16 limits, RAW and zeroed columns, missing sensors
+and incomplete calibration, individual timestamps, large monotonic time
+jumps, buffer limits, loss-bearing sensor FIFO grouping, the 2 GiB limit,
+and path validation.
+`Firmware/Tests/ZeroingTests.cpp` checks the two-second window, independent
+sensors, large timestamps, fractional means, and extreme values.
+The optional language test requires Node.js and uses the actual generated
+JavaScript with replacement language values:
 
 ```powershell
 node -e "import('./Accelerometer/Firmware/Tests/WebLanguageTests.mjs').then(m=>m.testWebLanguage(process.cwd())).then(console.log)"
 ```
 
-Hardwareabnahme (noch am realen Aufbau durchzuführen):
+Hardware acceptance (still to be performed on the actual setup):
 
-1. Ohne SD und PC einschalten. AP, DHCP und vier Live-Diagramme prüfen.
-   Verschiedene Mobil- und Desktopbrowser inklusive direktem IP-Aufruf testen;
-   zwei bis vier Clients parallel verbinden. Fehlende Uhrzeit und SD prüfen.
-2. FAT32-32-GB-Karte einsetzen, erkennen lassen, Zeitabgleich prüfen. Beim Bewegen
-   jedes Sensors dessen X/Y/Z verfolgen; alle Zeitfenster und Y-Skalierungen testen.
-3. Aufnahme starten, Anzeige pausieren und fortsetzen, Zeit während Aufnahme
-   korrigieren. Aufnahme stoppen, CSV herunterladen: zwölf Integer-Rohwerte,
-   individuelle monotone Zeitstempel und unveränderte Zeitbasis überprüfen.
-4. Bei einer laufenden Aufnahme eine ältere große Datei auf zwei Clients
-   herunterladen. Heap, Sensor-FIFO-Markierungen und Verlustzähler beobachten;
-   aktive Dateien dürfen nicht heruntergeladen oder gelöscht werden.
-5. Dateilöschung abbrechen, dann bestätigen. Speicheranzeige und Listenpagination
-   mit mehr als 32 Dateien prüfen. Volle, fehlende, entfernte und fehlerhafte
-   Karten sowie exFAT prüfen; Web/USB müssen bedienbar bleiben.
-6. Aufnahme länger laufen lassen und CSV-Zeilenzahl mit 200 Hz vergleichen.
-   Für Teilungstest auf einer Testkopie `SplitBytes` vorübergehend reduzieren;
-   alle Teilheader und vollständige Zeilen prüfen. Produktion auf 2 GiB belassen.
-7. Mit C# verbinden: AP verschwindet, SD-Datei schließt, bestehende USB-Charts
-   und PC-Aufnahme funktionieren. Disconnect sowie abrupten Verbindungsverlust
-   mit anschließender AP-Rückkehr prüfen. Beide USB-Buildprofile testen.
-8. Stromausfall nur mit einer entbehrlichen Testkarte simulieren; Dateisystem
-   anschließend am PC prüfen. Pufferverluste und beschädigte FAT sind möglich.
+1. Power on without an SD card or PC. Check the AP, DHCP, and four live
+   charts. Test different mobile and desktop browsers, including direct IP
+   access; connect two to four clients in parallel. Check missing time and
+   SD status.
+2. Insert a FAT32 32 GB card, detect it, and check time synchronization.
+   Move each sensor and follow its X/Y/Z values; test all time windows and
+   Y-axis scales.
+3. Start recording, pause and resume the display, and correct the time during
+   recording. Stop and download a CSV; verify twelve integer raw values,
+   individual monotonic timestamps, and the unchanged time base.
+4. While recording, download an older large file on two clients. Monitor
+   heap, sensor FIFO flags, and loss counters; active files must not be
+   downloadable or deletable.
+5. Cancel a file deletion, then confirm one. Check storage display and list
+   pagination with more than 32 files. Test full, missing, removed, and
+   faulty cards as well as exFAT; the web interface and USB must remain
+   usable.
+6. Run a recording for an extended period and compare CSV row count with
+   200 Hz. For a file-splitting test, temporarily reduce `SplitBytes` in a
+   test copy; verify all part headers and complete rows. Keep production at
+   2 GiB.
+7. Connect using C#: the AP should disappear, the SD file should close, and
+   existing USB charts and PC recording should work. Test disconnect and
+   abrupt connection loss followed by AP recovery. Test both USB build
+   profiles.
+8. Simulate power loss only with a disposable test card; then inspect the
+   file system on a PC. Buffer loss and FAT corruption are possible.
 
-Buildgrößen und tatsächlich durchgeführte Softwareprüfungen werden im
-Änderungsbericht angegeben. Kompilierung ersetzt keine elektrische Prüfung,
-kein Captive-Portal-Test auf den Zielgeräten und keinen SD-Dauertest.
+Build sizes and software checks actually performed are reported in the
+change report. Compilation does not replace electrical checks, captive portal
+testing on target devices, or an extended SD card test.
