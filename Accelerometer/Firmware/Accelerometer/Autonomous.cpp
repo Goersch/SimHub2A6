@@ -45,6 +45,7 @@ Zeroing::Session zeroing;
 Zeroing::Snapshot recordZero;
 std::atomic<bool> displayZeroRequested(false);
 std::atomic<bool> accepting(false), startRequested(false), stopRequested(false), remountRequested(false);
+std::atomic<bool> sensorDetectionRequested(false), sensorDetectionActive(false);
 std::atomic<bool> mounting(true);
 std::atomic<uint32_t> lost(0), fifoFlagged(0);
 // Below: file state is owned by the writer; disk also protects snapshots in HTTP.
@@ -89,7 +90,7 @@ struct WebSettings {
   unsigned windowSeconds;
   bool autoYAxis;
   uint32_t yLimitMilli;
-  bool showZeroed;
+  bool showAngles;
   uint8_t axesMask;
 };
 constexpr WebSettings DefaultWebSettings = {10, true, 20000, false, 7};
@@ -176,8 +177,8 @@ bool readWebSettingsFile(const char* path, WebSettings& settings) {
       settings.autoYAxis = value != 0;
     else if (readSettingNumber(line, "y_limit_milli", value) && value >= 10 && value <= 100000000)
       settings.yLimitMilli = uint32_t(value);
-    else if (readSettingNumber(line, "show_zeroed", value) && (value == 0 || value == 1))
-      settings.showZeroed = value != 0;
+    else if (readSettingNumber(line, "chart_mode", value) && (value == 0 || value == 1))
+      settings.showAngles = value != 0;
     else if (readSettingNumber(line, "axis_x", value) && (value == 0 || value == 1))
       settings.axesMask = uint8_t((settings.axesMask & ~1) | (value ? 1 : 0));
     else if (readSettingNumber(line, "axis_y", value) && (value == 0 || value == 1))
@@ -193,10 +194,10 @@ bool writeWebSettingsFile(const WebSettings& settings) {
   FILE* file = fopen("/sd/settings.ini.tmp", "wb");
   if (!file) return false;
   bool ok = fprintf(file,
-    "[Web]\nwindow_seconds=%u\nauto_y_axis=%u\ny_limit_milli=%lu\nshow_zeroed=%u\n"
+    "[Web]\nwindow_seconds=%u\nauto_y_axis=%u\ny_limit_milli=%lu\nchart_mode=%u\n"
     "axis_x=%u\naxis_y=%u\naxis_z=%u\n",
     settings.windowSeconds, settings.autoYAxis ? 1U : 0U,
-    (unsigned long)settings.yLimitMilli, settings.showZeroed ? 1U : 0U,
+    (unsigned long)settings.yLimitMilli, settings.showAngles ? 1U : 0U,
     settings.axesMask & 1 ? 1U : 0U, settings.axesMask & 2 ? 1U : 0U,
     settings.axesMask & 4 ? 1U : 0U) > 0;
   if (fflush(file) || fsync(fileno(file))) ok = false;
@@ -283,13 +284,14 @@ bool openPart() {
   } while (SD.exists(currentPath));
   recording = fopen(("/sd" + currentPath).c_str(), "wb"); recordingBytes = 0;
   if (!recording) { fail(); return false; }
-  char header[2048];
+  char header[2560];
   int n = snprintf(header, sizeof(header),
-    "# magic=ACC4_RAW_CSV_V3\n# start_unix_us=%lld\n# clock_synchronized=%u\n"
+    "# magic=ACC4_RAW_CSV_V4\n# start_unix_us=%lld\n# clock_synchronized=%u\n"
     "# boot_id=%08lx\n# part=%u\n# sensors=4\n# axes=3\n# sensor_order=Port1,Port2,Port3,Port4\n"
     "# active_sensor_mask=%u\n# missing_sensor_values=empty\n"
     "# sample_rate_hz=%u\n# range_g=16\n# scale_g_per_lsb=0.0039\n# scale_m_s2_per_lsb=%.9f\n"
     "# unit=int16_lsb\n# filtered_unit=m_s2\n# filtered_definition=2nd_order_Butterworth_low_pass_10Hz_200Hz\n"
+    "# angle_unit=degrees\n# angle_definition=atan2(axis,sqrt(other_axes_squared_sum))_from_raw_acceleration\n# angle_zeroing=none\n"
     "# relative_origin_esp_us=%llu\n"
     "# zeroed_unit=m_s2\n# zeroing_window_us=2000000\n# zeroing_reference=recording_start_per_sensor\n# unavailable_zeroed_values=empty\n"
     "# flags=bit1:fifo_overrun;bit2:timestamp_estimated\n"
@@ -304,7 +306,9 @@ bool openPart() {
     "Port1_X_filtered_zeroed_m_s2,Port1_Y_filtered_zeroed_m_s2,Port1_Z_filtered_zeroed_m_s2,"
     "Port2_X_filtered_zeroed_m_s2,Port2_Y_filtered_zeroed_m_s2,Port2_Z_filtered_zeroed_m_s2,"
     "Port3_X_filtered_zeroed_m_s2,Port3_Y_filtered_zeroed_m_s2,Port3_Z_filtered_zeroed_m_s2,"
-    "Port4_X_filtered_zeroed_m_s2,Port4_Y_filtered_zeroed_m_s2,Port4_Z_filtered_zeroed_m_s2\n",
+    "Port4_X_filtered_zeroed_m_s2,Port4_Y_filtered_zeroed_m_s2,Port4_Z_filtered_zeroed_m_s2,"
+    "Port1_X_angle_deg,Port1_Y_angle_deg,Port1_Z_angle_deg,Port2_X_angle_deg,Port2_Y_angle_deg,Port2_Z_angle_deg,"
+    "Port3_X_angle_deg,Port3_Y_angle_deg,Port3_Z_angle_deg,Port4_X_angle_deg,Port4_Y_angle_deg,Port4_Z_angle_deg\n",
     (long long)startUtc, startUtc != 0, (unsigned long)bootId, part - 1, unsigned(assembler.activeMask), SAMPLE_RATE_HZ,
     double(ACCELERATION_SCALE), (unsigned long long)origin);
   if (n <= 0 || size_t(n) >= sizeof(header) || fwrite(header, 1, n, recording) != size_t(n)) { fail(); return false; }
@@ -339,7 +343,7 @@ void consume(const Sample& s) {
   Sample row[4]; uint32_t discarded = 0;
   bool complete = assembler.push(s, row, discarded); lost += discarded;
   if (!complete) return;
-  char line[768]; size_t n = LoggerFormat::row(line, sizeof(line), row, origin, lost, fifoFlagged, assembler.activeMask, &recordZero, startUtc);
+  char line[1536]; size_t n = LoggerFormat::row(line, sizeof(line), row, origin, lost, fifoFlagged, assembler.activeMask, &recordZero, startUtc);
   if (!n) { lost += assembler.sensorCount(); return; }
   if (LoggerFormat::needsSplit(recordingBytes, buffered, n)) {
     if (!writeBuffered()) return;
@@ -476,6 +480,7 @@ esp_err_t statusHandler(httpd_req_t* r) {
   String out = "{\"sd\":\"" + String(sdState) + "\",\"state\":\"" + recordState + "\",\"recording\":" + (accepting ? "true" : "false") +
     ",\"path\":\"" + currentPath + "\",\"total\":" + String((unsigned long long)totalBytes) + ",\"used\":" + String((unsigned long long)usedBytes) +
     ",\"lost\":" + String(lost.load()) + ",\"fifo\":" + String(fifoFlagged.load()) + ",\"sensors\":" + String(mask()) +
+    ",\"sensor_detection\":" + (sensorDetectionInProgress() ? "true" : "false") +
     ",\"synced\":" + (clockReady() ? "true" : "false") + ",\"unix_ms\":" + String((long long)(utcNow() / 1000)) + "}";
   xSemaphoreGive(disk); return json(r, out);
 }
@@ -487,11 +492,11 @@ esp_err_t liveHandler(httpd_req_t* r) {
   if (gap) after = end - HistorySize;
   httpd_resp_set_type(r, "application/json"); httpd_resp_set_hdr(r, "Cache-Control", "no-store");
   portENTER_CRITICAL(&mux);
-  Zeroing::Snapshot zero = zeroing.published; uint32_t generation = zeroing.generation; bool collecting = zeroing.collecting;
+  Zeroing::Snapshot zero = zeroing.published; bool collecting = zeroing.collecting;
   portEXIT_CRITICAL(&mux);
   String intro = "{\"next\":" + String(end) + ",\"gap\":" + (gap ? "true" : "false") +
-    ",\"zero_generation\":" + String(generation) + ",\"zero_collecting\":" + (collecting ? "true" : "false") +
-    ",\"zero_ready\":" + String(zero.readyMask) + ",\"zero_offsets\":[";
+    ",\"zero_collecting\":" + (collecting ? "true" : "false") + ",\"zero_ready\":" + String(zero.readyMask) +
+    ",\"zero_offsets\":[";
   for (unsigned s = 0; s < 4; ++s) {
     if (s) intro += ','; intro += '[';
     for (unsigned a = 0; a < 3; ++a) { if (a) intro += ','; intro += String(zero.offsets[s][a], 12); }
@@ -505,9 +510,10 @@ esp_err_t liveHandler(httpd_req_t* r) {
     portENTER_CRITICAL(&mux); s = history[pos % HistorySize]; portEXIT_CRITICAL(&mux);
     if (s.sequence != pos) continue; // Writer wrapped while a slow client was sending.
     int n = snprintf(batch + used, sizeof(batch) - used,
-      "%s[%lu,%u,%llu,%.9f,%.9f,%.9f,%u]", first ? "" : ",",
+      "%s[%lu,%u,%llu,%.9f,%.9f,%.9f,%u,%.9f,%.9f,%.9f]", first ? "" : ",",
       (unsigned long)s.sequence, s.sensor, (unsigned long long)s.us,
-      double(s.filtered[0]), double(s.filtered[1]), double(s.filtered[2]), s.flags);
+        double(s.filtered[0]), double(s.filtered[1]), double(s.filtered[2]), s.flags,
+        double(s.angles[0]), double(s.angles[1]), double(s.angles[2]));
     used += n; first = false;
     if (used > sizeof(batch) - 128) {
       if (httpd_resp_send_chunk(r, batch, used) != ESP_OK) return ESP_FAIL;
@@ -551,7 +557,7 @@ esp_err_t settingsHandler(httpd_req_t* r) {
   String out = "{\"window_seconds\":" + String(webSettings.windowSeconds) +
     ",\"auto_y_axis\":" + (webSettings.autoYAxis ? "true" : "false") +
     ",\"y_limit_milli\":" + String(webSettings.yLimitMilli) +
-    ",\"show_zeroed\":" + (webSettings.showZeroed ? "true" : "false") +
+    ",\"chart_mode\":" + (webSettings.showAngles ? "1" : "0") +
     ",\"axis_x\":" + (webSettings.axesMask & 1 ? "true" : "false") +
     ",\"axis_y\":" + (webSettings.axesMask & 2 ? "true" : "false") +
     ",\"axis_z\":" + (webSettings.axesMask & 4 ? "true" : "false") + "}";
@@ -712,13 +718,21 @@ esp_err_t commandHandler(httpd_req_t* r) {
   if (httpd_req_get_hdr_value_str(r, "X-Accelerometer", intent, sizeof(intent)) != ESP_OK || strcmp(intent, "1")) return error(r, "403 Forbidden", "invalid_request");
   if (hostPresent()) return error(r, "409 Conflict", "usb_active");
   String command = query(r, "do");
-  if (command == "settings") {
-    long window, autoYAxis, limitMilli, showZeroed, axisX, axisY, axisZ;
+  if (command == "detect_accelerometers") {
+    if (!diskLock(r)) return ESP_OK;
+    bool alreadyRunning = sensorDetectionInProgress();
+    bool blocked = !alreadyRunning && (recording || accepting || downloads || startRequested || mounting || remountRequested);
+    bool requested = alreadyRunning || (!blocked && requestSensorDetection());
+    xSemaphoreGive(disk);
+    if (blocked) return error(r, "409 Conflict", "busy");
+    if (!requested) return error(r, "409 Conflict", "busy");
+  } else if (command == "settings") {
+    long window, autoYAxis, limitMilli, chartMode, axisX, axisY, axisZ;
     if (!parseInteger(query(r, "window_seconds"), window) ||
         (window != 1 && window != 5 && window != 10 && window != 30 && window != 60) ||
         !parseInteger(query(r, "auto_y_axis"), autoYAxis) || (autoYAxis != 0 && autoYAxis != 1) ||
         !parseInteger(query(r, "y_limit_milli"), limitMilli) || limitMilli < 10 || limitMilli > 100000000 ||
-        !parseInteger(query(r, "show_zeroed"), showZeroed) || (showZeroed != 0 && showZeroed != 1) ||
+        !parseInteger(query(r, "chart_mode"), chartMode) || (chartMode != 0 && chartMode != 1) ||
         !parseInteger(query(r, "axis_x"), axisX) || (axisX != 0 && axisX != 1) ||
         !parseInteger(query(r, "axis_y"), axisY) || (axisY != 0 && axisY != 1) ||
         !parseInteger(query(r, "axis_z"), axisZ) || (axisZ != 0 && axisZ != 1))
@@ -729,7 +743,7 @@ esp_err_t commandHandler(httpd_req_t* r) {
       xSemaphoreGive(disk);
       return error(r, "503 Service Unavailable", failure);
     }
-    WebSettings updated = {unsigned(window), autoYAxis != 0, uint32_t(limitMilli), showZeroed != 0,
+    WebSettings updated = {unsigned(window), autoYAxis != 0, uint32_t(limitMilli), chartMode != 0,
       uint8_t((axisX ? 1 : 0) | (axisY ? 2 : 0) | (axisZ ? 4 : 0))};
     if (!writeWebSettingsFile(updated)) {
       xSemaphoreGive(disk);
@@ -751,16 +765,17 @@ esp_err_t commandHandler(httpd_req_t* r) {
     displayZeroRequested = true;
   } else if (command == "start") {
     if (!diskLock(r)) return ESP_OK;
+    if (sensorDetectionInProgress()) { xSemaphoreGive(disk); return error(r, "409 Conflict", "busy"); }
     bool ready = !strcmp(sdState, "sd_ready") && mask() != 0;
-    xSemaphoreGive(disk);
-    if (!ready) return error(r, "409 Conflict", mask() ? "record_error" : "sensors_missing");
+    if (!ready) { xSemaphoreGive(disk); return error(r, "409 Conflict", mask() ? "record_error" : "sensors_missing"); }
     startRequested = true;
+    xSemaphoreGive(disk);
   } else if (command == "stop") { startRequested = false; accepting = false; stopRequested = true; }
   else if (command == "mount") {
     // Repeated clicks during detection join the operation already in progress.
     if (mounting || remountRequested) return json(r, "{\"ok\":true}");
     if (!diskLock(r)) return ESP_OK;
-    bool inUse = recording || downloads || startRequested;
+    bool inUse = recording || downloads || startRequested || sensorDetectionInProgress();
     if (!inUse) remountRequested = true;
     xSemaphoreGive(disk);
     if (inUse) return error(r, "409 Conflict", "busy");
@@ -854,10 +869,25 @@ void sensors(uint8_t value) {
   portENTER_CRITICAL(&mux); sensorMask = value; portEXIT_CRITICAL(&mux);
   runtimeLogRecord("event=sensors mask=%02x\n", value);
 }
-void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], const float filtered[3], uint8_t flags) {
+bool requestSensorDetection() {
+  bool expected = false;
+  if (!sensorDetectionActive.compare_exchange_strong(expected, true)) return false;
+  sensorDetectionRequested = true;
+  runtimeLogRecord("event=sensor_detection_start\n");
+  return true;
+}
+bool takeSensorDetectionRequest() { return sensorDetectionRequested.exchange(false); }
+bool sensorDetectionInProgress() { return sensorDetectionActive.load(); }
+void completeSensorDetection(uint8_t value) {
+  sensors(value);
+  runtimeLogRecord("event=sensor_detection_complete mask=%02x\n", value);
+  sensorDetectionActive = false;
+}
+void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], const float filtered[3], const float angles[3], uint8_t flags) {
   Sample s = {}; s.sensor = sensor; s.us = us; s.flags = flags;
   memcpy(s.raw, raw, sizeof(s.raw));
   memcpy(s.filtered, filtered, sizeof(s.filtered));
+  memcpy(s.angles, angles, sizeof(s.angles));
   portENTER_CRITICAL(&mux);
   zeroing.add(sensor, us, raw);
   s.sequence = sequence; history[sequence++ % HistorySize] = s;

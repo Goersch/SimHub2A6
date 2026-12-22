@@ -22,11 +22,12 @@ particularly important when Wi-Fi is active at the same time.
 | CS | GPIO 41, direct | `cs` |
 
 The SD card uses **HSPI**; the sensors continue to use **FSPI** on
-SCK 12, MISO 13, and MOSI 11. Sensor CS pins: 4/6/15/17;
-INT1 pins: 5/7/16/18. SD-CS does not pass through an OR gate.
-SD-SPI runs at 1 MHz for data transfers. The Arduino SD library initially
-initializes the card at 400 kHz. The low data clock can help diagnose
-problematic wiring; it cannot fix an incorrect power supply or wiring.
+SCK 12, MISO 13, and MOSI 11. Sensor CS pins (VL/VR/HL/HR): 8/7/4/17;
+INT1 pins (VL/VR/HL/HR): 10/9/47/21. SD-CS does not pass through an OR gate.
+SD-SPI runs at 10 MHz for data transfers. The Arduino SD library initially
+initializes the card at 400 kHz. If the card has trouble, a lower data clock
+may help diagnose problematic wiring; it cannot fix an incorrect power
+supply or wiring.
 
 All four SD GPIO pins and the clock are defined in
 [BoardConfig.h](Accelerometer/BoardConfig.h). These are **build settings**,
@@ -109,6 +110,9 @@ The home page opens directly to the control buttons and measurement charts.
 ESP32 system time, SD/recording status, and loss counters. “Back to
 measurements” returns to the measurement page. Changing pages does not
 interrupt an SD recording.
+The status page's “Detect Accelerometer” button rescans all four sensor ports
+and reinitializes detected sensors. Detection is unavailable during recording
+or an SD-card operation.
 
 Wildcard DNS and HTTP redirects handle the usual
 `hotspot-detect.html`-, `generate_204`-, and `connecttest`/`ncsi` probes, as
@@ -189,12 +193,14 @@ written by the SD task without servicing the measurement-sample queue.
 In the file manager, use “Folder” to switch between measurement recordings
 and “Runtime logs”. Individual and group downloads and deletion work for
 both folders; the currently active log file is protected.
-Web settings for the time range, automatic/manual Y-axis, zeroed display, and
-X/Y/Z channels are stored in `/settings.ini` on the SD card in the `[Web]`
-section. Changes are saved and loaded again the next time the measurement
-page opens.
+Web settings for the time range, automatic/manual Y-axis, chart type
+(acceleration or inclination angles), and X/Y/Z channels are stored in
+`/settings.ini` on the SD card in the `[Web]` section. The angle view shows
+the current, unzeroed axis inclinations in degrees; it does not apply the
+acceleration zeroing offsets. Changes are saved and loaded again the next time
+the measurement page opens.
 The firmware web interface is entirely in English, including status, errors,
-and confirmations. “Detect SD card again” is on the status page.
+and confirmations. “Detect Accelerometer” and “Detect SD card again” are on the status page.
 “Take Over Browser Time” is also on the status page. The measurement page
 shows the current ESP32 system time in the local time zone directly above
 the controls; before time synchronization it shows “Time not synchronized”.
@@ -221,12 +227,13 @@ Files are stored under `/recordings/`, for example
 files are never appended to or overwritten. A new file with its own header
 is started before reaching 2 GiB.
 
-The CSV comment header contains the magic value `ACC4_RAW_CSV_V3`, Unix start
+The CSV comment header contains the magic value `ACC4_RAW_CSV_V4`, Unix start
 time in microseconds (0 if not synchronized), synchronization status, boot
 identifier, part number, sensor and axis counts, ordering, active sensor mask
 (`active_sensor_mask`, bits 0 through 3 correspond to Ports 1 through 4),
-sample rate, measurement range, scaling factors, unit, and monotonic time
-origin. Numbers use a decimal point regardless of the client locale.
+sample rate, measurement range, scaling factors, units, angle formula, and
+monotonic time origin. Numbers use a decimal point regardless of the client
+locale.
 
 Each data row begins with `date_utc` (`DD.MM.YYYY`) and `time_utc`
 (`HH:MM:SS:fff`, three millisecond digits). Both columns are calculated from
@@ -239,6 +246,10 @@ floats. Columns for all four ports are retained; values, timestamps, and
 flags for missing sensors remain empty (`missing_sensor_values=empty`)
 rather than containing fabricated zeroes.
 Conversion: `raw × 0.0039 g` or `raw × 0.0039 × 9.80665 m/s²`.
+The final twelve `*_angle_deg` columns contain the three current inclination
+angles for each port, calculated from the raw acceleration vector in degrees.
+They are not zeroed; they describe angles relative to the measured acceleration
+direction and are not Euler angles.
 
 Each new recording determines a separate fixed zero point for each active
 sensor and axis from the arithmetic mean of the first two seconds. The
@@ -251,22 +262,15 @@ The twelve additional `*_zeroed_m_s2` columns contain
 `(raw − mean) × 0.0039 × 9.80665`. The original RAW columns remain unchanged.
 Comment lines `zero_mean_lsb_port_1` through `zero_mean_lsb_port_4` document
 the means before the data rows and in each new part file.
-The CSV therefore has 35 columns. If recording is stopped before calibration
+The CSV therefore has 73 columns. If recording is stopped before calibration
 is complete, RAW data are saved and the corrected fields remain explicitly
 empty; the interface reports that calibration was incomplete. Buffer
 overflows are counted in the loss counter as before.
 
-“Show zeroed values” affects only the web charts; recordings contain both
-variants regardless of the checkbox. Original values are displayed by
-default. With zeroing enabled, charts without a valid zero point remain empty
-while calibration is in progress. If no valid zero point exists yet,
-enabling the checkbox automatically starts a two-second calibration, even
-without a recording and without creating a log file. Toggling it again does
-not restart an active calibration and continues to use an existing valid
-zero point. At least one sensor must be detected. The ESP provides the same
-fixed zero point to all browsers, including after a page change. Starting a
-new recording discards the previous zero point and starts the two-second
-calibration again.
+The web page switches its charts between acceleration in m/s² and the current
+inclination angles in degrees. The separate Zeroing button applies its
+calibration to acceleration charts and recording fields. The angle columns
+and angle chart always use unzeroed values.
 
 The sensors run independently: each row combines the next sample from every
 active sensor FIFO; it does **not** claim that the measurements are

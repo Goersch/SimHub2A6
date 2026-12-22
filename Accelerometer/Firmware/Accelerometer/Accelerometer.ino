@@ -6,6 +6,7 @@
 #include "WireProtocol.h"
 #include "Autonomous.h"
 #include "Filter.h"
+#include "Inclination.h"
 
 #if !defined(CONFIG_IDF_TARGET_ESP32S3)
 #error This wiring profile targets an ESP32-S3.
@@ -18,6 +19,7 @@ struct Measurement {
   int64_t utcUs;
   float xyz[3];
   float filtered[3];
+  float angles[3];
 };
 SPIClass sensorSpi(FSPI);
 QueueHandle_t measurements;
@@ -56,6 +58,26 @@ void writeRegister(int sensor, uint8_t reg, uint8_t value) {
   digitalWrite(CS_PINS[sensor], LOW); sensorSpi.transfer(reg); sensorSpi.transfer(value);
   digitalWrite(CS_PINS[sensor], HIGH); sensorSpi.endTransaction();
 }
+uint8_t scanSensors() {
+  uint8_t found = 0;
+  for (int sensor = 0; sensor < 4; ++sensor) {
+    int sensorType = readRegister(sensor, 0);
+    if (sensorType != 0xE5 && sensorType != 0xE6) continue;
+    writeRegister(sensor, 0x2D, 0); writeRegister(sensor, 0x2E, 0);
+    writeRegister(sensor, 0x31, 0x0B); // full resolution, +/-16 g, four-wire SPI
+    writeRegister(sensor, 0x2C, ADXL_BW_RATE);
+    writeRegister(sensor, 0x38, 0); writeRegister(sensor, 0x38, 0x80); // stream FIFO
+    writeRegister(sensor, 0x2F, 0); // DATA_READY and overrun -> INT1
+    found |= 1 << sensor;
+  }
+  return found;
+}
+void activateSensors(uint8_t mask) {
+  for (int sensor = 0; sensor < 4; ++sensor) if (mask & (1 << sensor)) {
+    attachInterruptArg(INT_PINS[sensor], sensorReady, reinterpret_cast<void*>(intptr_t(sensor)), RISING);
+    writeRegister(sensor, 0x2E, 0x81); writeRegister(sensor, 0x2D, 0x08);
+  }
+}
 void readAxes(int sensor, float* xyz, int16_t* raw) {
   uint8_t data[6];
   sensorSpi.beginTransaction(SPISettings(SPI_HZ, MSBFIRST, SPI_MODE3));
@@ -75,6 +97,20 @@ void acquire(void*) {
     // Poll as a fallback if an interrupt edge was missed. FIFO prevents stale
     // duplicate samples; interrupts provide the first sample's timestamp.
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
+    if (Autonomous::takeSensorDetectionRequest()) {
+      for (int sensor = 0; sensor < 4; ++sensor) detachInterrupt(INT_PINS[sensor]);
+      portENTER_CRITICAL(&stateMux);
+      sensorMask = 0;
+      for (int sensor = 0; sensor < 4; ++sensor) irqTime[sensor] = 0;
+      portEXIT_CRITICAL(&stateMux);
+      Autonomous::sensors(0);
+      for (int sensor = 0; sensor < 4; ++sensor) lastTime[sensor] = 0;
+      sensorFilter.reset();
+      uint8_t found = scanSensors();
+      portENTER_CRITICAL(&stateMux); sensorMask = found; portEXIT_CRITICAL(&stateMux);
+      activateSensors(found);
+      Autonomous::completeSensorDetection(found);
+    }
     for (int sensor = 0; sensor < 4; ++sensor) {
       if (!(sensorMask & (1 << sensor))) continue;
       int sensorType = readRegister(sensor, 0);
@@ -104,9 +140,10 @@ void acquire(void*) {
         sample.flags = (overrun ? 2 : 0) | ((estimated || i > 0 || adjusted) ? 4 : 0);
         int16_t raw[3];
         readAxes(sensor, sample.xyz, raw);
+        Inclination::fromAcceleration(sample.xyz, sample.angles);
         for (int axis = 0; axis < 3; ++axis)
           sample.filtered[axis] = sensorFilter.sensors[sensor].axes[axis].update(sample.xyz[axis]);
-        Autonomous::sample(sensor, sample.espUs, raw, sample.filtered, sample.flags);
+        Autonomous::sample(sensor, sample.espUs, raw, sample.filtered, sample.angles, sample.flags);
         portENTER_CRITICAL(&stateMux);
         if (clockLeaseUntil > uint64_t(esp_timer_get_time())) {
           sample.utcUs = clockUtc + int64_t(sample.espUs) - int64_t(clockEsp); sample.flags |= 1;
@@ -124,7 +161,7 @@ void acquire(void*) {
   }
 }
 void sendPacket(WireProtocol::Type type, const uint8_t* payload, size_t length) {
-  uint8_t frame[12 + 12 + BLOCK_SAMPLES * 46 + 4];
+  uint8_t frame[12 + 12 + BLOCK_SAMPLES * 58 + 4];
   WireProtocol::Writer writer(frame);
   writer.u8('A'); writer.u8('C'); writer.u8('C'); writer.u8('4');
   writer.u8(1); writer.u8(type); writer.u16(length); writer.u32(packetSequence++);
@@ -135,7 +172,7 @@ void sendPacket(WireProtocol::Type type, const uint8_t* payload, size_t length) 
 void hello() {
   uint8_t data[16]; WireProtocol::Writer writer(data);
   writer.u32(bootId); writer.u16(SAMPLE_RATE_HZ); writer.u16(BLOCK_SAMPLES);
-  writer.u8(sensorMask); writer.u8(1); writer.u16(24); writer.u32(CONFIGURATION_ID);
+  writer.u8(sensorMask); writer.u8(2); writer.u16(36); writer.u32(CONFIGURATION_ID);
   sendPacket(WireProtocol::Hello, data, sizeof(data));
 }
 void receiveCommand(WireProtocol::Type type, const uint8_t* data, size_t length) {
@@ -178,24 +215,11 @@ void setup() {
   if (!measurements) { for (;;) delay(1000); }
   for (int i = 0; i < 4; ++i) { pinMode(CS_PINS[i], OUTPUT); digitalWrite(CS_PINS[i], HIGH); pinMode(INT_PINS[i], INPUT); }
   sensorSpi.begin(PIN_SCK, PIN_MISO, PIN_MOSI, -1);
-  // Configure all sensors in standby before enabling measurement.
-  for (int i = 0; i < 4; ++i) {
-    int sensorType = readRegister(i, 0);  
-    if (sensorType != 0xE5 && sensorType != 0xE6) continue;
-    writeRegister(i, 0x2D, 0); writeRegister(i, 0x2E, 0);
-    writeRegister(i, 0x31, 0x0B); // full resolution, +/-16 g, four-wire SPI
-    writeRegister(i, 0x2C, ADXL_BW_RATE);
-    writeRegister(i, 0x38, 0); writeRegister(i, 0x38, 0x80); // stream FIFO
-    writeRegister(i, 0x2F, 0); // DATA_READY and overrun -> INT1
-    sensorMask |= 1 << i;
-  }
+  sensorMask = scanSensors();
   Autonomous::sensors(sensorMask);
   Autonomous::begin(bootId);
   if (xTaskCreatePinnedToCore(acquire, "ADXL345", 4096, nullptr, 3, &acquisitionTask, 1) != pdPASS) { for (;;) delay(1000); }
-  for (int i = 0; i < 4; ++i) if (sensorMask & (1 << i)) {
-    attachInterruptArg(INT_PINS[i], sensorReady, reinterpret_cast<void*>(intptr_t(i)), RISING);
-    writeRegister(i, 0x2E, 0x81); writeRegister(i, 0x2D, 0x08);
-  }
+  activateSensors(sensorMask);
 }
 void loop() {
   // Only loop writes to Serial, so command replies cannot interleave with blocks.
@@ -214,7 +238,7 @@ void loop() {
       ++count;
     }
     if (count && (count == BLOCK_SAMPLES || now - blockStarted >= MAX_BLOCK_AGE_US)) {
-      uint8_t payload[12 + BLOCK_SAMPLES * 46]; WireProtocol::Writer writer(payload);
+      uint8_t payload[12 + BLOCK_SAMPLES * 58]; WireProtocol::Writer writer(payload);
       writer.u32(bootId); writer.u32(lost); writer.u16(count); writer.u16(SAMPLE_RATE_HZ);
       for (int i = 0; i < count; ++i) {
         const Measurement& sample = block[i];
@@ -222,6 +246,7 @@ void loop() {
         writer.u64(sample.espUs); writer.u64(uint64_t(sample.utcUs));
         for (int axis = 0; axis < 3; ++axis) writer.f32(sample.xyz[axis]);
         for (int axis = 0; axis < 3; ++axis) writer.f32(sample.filtered[axis]);
+        for (int axis = 0; axis < 3; ++axis) writer.f32(sample.angles[axis]);
       }
       sendPacket(WireProtocol::Samples, payload, writer.size); count = 0;
     }

@@ -24,5 +24,11 @@ public:
   void reset() { initialized = false; x1 = x2 = y1 = y2 = 0; }
 };
 struct AxisFilter { Biquad axes[3]; };
-struct SensorFilter { AxisFilter sensors[4]; };
+struct SensorFilter {
+  AxisFilter sensors[4];
+  void reset() {
+    for (unsigned sensor = 0; sensor < 4; ++sensor)
+      for (unsigned axis = 0; axis < 3; ++axis) sensors[sensor].axes[axis].reset();
+  }
+};
 }

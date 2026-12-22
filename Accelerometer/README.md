@@ -113,6 +113,11 @@ danach `upload --input-dir` mit demselben Buildverzeichnis.
 
 - **200 Hz je Sensor**, ±16 g, Full Resolution. Werte in **m/s²**, einschließlich
   Erdbeschleunigung. Nominale Umrechnung: `Rohwert × 0,0039 × 9,80665`.
+- Die Firmware berechnet für jede Messung drei Achsen-Neigungswinkel in Grad:
+  `atan2(Achse, sqrt(Quadratsumme der beiden anderen Achsen))`. Es sind
+  Neigungswinkel zum gemessenen Beschleunigungsvektor, keine Eulerwinkel;
+  absolute Gierwinkel sind aus Beschleunigungswerten nicht bestimmbar. Die
+  Winkel werden nicht genullt und stehen in Firmware- und C#-CSV-Dateien.
 - Die vier ADXL345 laufen unabhängig. INT1 erfasst den Data-Ready-Zeitpunkt auf
   der monotonen ESP-Uhr. Die vier Sensoren sind dadurch zeitlich vergleichbar,
   werden aber nicht durch einen gemeinsamen Hardwaretakt gleichzeitig abgetastet.
@@ -219,6 +224,7 @@ Die Dateinamen entsprechen dem Schema der SimHub-Daten:
 | `Sensor` | `VL`, `VR`, `HL`, `HR` |
 | `X_m_s2`, `Y_m_s2`, `Z_m_s2` | Unveränderte Rohbeschleunigung mit kulturunabhängigem Dezimalpunkt |
 | `X_filtered_m_s2`, `Y_filtered_m_s2`, `Z_filtered_m_s2` | Gefilterte Beschleunigung: Butterworth-Tiefpass 2. Ordnung, 10 Hz bei 200 Hz |
+| `X_angle_deg`, `Y_angle_deg`, `Z_angle_deg` | Aktuelle, ungenullte Achsen-Neigungswinkel in Grad |
 | `ClockSynchronized` | `1`, wenn der ESP-Zeitanker beim Erfassen gültig war |
 | `FifoOverrun` | `1` bei erkanntem Sensor-FIFO-Datenverlust |
 | `TimestampEstimated` | `1` bei rekonstruiertem/ersetztem Data-Ready-Zeitpunkt |

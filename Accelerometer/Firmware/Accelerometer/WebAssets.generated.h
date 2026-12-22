@@ -4,15 +4,15 @@
 static const char WEB_PAGE[] PROGMEM = R"WEBRESOURCE(<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title></title><style>
-:root{font:16px system-ui,sans-serif;color:#e5edf6;background:#101924;color-scheme:dark}body{max-width:1400px;margin:auto;padding:16px}h1{font-size:1.6rem}button,select,input{font:inherit;padding:9px;border:1px solid #71859c;border-radius:6px;background:#23364b;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}input{width:7em}input[type=checkbox]{width:auto;margin:0;padding:0;flex:none}a{color:#8ac9ff}#charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:16px}.chart,section{background:#192838;border-radius:10px;padding:12px;margin:12px 0}.chart h2{margin:0;font-size:1.1rem}canvas{width:100%;height:230px;display:block}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.toolbar>*{max-width:100%}.status{line-height:1.7;overflow-wrap:anywhere}#error{color:#ffb7a9;white-space:pre-wrap}table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{text-align:left;padding:9px 5px;border-bottom:1px solid #405267;overflow-wrap:anywhere}table button{padding:5px}#legend span{margin-right:20px}.x{color:#ff8c83}.y{color:#79e0a1}.z{color:#7fbaff}label{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center}#files{overflow-x:auto}[hidden]{display:none!important}.hint{color:#b4c6d9}
+:root{font:16px system-ui,sans-serif;color:#e5edf6;background:#101924;color-scheme:dark}body{max-width:1400px;margin:auto;padding:16px}h1{font-size:1.6rem}button,select,input{font:inherit;padding:9px;border:1px solid #71859c;border-radius:6px;background:#23364b;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}input{width:7em}input[type=checkbox],input[type=radio]{width:auto;margin:0;padding:0;flex:none}a{color:#8ac9ff}#charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:16px}.chart,section{background:#192838;border-radius:10px;padding:12px;margin:12px 0}.chart h2{margin:0;font-size:1.1rem}canvas{width:100%;height:230px;display:block}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.toolbar>*{max-width:100%}.status{line-height:1.7;overflow-wrap:anywhere}#error{color:#ffb7a9;white-space:pre-wrap}table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{text-align:left;padding:9px 5px;border-bottom:1px solid #405267;overflow-wrap:anywhere}table button{padding:5px}#legend span{margin-right:20px}.x{color:#ff8c83}.y{color:#79e0a1}.z{color:#7fbaff}label{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center}fieldset{margin:0;padding:4px 8px;border:1px solid #405267;border-radius:6px}legend{padding:0 4px}#files{overflow-x:auto}[hidden]{display:none!important}.hint{color:#b4c6d9}
 </style></head><body>
 <main id="statusPage" hidden>
 <h1 data-i18n="title"></h1>
 <p><a id="browser" href="http://192.168.4.1/" target="_blank" rel="noopener" data-i18n="browser_link"></a></p>
 <p class="hint" data-i18n="browser_hint"></p>
 <section class="status"><div id="clock"></div><div id="sd"></div><div id="state"></div><div id="loss"></div><div id="error" role="alert"></div></section>
-<button id="mount" data-i18n="mount" disabled></button>
-<button id="time" data-i18n="sync"></button>
+<div class="toolbar"><button id="detectAccelerometers" data-i18n="detect_accelerometers" disabled></button>
+<button id="mount" data-i18n="mount" disabled></button><button id="time" data-i18n="sync"></button></div>
 <p><a id="measurementsLink" href="/" data-i18n="measurements_link"></a></p>
 </main>
 <main id="measurementPage" hidden>
@@ -27,8 +27,11 @@ static const char WEB_PAGE[] PROGMEM = R"WEBRESOURCE(<!doctype html>
 <section class="toolbar">
 <label><span data-i18n="window"></span><select id="window"></select></label>
 <label><input id="auto" type="checkbox" checked><span data-i18n="auto_scale"></span></label>
-<label><span data-i18n="limit"></span><input id="limit" type="number" value="20" min="0.01" max="100000" step="1" disabled></label>
-<label><input id="zeroed" type="checkbox"><span data-i18n="show_zeroed"></span></label>
+<label><span id="limitLabel" data-i18n="limit_acceleration"></span><input id="limit" type="number" value="20" min="0.01" max="100000" step="1" disabled></label>
+<fieldset><legend data-i18n="chart_type"></legend>
+<label><input id="accelerationMode" name="chartMode" type="radio" value="0" checked><span data-i18n="acceleration"></span></label>
+<label><input id="angleMode" name="chartMode" type="radio" value="1"><span data-i18n="angles"></span></label>
+</fieldset>
 <div id="legend">
 <label class="x"><input id="axisX" type="checkbox" checked><span data-i18n="axis_x"></span></label>
 <label class="y"><input id="axisY" type="checkbox" checked><span data-i18n="axis_y"></span></label>
@@ -54,7 +57,7 @@ static const char WEB_PAGE[] PROGMEM = R"WEBRESOURCE(<!doctype html>
 </div>
 <script>
 'use strict';
-const L={"zeroing":"Zeroing","cancel_delete":"Cancel","show_zeroed":"Show zeroed values","zero_waiting":"Enable zeroed display to determine a zero point over the next two seconds. Every recording determines a new zero point.","zero_collecting":"Determining zero point from two seconds of measurements…","zero_ready":"Zero point ready. Switch between original and zeroed values. Each recording measures a new zero point.","zero_incomplete":"Zeroing was not completed. Select original values or enable zeroed display again to retry.","zero_no_sensors":"At least one sensor must be detected to determine a zero point.","record_zeroing":"Recording – buffering the first two seconds for zeroing","record_zero_incomplete":"Recording stopped before zeroing completed. That log contains RAW data only.","back":"Back","file_folder":"Folder","recordings_folder":"Measurements","logs_folder":"Runtime logs","checking_status":"Checking device status – please wait","start_blocked":"Cannot record: {reason}","files_loading":"Loading files…","files_empty":"No files on this page.","port_title":"Port {number}","sd_mounting":"Detecting SD card – please wait","status_link":"Status and information","measurements_link":"Back to measurements","locale":"en","title":"Accelerometer – standalone data logger","browser_link":"Open measurements in a regular browser","browser_hint":"If the Wi-Fi window stays open, enter http://192.168.4.1 in your browser.","start":"Start recording","stop":"Stop recording","pause":"Pause live display","resume":"Resume live display","sync":"Take Over Browser Time","files":"File management","mount":"Detect SD card again","window":"Visible time range","seconds":"{seconds} seconds","auto_scale":"Automatic Y-axis","limit":"Y-axis ± (m/s²)","axis_x":"X","axis_y":"Y","axis_z":"Z","sensor_vl":"Front left (VL)","sensor_vr":"Front right (VR)","sensor_hl":"Rear left (HL)","sensor_hr":"Rear right (HR)","unit":"m/s²","seconds_ago":"−{seconds} s","now":"now","refresh":"Refresh","file_name":"File","file_date":"Date (local)","file_size":"Size","file_actions":"Actions","previous":"Previous page","next":"Next page","bytes":"{value} MiB","storage":"SD: {status} · Used: {used} · Free: {free} · Total: {total}","state":"Recording: {state} {path}: {sensors}","loss":"Lost sensor samples: {lost} · Samples flagged for FIFO overflow: {fifo} · Live transmission gaps: {live}","clock":"ESP32 system time (local): {time}","clock_unavailable":"ESP32 time unavailable – no current response from device","unsynced":"Time not synchronized","sd_missing":"No SD card detected","sd_fat32":"FAT32 required – format the card on a PC","sd_error":"SD card error – check the card and connection","sd_full":"SD card full","sd_ready":"SD card ready","idle":"Stopped","recording":"Recording in progress","record_error":"Recording failed – check the SD card","record_full":"Recording stopped – SD card full","sensors_missing":"At least one sensor must be detected to record – any port can be used","busy":"Device busy – please try again","invalid_file":"Invalid or missing file","active_file":"File is currently in use","invalid_request":"Invalid request","usb_active":"USB application connected – web operation disabled","invalid_time":"Invalid time","delete_error":"Could not delete file","request_error":"Request failed","external_error":"Request failed: {error}","download":"Download","delete":"Delete","confirm_delete":"Permanently delete file \"{name}\"?","select_page":"Select files on this page","select_file":"Select {name}","selected_files":"{count} file(s) selected","download_selected":"Download selected","delete_selected":"Delete selected","confirm_delete_selected":"Permanently delete {count} selected files? {names}","deleting_files":"Deleting selected files…","delete_summary":"Deleted: {deleted}. Failed: {failed}.","download_archive":"Archive download requested. Check your browser downloads.","archive_error":"Archive download failed","download_archive_hint":"Selected files are downloaded together as a TAR archive."};
+const L={"zeroing":"Zeroing","cancel_delete":"Cancel","zero_collecting":"Determining zero point from two seconds of measurements…","zero_no_sensors":"At least one sensor must be detected to determine a zero point.","record_zeroing":"Recording – buffering the first two seconds for zeroing","record_zero_incomplete":"Recording stopped before zeroing completed. That log contains RAW data only.","back":"Back","file_folder":"Folder","recordings_folder":"Measurements","logs_folder":"Runtime logs","checking_status":"Checking device status – please wait","start_blocked":"Cannot record: {reason}","files_loading":"Loading files…","files_empty":"No files on this page.","port_title":"Port {number}","sd_mounting":"Detecting SD card – please wait","status_link":"Status and information","measurements_link":"Back to measurements","detect_accelerometers":"Detect Accelerometer","detecting_accelerometers":"Detecting accelerometers…","locale":"en","title":"Accelerometer – standalone data logger","browser_link":"Open measurements in a regular browser","browser_hint":"If the Wi-Fi window stays open, enter http://192.168.4.1 in your browser.","start":"Start recording","stop":"Stop recording","pause":"Pause live display","resume":"Resume live display","sync":"Take Over Browser Time","files":"File management","mount":"Detect SD card again","window":"Visible time range","seconds":"{seconds} seconds","auto_scale":"Automatic Y-axis","chart_type":"Chart values","acceleration":"Acceleration","angles":"Angles","limit_acceleration":"Y-axis ± (m/s²)","limit_angle":"Y-axis ± (°)","axis_x":"X","axis_y":"Y","axis_z":"Z","sensor_vl":"Front left (VL)","sensor_vr":"Front right (VR)","sensor_hl":"Rear left (HL)","sensor_hr":"Rear right (HR)","unit":"m/s²","angle_unit":"°","seconds_ago":"−{seconds} s","now":"now","refresh":"Refresh","file_name":"File","file_date":"Date (local)","file_size":"Size","file_actions":"Actions","previous":"Previous page","next":"Next page","bytes":"{value} MiB","storage":"SD: {status} · Used: {used} · Free: {free} · Total: {total}","state":"Recording: {state} {path}: {sensors}","loss":"Lost sensor samples: {lost} · Samples flagged for FIFO overflow: {fifo} · Live transmission gaps: {live}","clock":"ESP32 system time (local): {time}","clock_unavailable":"ESP32 time unavailable – no current response from device","unsynced":"Time not synchronized","sd_missing":"No SD card detected","sd_fat32":"FAT32 required – format the card on a PC","sd_error":"SD card error – check the card and connection","sd_full":"SD card full","sd_ready":"SD card ready","idle":"Stopped","recording":"Recording in progress","record_error":"Recording failed – check the SD card","record_full":"Recording stopped – SD card full","sensors_missing":"At least one sensor must be detected to record – any port can be used","busy":"Device busy – please try again","invalid_file":"Invalid or missing file","active_file":"File is currently in use","invalid_request":"Invalid request","usb_active":"USB application connected – web operation disabled","invalid_time":"Invalid time","delete_error":"Could not delete file","request_error":"Request failed","external_error":"Request failed: {error}","download":"Download","delete":"Delete","confirm_delete":"Permanently delete file \"{name}\"?","select_page":"Select files on this page","select_file":"Select {name}","selected_files":"{count} file(s) selected","download_selected":"Download selected","delete_selected":"Delete selected","confirm_delete_selected":"Permanently delete {count} selected files? {names}","deleting_files":"Deleting selected files…","delete_summary":"Deleted: {deleted}. Failed: {failed}.","download_archive":"Archive download requested. Check your browser downloads.","archive_error":"Archive download failed","download_archive_hint":"Selected files are downloaded together as a TAR archive."};
 const t=(key,args={})=>Object.entries(args).reduce((s,[k,v])=>s.split('{'+k+'}').join(String(v)),L[key]||key);
 const $=id=>document.getElementById(id);
 const isStatusPage=window.location.pathname==='/status';
@@ -64,7 +67,7 @@ document.title=t(isFilesPage?'files':'title'); document.documentElement.lang=t('
 document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
 for(const seconds of [1,5,10,30,60]){const o=new Option(t('seconds',{seconds}),String(seconds));$('window').add(o)}$('window').value='10';
 const histories=[[],[],[],[]],charts=[],colors=['#ff8c83','#79e0a1','#7fbaff'];
-let sensorMask=0,zeroReady=0,zeroOffsets=Array.from({length:4},()=>[0,0,0]),zeroGeneration=0,zeroCollecting=false;
+let sensorMask=0,zeroReady=0,zeroOffsets=Array.from({length:4},()=>[0,0,0]),zeroCollecting=false,showAngles=false;
 let zeroRequestPending=false;
 for(let i=0;isMeasurementPage&&i<4;i++){
  const name=t('port_title',{number:i+1});
@@ -86,7 +89,7 @@ function settingsQuery(){
  const limitMilli=Math.round(Number($('limit').value)*1000);
  return '&window_seconds='+encodeURIComponent($('window').value)+
   '&auto_y_axis='+($('auto').checked?1:0)+'&y_limit_milli='+limitMilli+
-  '&show_zeroed='+($('zeroed').checked?1:0)+'&axis_x='+($('axisX').checked?1:0)+
+  '&chart_mode='+($('angleMode').checked?1:0)+'&axis_x='+($('axisX').checked?1:0)+
   '&axis_y='+($('axisY').checked?1:0)+'&axis_z='+($('axisZ').checked?1:0);
 }
 function saveSettings(){
@@ -113,7 +116,8 @@ async function loadWebSettings(){
   $('window').value=String(s.window_seconds);
   $('auto').checked=!!s.auto_y_axis;
   $('limit').value=String(s.y_limit_milli/1000);$('limit').disabled=$('auto').checked;
-  $('zeroed').checked=!!s.show_zeroed;
+  $('angleMode').checked=Number(s.chart_mode)===1;$('accelerationMode').checked=!$('angleMode').checked;
+  showAngles=$('angleMode').checked;$('limitLabel').textContent=t(showAngles?'limit_angle':'limit_acceleration');
   $('axisX').checked=!!s.axis_x;$('axisY').checked=!!s.axis_y;$('axisZ').checked=!!s.axis_z;
   settingsLoaded=true;draw();
  }catch(e){settingsLoaded=true;showError(e)}
@@ -122,11 +126,6 @@ function clearErrors(){$('error').textContent='';$('filesError').textContent=''}
 function updateSensorControls(){
  $('pause').disabled=!sensorMask;
  $('zeroing').disabled=!sensorMask||zeroRequestPending||zeroCollecting;
-}
-async function requestZeroIfNeeded(){
- if(!$('zeroed').checked||zeroReady||zeroCollecting||zeroRequestPending)return;
- zeroRequestPending=true;clearErrors();
- try{await command('zero')}catch(e){$('zeroed').checked=false;showError(e);queueSettingsSave()}finally{zeroRequestPending=false}
 }
 function action(id,fn){$(id).onclick=async()=>{try{clearErrors();await fn()}catch(e){showError(e)}}}
 function confirmDelete(message){
@@ -171,6 +170,7 @@ $('downloadFrame').onload=()=>{
  try{const text=$('downloadFrame').contentDocument.body.textContent;if(!text)return;const data=JSON.parse(text);if(data.error){const e=Error(L[data.error]?t(data.error):t('archive_error'));e.localized=true;showError(e)}}catch(e){showError(e)}
 };
 action('start',()=>command('start'));action('stop',()=>command('stop'));action('mount',()=>command('mount'));
+action('detectAccelerometers',()=>command('detect_accelerometers'));
 action('time',()=>command('time','&ms='+Date.now()));
 $('manage').onclick=()=>{window.location.href='/files'};
 $('filesBack').onclick=()=>{window.location.href='/'};
@@ -183,17 +183,17 @@ $('zeroing').onclick=async()=>{
  try{await command('zero')}catch(e){showError(e)}finally{zeroRequestPending=false}
 };
 $('auto').onchange=()=>{$('limit').disabled=$('auto').checked;draw();queueSettingsSave()};
+$('accelerationMode').onchange=()=>{showAngles=false;$('limitLabel').textContent=t('limit_acceleration');draw();queueSettingsSave()};
+$('angleMode').onchange=()=>{showAngles=true;$('limitLabel').textContent=t('limit_angle');draw();queueSettingsSave()};
 $('limit').onchange=()=>{draw();queueSettingsSave()};
 $('window').onchange=()=>{draw();queueSettingsSave()};
 $('axisX').onchange=()=>{draw();queueSettingsSave()};
 $('axisY').onchange=()=>{draw();queueSettingsSave()};
 $('axisZ').onchange=()=>{draw();queueSettingsSave()};
-$('zeroed').onchange=async()=>{
- await requestZeroIfNeeded();
- draw();
- queueSettingsSave();
-};
-function valueForPlot(point,axis){return point[axis+3]-($('zeroed').checked?zeroOffsets[point[1]][axis]*0.038245935:0)}
+function valueForPlot(point,axis){
+ const value=point[axis+(showAngles?7:3)];
+ return showAngles||!(zeroReady&(1<<point[1]))?value:value-zeroOffsets[point[1]][axis]*0.038245935;
+}
 function draw(){
  if(paused||!isMeasurementPage)return;
  const span=Number($('window').value)*1e6,end=latest,start=end-span;
@@ -201,10 +201,10 @@ function draw(){
   const ratio=window.devicePixelRatio||1,w=canvas.clientWidth,h=230;canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
   const c=canvas.getContext('2d');c.scale(ratio,ratio);const left=56,right=w-12,top=16,bottom=h-28;
   let bound=Number($('limit').value);if(!Number.isFinite(bound)||bound<=0)bound=20;
-  const data=$('zeroed').checked&&!(zeroReady&(1<<s))?[]:histories[s];const selectedAxes=[$('axisX').checked, $('axisY').checked, $('axisZ').checked];if($('auto').checked){bound=1;for(const p of data)if(p[2]>=start)for(let a=0;a<3;a++)if(selectedAxes[a])bound=Math.max(bound,Math.abs(valueForPlot(p,a)));bound*=1.1}
+  const data=histories[s];const selectedAxes=[$('axisX').checked, $('axisY').checked, $('axisZ').checked];if($('auto').checked){bound=1;for(const p of data)if(p[2]>=start)for(let a=0;a<3;a++)if(selectedAxes[a])bound=Math.max(bound,Math.abs(valueForPlot(p,a)));bound*=1.1}
   c.font='12px system-ui';c.fillStyle='#b4c6d9';c.strokeStyle='#405267';
   for(let i=0;i<5;i++){const y=top+(bottom-top)*i/4;c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.fillText((bound*(1-i/2)).toFixed(1),0,y+4)}
-  c.textAlign='right';c.fillText(t('unit'),right,10);c.textAlign='left';c.fillText(t('seconds_ago',{seconds:$('window').value}),left,h-8);c.textAlign='right';c.fillText(t('now'),right,h-8);c.textAlign='left';
+  c.textAlign='right';c.fillText(t(showAngles?'angle_unit':'unit'),right,10);c.textAlign='left';c.fillText(t('seconds_ago',{seconds:$('window').value}),left,h-8);c.textAlign='right';c.fillText(t('now'),right,h-8);c.textAlign='left';
   for(let a=0;a<3;a++){if(!selectedAxes[a])continue;
    c.beginPath();c.strokeStyle=colors[a];let previous=0;
    for(const p of data){if(p[2]<start)continue;const x=left+(p[2]-start)/span*(right-left),y=top+(bound-valueForPlot(p,a))/(2*bound)*(bottom-top);
@@ -218,8 +218,7 @@ async function pollLive(){
  let received=false;
  try{
   const data=await api('/api/live?after='+after);after=data.next;if(data.gap)++liveGaps;
-  zeroGeneration=data.zero_generation||0;zeroReady=data.zero_ready||0;zeroCollecting=!!data.zero_collecting;
-  zeroOffsets=data.zero_offsets||Array.from({length:4},()=>[0,0,0]);
+  zeroReady=data.zero_ready||0;zeroOffsets=data.zero_offsets||zeroOffsets;zeroCollecting=!!data.zero_collecting;
   updateSensorControls();
   for(const p of data.samples){histories[p[1]].push(p);latest=Math.max(latest,p[2])}
   for(const data of histories){let n=0;while(n<data.length&&data[n][2]<latest-60e6)++n;if(n)data.splice(0,n);if(data.length>12500)data.splice(0,data.length-12500)}draw();
@@ -229,12 +228,15 @@ async function pollLive(){
 }
 async function initializeMeasurement(){
  await loadWebSettings();
- if(await pollLive())await requestZeroIfNeeded();
+ await pollLive();
 }
 async function pollStatus(){
  try{
   const s=await api('/api/status');
-  $('mount').disabled=!!s.mounting||!!s.recording;
+  const detecting=!!s.sensor_detection;
+  $('detectAccelerometers').textContent=t(detecting?'detecting_accelerometers':'detect_accelerometers');
+  $('detectAccelerometers').disabled=!!s.mounting||!!s.recording||detecting;
+  $('mount').disabled=!!s.mounting||!!s.recording||detecting;
   if(s.mounting){$('sd').textContent=t('sd_mounting');$('start').disabled=true;return}
   clockMs=s.unix_ms;clockAt=performance.now();clockSynced=s.synced;
   renderClock();

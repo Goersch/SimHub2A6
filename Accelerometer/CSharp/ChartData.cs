@@ -32,12 +32,13 @@ namespace SimHub2SimRig.Accelerometer
 
         // Keep both extrema per time bucket, in chronological order, so a
         // long window does not erase short acceleration peaks.
-        public static PlotPoint[] Reduce(Sample[] samples, int sensor, int axis, ulong newest, int seconds, int pixels, bool filtered = false)
+        public static PlotPoint[] Reduce(Sample[] samples, int sensor, int axis, ulong newest, int seconds, int pixels, bool filtered = false, bool angles = false)
         {
             ulong start = newest > (ulong)seconds * 1000000 ? newest - (ulong)seconds * 1000000 : 0;
             Sample[] visible = samples.Where(s => s.Sensor == sensor && s.EspUs >= start && s.EspUs <= newest).OrderBy(s => s.EspUs).ToArray();
             var points = new List<PlotPoint>();
             if (visible.Length == 0) return points.ToArray();
+            Func<Sample, float> value = sample => angles ? sample.Angles[axis] : filtered ? sample.FilteredValues[axis] : sample.Values[axis];
             int buckets = Math.Max(1, pixels / 2), at = 0;
             while (at < visible.Length)
             {
@@ -46,9 +47,9 @@ namespace SimHub2SimRig.Accelerometer
                 bool gap = false;
                 while (at < visible.Length && (long)((visible[at].EspUs - start) * (ulong)buckets / ((ulong)seconds * 1000000 + 1)) == bucket)
                 {
-                    float selected = filtered ? visible[at].FilteredValues[axis] : visible[at].Values[axis];
-                    if (selected < (filtered ? visible[min].FilteredValues[axis] : visible[min].Values[axis])) min = at;
-                    if (selected > (filtered ? visible[max].FilteredValues[axis] : visible[max].Values[axis])) max = at;
+                    float selected = value(visible[at]);
+                    if (selected < value(visible[min])) min = at;
+                    if (selected > value(visible[max])) max = at;
                     gap |= (visible[at].Flags & 2) != 0; at++;
                 }
                 // A missing sensor interval breaks the curve instead of
@@ -56,8 +57,8 @@ namespace SimHub2SimRig.Accelerometer
                 if (gap || (first > 0 && visible[first].EspUs - visible[first - 1].EspUs > 50000))
                     points.Add(new PlotPoint { X = ((double)visible[first].EspUs - newest) / 1000000, Gap = true });
                 int a = Math.Min(min, max), b = Math.Max(min, max);
-                points.Add(new PlotPoint { X = ((double)visible[a].EspUs - newest) / 1000000, Y = filtered ? visible[a].FilteredValues[axis] : visible[a].Values[axis] });
-                if (a != b) points.Add(new PlotPoint { X = ((double)visible[b].EspUs - newest) / 1000000, Y = filtered ? visible[b].FilteredValues[axis] : visible[b].Values[axis] });
+                points.Add(new PlotPoint { X = ((double)visible[a].EspUs - newest) / 1000000, Y = value(visible[a]) });
+                if (a != b) points.Add(new PlotPoint { X = ((double)visible[b].EspUs - newest) / 1000000, Y = value(visible[b]) });
             }
             return points.ToArray();
         }

@@ -33,7 +33,7 @@ namespace AccelerometerTests
         {
             Check(Protocol.Crc(Encoding.ASCII.GetBytes("123456789"), 0, 9) == 0xcbf43926, "Standard CRC32 vector");
             // Independent Python struct/zlib vector, matching the documented wire layout.
-            byte[] golden = Hex("4143433401093a002a00000078563412020000000100c800020307000000404b4c00000000000000389b786206000000a03f000020c00ae81c410000a03f000020c00ae81c4152311dcf");
+            byte[] golden = Hex("41434334010946002a00000078563412020000000100c800020307000000404b4c00000000000000389b786206000000a03f000020c00ae81c410000a03f000020c00ae81c4100004841000034c20000b4427d52b453");
             for (int split = 1; split < golden.Length; split++)
             {
                 var decoder = new PacketDecoder(); var packets = new List<Packet>();
@@ -45,6 +45,7 @@ namespace AccelerometerTests
                 Check(block.BootId == 0x12345678 && block.Dropped == 2 && block.PacketSequence == 42 && block.Rate == 200, "Golden block metadata");
                 Check(sample.Sensor == 2 && sample.Index == 7 && sample.EspUs == 5000000 && sample.Synchronized && (sample.Flags & 2) != 0, "Golden sample timestamp and flags");
                 Check(sample.Values[0] == 1.25f && sample.Values[1] == -2.5f && Math.Abs(sample.Values[2] - 9.80665f) < 0.00001, "Golden sensor axes");
+                Check(sample.Angles[0] == 12.5f && sample.Angles[1] == -45 && sample.Angles[2] == 90, "Golden sensor inclination angles");
                 Check(golden.SequenceEqual(Protocol.Encode(packets[0].Type, packets[0].Sequence, packets[0].Payload)), "Host wire encoding agrees with independent fixture");
             }
             byte[] damaged = (byte[])golden.Clone(); damaged[30] ^= 0x80;
@@ -54,15 +55,17 @@ namespace AccelerometerTests
             Check(recovered.Count == 2 && recovery.Rejected >= 1, "Recover after boot text and corrupt CRC");
             var malformed = new Packet { Payload = new byte[12], Type = PacketType.Samples };
             Throws(() => SampleBlock.Read(malformed), "samples_invalid");
-            byte[] invalidSensor = golden.Skip(12).Take(58).ToArray(); invalidSensor[12] = 4;
+            byte[] invalidSensor = golden.Skip(12).Take(70).ToArray(); invalidSensor[12] = 4;
             Throws(() => SampleBlock.Read(new Packet { Payload = invalidSensor }), "samples_invalid");
-            byte[] invalidValue = golden.Skip(12).Take(58).ToArray(); Array.Copy(BitConverter.GetBytes(float.NaN), 0, invalidValue, 34, 4);
+            byte[] invalidValue = golden.Skip(12).Take(70).ToArray(); Array.Copy(BitConverter.GetBytes(float.NaN), 0, invalidValue, 34, 4);
             Throws(() => SampleBlock.Read(new Packet { Payload = invalidValue }), "samples_invalid");
+            byte[] invalidAngle = golden.Skip(12).Take(70).ToArray(); Array.Copy(BitConverter.GetBytes(float.PositiveInfinity), 0, invalidAngle, 58, 4);
+            Throws(() => SampleBlock.Read(new Packet { Payload = invalidAngle }), "samples_invalid");
             foreach (long utc in new[] { -1L, 0L, 253402300800000000L }) {
-                byte[] invalidTime = golden.Skip(12).Take(58).ToArray(); Array.Copy(BitConverter.GetBytes(utc), 0, invalidTime, 26, 8);
+                byte[] invalidTime = golden.Skip(12).Take(70).ToArray(); Array.Copy(BitConverter.GetBytes(utc), 0, invalidTime, 26, 8);
                 Throws(() => SampleBlock.Read(new Packet { Payload = invalidTime }), "samples_invalid");
             }
-            byte[] unsynchronized = golden.Skip(12).Take(58).ToArray(); unsynchronized[13] = 0;
+            byte[] unsynchronized = golden.Skip(12).Take(70).ToArray(); unsynchronized[13] = 0;
             Throws(() => SampleBlock.Read(new Packet { Payload = unsynchronized }), "samples_invalid");
             Array.Clear(unsynchronized, 26, 8);
             Check(!SampleBlock.Read(new Packet { Payload = unsynchronized }).Samples[0].Synchronized, "Unsynchronized samples require zero UTC");
@@ -89,6 +92,7 @@ namespace AccelerometerTests
             var sample = new Sample { Sensor = (byte)sensor, Index = index, EspUs = time, UtcUs = 1797120000000000L + (long)time, Flags = 1 };
             sample.Values[0] = value; sample.Values[1] = -value; sample.Values[2] = 9.80665f;
             sample.FilteredValues[0] = value; sample.FilteredValues[1] = -value; sample.FilteredValues[2] = 9.80665f;
+            sample.Angles[0] = value; sample.Angles[1] = -value; sample.Angles[2] = 90;
             return sample;
         }
         static void Logging(string root)
@@ -102,8 +106,8 @@ namespace AccelerometerTests
             Check(path != other, "Unique log paths for simultaneous sessions");
             Check(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path), @"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:_\d+)?\.csv$"), "SimHub filename convention");
             string[] lines = File.ReadAllLines(path); Check(lines.Length == 3, "All queued rows flushed on close");
-            string[] row = lines[1].Split(';'); Check(row.Length == 23 && row[5] == "VL" && row[6] == "1.234567" && row[9] == "1" && row[11] == "1" && row[12] == "3", "CSV channel, invariant numeric value, estimated timestamp and loss metadata");
-            Check(row.Skip(17).All(value => value == ""), "Zeroed CSV columns stay empty before zeroing");
+            string[] row = lines[1].Split(';'); Check(row.Length == 26 && row[5] == "VL" && row[6] == "1.234567" && row[9] == "1" && row[11] == "1" && row[12] == "3" && row[23] == "1.234567" && row[25] == "90", "CSV includes invariant acceleration and unzeroed angles alongside timestamp and loss metadata");
+            Check(row.Skip(17).Take(6).All(value => value == ""), "Zeroed CSV columns stay empty before zeroing");
             row = lines[2].Split(';'); Check(row[0] == "" && row[1] == "" && row[5] == "HR" && row[9] == "0" && row[10] == "1", "Unsynchronized timestamps remain empty; FIFO loss retained");
         }
         static void DualLogging(string root)
@@ -118,11 +122,12 @@ namespace AccelerometerTests
                 log.Add(block, offsets);
             }
             string[] lines = File.ReadAllLines(path);
-            Check(lines.Length == 13 && lines[0].Split(';').Skip(14).Take(3).SequenceEqual(new[] { "X_filtered_m_s2", "Y_filtered_m_s2", "Z_filtered_m_s2" }), "CSV appends named filtered channels");
+            Check(lines.Length == 13 && lines[0].Split(';').Skip(14).Take(3).SequenceEqual(new[] { "X_filtered_m_s2", "Y_filtered_m_s2", "Z_filtered_m_s2" }) && lines[0].Split(';').Skip(23).SequenceEqual(new[] { "X_angle_deg", "Y_angle_deg", "Z_angle_deg" }), "CSV appends named filtered and angle channels");
             for (int pass = 0; pass < 3; pass++) for (int sensor = 0; sensor < 4; sensor++) {
                 string[] row = lines[1 + pass * 4 + sensor].Split(';');
                 for (int axis = 0; axis < 3; axis++) {
                     Check(row[6 + axis] == block.Samples[sensor].Values[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Raw CSV data remains unchanged across zeroing");
+                    Check(row[23 + axis] == block.Samples[sensor].Angles[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "CSV angles remain unzeroed across acceleration zeroing");
                     if (pass == 0 || original[sensor] == null) Check(row[17 + axis] == "", "No invented zeroed values for a sensor without zeroing");
                     else Check(Math.Abs(double.Parse(row[17 + axis], System.Globalization.CultureInfo.InvariantCulture) - (block.Samples[sensor].Values[axis] - original[sensor][axis] - (pass == 2 ? 10 : 0))) < 0.000000001, "Queued CSV samples retain their own per-sensor per-axis offset snapshot");
                 }
@@ -152,6 +157,8 @@ namespace AccelerometerTests
             var samples = Enumerable.Range(0, 12000).Select(i => MakeSample(0, (uint)i, (ulong)i * 5000 + 1, i == 7123 ? 100 : 0)).ToArray();
             PlotPoint[] points = ChartData.Reduce(samples, 0, 0, 60000000, 60, 400);
             Check(points.Length <= 400 && points.Any(p => p.Y == 100), "Decimation bounds chart work while preserving peak");
+            samples[7123].Angles[0] = 73;
+            Check(ChartData.Reduce(samples, 0, 0, 60000000, 60, 400, true, true).Any(p => p.Y == 73), "Angle chart reduction selects unfiltered angle samples");
             Check(points.All(p => p.X >= -60 && p.X <= 0), "60 second chart range");
             Check(ChartData.Reduce(samples, 1, 0, 60000000, 60, 400).Length == 0, "Sensor chart isolation");
             samples[7123].Flags |= 2;
@@ -207,7 +214,7 @@ namespace AccelerometerTests
             public void Dispose() { Close(); }
             ulong EspNow { get { return (ulong)ClockSync.MonotonicUs; } }
             void Emit(PacketType type, byte[] payload) { incoming.Add(Protocol.Encode(type, sequence++, payload)); }
-            public void Hello() { Emit(PacketType.Hello, Protocol.Payload(w => { w.Write(Boot); w.Write((ushort)200); w.Write((ushort)32); w.Write((byte)15); w.Write((byte)1); w.Write((ushort)24); w.Write(0xAD340002u); })); }
+            public void Hello() { Emit(PacketType.Hello, Protocol.Payload(w => { w.Write(Boot); w.Write((ushort)200); w.Write((ushort)32); w.Write((byte)15); w.Write((byte)2); w.Write((ushort)36); w.Write(0xAD340003u); })); }
             void Samples()
             {
                 ulong time = EspNow;
@@ -218,6 +225,7 @@ namespace AccelerometerTests
                         w.Write((byte)sensor); w.Write((byte)1); w.Write(++index); w.Write(time); w.Write(anchorUtc + (long)time - (long)anchorEsp);
                         w.Write(1.25f + sensor + ValueOffset); w.Write(-2.5f); w.Write(9.80665f);
                         w.Write(1.25f + sensor + ValueOffset); w.Write(-2.5f); w.Write(9.80665f);
+                        w.Write(10.0f + sensor); w.Write(-20.0f); w.Write(30.0f);
                     }
                 })); nextBlock = ClockSync.MonotonicUs + 100000;
             }
@@ -428,6 +436,12 @@ namespace AccelerometerTests
             SetLanguage(file, "axis_x", "Translated horizontal X axis");
             SetLanguage(file, "sensor_vl", "Translated front left accelerometer with a long title");
             SetLanguage(file, "acceleration_unit", "metres per second squared");
+            SetLanguage(file, "acceleration_unit_symbol", "Translated m/s²");
+            SetLanguage(file, "angle_unit", "degrees");
+            SetLanguage(file, "angle_unit_symbol", "Translated degrees");
+            SetLanguage(file, "chart_type", "Translated chart display values");
+            SetLanguage(file, "acceleration", "Translated acceleration values");
+            SetLanguage(file, "angles", "Translated unzeroed angle values");
             SetLanguage(file, "sensor_chart_title", "Translated chart: {sensor} ({unit})");
             SetLanguage(file, "title", "Localized acceleration measurement");
             SetLanguage(file, "menu_tools", "Translated configuration tools");
@@ -535,6 +549,16 @@ namespace AccelerometerTests
                         var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 7 && c.Series.All(s => !s.Name.StartsWith("zeroing_"))), "Four separate three-axis charts with threshold lines and no offset lines");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.LabelAutoFitMinFontSize >= 8 && c.ChartAreas[0].AxisY.IntervalAutoMode == IntervalAutoMode.VariableCount), "Minimum-size charts adapt tick density while retaining readable labels");
                         Check(charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T("sensor_vl"), "unit", language.T("acceleration_unit")) && charts[0].Series[0].LegendText == "Translated horizontal X axis", "Translated title format, sensor, units and legend update the compact header");
+                        var chartMode = Descendants(form).Single(c => c.Name == "chartMode");
+                        var accelerationMode = Descendants(form).OfType<RadioButton>().Single(c => c.Name == "accelerationMode");
+                        var angleMode = Descendants(form).OfType<RadioButton>().Single(c => c.Name == "angleMode");
+                        Check(chartMode.Text == language.T("chart_type") && accelerationMode.Text == language.T("acceleration") && angleMode.Text == language.T("angles"), "Chart mode group and radio labels read translated language values");
+                        Check(charts.All(c => c.ChartAreas[0].AxisY.Title == language.T("acceleration_unit_symbol")), "Acceleration charts show localized units on the Y axis");
+                        angleMode.PerformClick();
+                        Check(charts.All(c => c.ChartAreas[0].AxisY.Minimum == -180 && c.ChartAreas[0].AxisY.Maximum == 180 && c.ChartAreas[0].AxisY.Interval == 60 &&
+                            c.ChartAreas[0].AxisX.Minimum == -10 && c.ChartAreas[0].AxisX.Maximum == 0), "Offline angle charts retain time axes and a fixed -180 to 180 degree value range");
+                        accelerationMode.PerformClick();
+                        Check(charts.All(c => c.ChartAreas[0].AxisY.Minimum > -180 && c.ChartAreas[0].AxisY.Maximum < 180), "Acceleration charts return to automatic value-axis scaling");
                         var slider = Descendants(form).OfType<TrackBar>().Single(c => c.Name == "timeWindow");
                         Check(slider.Minimum == 1 && slider.Maximum == 60 && slider.Value == 10, "Time slider contract and default");
                         var max = Descendants(form).OfType<NumericUpDown>().Single(c => c.Name == "max");
@@ -590,6 +614,11 @@ namespace AccelerometerTests
                         form.ShowSamples(new Sample[0]);
                         Check(charts.All(c => c.BackColor == Color.White), "Empty charts reset alert backgrounds");
                         Sample[] samples = Enumerable.Range(0, 1000).Select(i => MakeSample(i % 4, (uint)i, (ulong)i * 5000 + 1, (float)Math.Sin(i / 10.0))).ToArray();
+                        foreach (Sample sample in samples) {
+                            sample.Angles[0] = 40 + sample.Sensor;
+                            sample.Angles[1] = -20 - sample.Sensor;
+                            sample.Angles[2] = 30 + sample.Sensor;
+                        }
                         foreach (int seconds in new[] { 1, 10, 60 }) {
                             slider.Value = seconds; form.ShowSamples(samples);
                             checkThresholdLines();
@@ -609,6 +638,26 @@ namespace AccelerometerTests
                             PlotPoint[] raw = ChartData.Reduce(samples, sensor, axis, samples.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[sensor].Width));
                             Check(charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(raw.Select(p => p.Y - means[sensor][axis])), "Chart subtracts offset from each actual axis value");
                         }
+                        angleMode.PerformClick();
+                        Check(!filteredValues.Enabled && charts.All(c => c.BackColor == Color.White && c.Series.Skip(3).All(s => s.Points.Count == 0)), "Angle view disables acceleration filtering and hides acceleration thresholds");
+                        Check(charts.All(c => c.ChartAreas[0].AxisY.Title == language.T("angle_unit_symbol")) && charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T("sensor_vl"), "unit", language.T("angle_unit")), "Angle charts show localized units on the Y axis and in the title");
+                        for (int sensor = 0; sensor < 4; sensor++) for (int axis = 0; axis < 3; axis++) {
+                            PlotPoint[] rawAngles = ChartData.Reduce(samples, sensor, axis, samples.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[sensor].Width), true, true);
+                            Check(rawAngles.Length > 0 && charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(rawAngles.Select(p => p.Y)), "Angle chart displays raw angles without acceleration zeroing or filtering");
+                        }
+                        Size angleRenderSize = form.Size;
+                        foreach (Size size in new[] { new Size(1360, 960), form.MinimumSize }) {
+                            form.Size = size; form.PerformLayout(); Application.DoEvents(); form.ShowSamples(samples);
+                            Check(charts.All(c => c.ChartAreas[0].AxisY.Title == language.T("angle_unit_symbol") && c.Series.Take(3).All(s => s.Points.Any(p => !p.IsEmpty))), "Localized angle units and data render at both window sizes");
+                            using (var bitmap = new Bitmap(form.Width, form.Height)) {
+                                form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                                string directory = Path.Combine(root, "screenshots"); Directory.CreateDirectory(directory);
+                                bitmap.Save(Path.Combine(directory, "accelerometer-angle-" + size.Width + ".png"));
+                            }
+                        }
+                        form.Size = angleRenderSize; form.PerformLayout(); Application.DoEvents(); form.ShowSamples(samples);
+                        accelerationMode.PerformClick();
+                        Check(filteredValues.Enabled && charts.All(c => c.Series.Skip(3).All(s => s.Points.Count == 2)), "Returning to acceleration view restores its threshold lines and filter control");
                         var before = charts[0].Series[0].Points.Select(p => p.YValues[0]).ToArray();
                         zeroing.PerformClick();
                         Check(charts[0].Series[0].Points.Select(p => p.YValues[0]).SequenceEqual(before), "Repeated zeroing uses raw history without accumulating offsets");
@@ -622,7 +671,7 @@ namespace AccelerometerTests
                             form.Size = size; Application.DoEvents(); form.ShowSamples(samples);
                             var view = new SessionView { Device = new DeviceInfo { SensorMask = 15, Rate = 200 }, Samples = samples, Running = true, Streaming = true, Synchronized = true, Received = 1234567, Missing = 42, DeviceDropped = 17, Rejected = 3, Overruns = 2, RoundTripMs = 1.25, RecordingRequested = true, Recording = true, FilePath = recordingView.FilePath };
                             form.ShowSession(view); form.PerformLayout();
-                            foreach (Control control in Descendants(form).Where(c => c.Name == "maxCaption" || c.Name == "maxmaxCaption" || c.Name == "max" || c.Name == "maxmax" || c.Name == "useFilteredValues")) {
+                            foreach (Control control in Descendants(form).Where(c => c.Name == "maxCaption" || c.Name == "maxmaxCaption" || c.Name == "max" || c.Name == "maxmax" || c.Name == "useFilteredValues" || c.Name == "chartMode" || c.Name == "accelerationMode" || c.Name == "angleMode")) {
                                 Check(control.Width >= control.PreferredSize.Width && control.Right <= control.Parent.ClientSize.Width && control.Bottom <= control.Parent.ClientSize.Height, "Long translated threshold label and field fit toolbar: " + control.Name);
                                 Point position = form.PointToClient(control.PointToScreen(Point.Empty));
                                 Check(position.X + control.Width <= form.ClientSize.Width && position.Y + control.Height <= form.ClientSize.Height, "Threshold label and field stay inside main window: " + control.Name);

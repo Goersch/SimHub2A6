@@ -74,7 +74,7 @@ int main() {
     LoggerFormat::Assembler assembler; assembler.configure(mask);
     LoggerFormat::Sample frame[4]; uint32_t discarded = 0; unsigned rows = 0;
     for (const auto& sample : queued) if (assembler.push(sample, frame, discarded)) {
-      char csv[768];
+      char csv[1536];
       assert(LoggerFormat::row(csv, sizeof(csv), frame, origin, 0, 0, mask, &zero));
       for (unsigned sensor = 0; sensor < 4; ++sensor) if (mask & (1 << sensor)) {
         assert(frame[sensor].raw[0] == int16_t(100 * sensor + rows % 2));

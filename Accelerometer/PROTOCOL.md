@@ -37,9 +37,14 @@ integrity protocol, without authentication or retransmission.
 | 8 `ClockAck` | ESP -> PC | nonce:u32, bootId:u32 |
 | 9 `Samples` | ESP -> PC | block header followed by sample records, below |
 
-Profile 1: four ADXL345, IDs 0/1/2/3 = VL/VR/HL/HR. Each supplies its local
-raw X/Y/Z and additionally filtered X/Y/Z in m/s². `channels = 24`,
-`configurationId = 0xAD340002`. The filter is a 2nd-order Butterworth
+Profile 2: four ADXL345, IDs 0/1/2/3 = VL/VR/HL/HR. Each supplies its local
+raw X/Y/Z and filtered X/Y/Z in m/s², plus X/Y/Z inclination angles in degrees.
+Angles are calculated from each current acceleration vector:
+`atan2(axis, sqrt(other_axis_1² + other_axis_2²))`. They describe the angle
+between each sensor axis and the measured acceleration direction; they are not
+Euler angles and do not provide absolute yaw. Angles are always reported as
+measured and are never zeroed. `channels = 36`,
+`configurationId = 0xAD340003`. The filter is a 2nd-order Butterworth
 low-pass with 10 Hz cutoff at 200 Hz per sensor axis.
 `sensorMask` bit N indicates a detected sensor N. Firmware announces every
 second and responds to explicit requests. Current configuration: 200 Hz per
@@ -84,7 +89,7 @@ five seconds; it does not automatically flash or reconnect a device.
 ## Sample block
 
 Header (12 bytes): bootId:u32, droppedQueueSamples:u32, count:u16, rateHz:u16.
-`count` is 1–32. Each record is exactly **46 bytes**:
+`count` is 1–32. Each record is exactly **58 bytes**:
 
 | Offset in record | Type | Field |
 | --- | --- | --- |
@@ -99,6 +104,9 @@ Header (12 bytes): bootId:u32, droppedQueueSamples:u32, count:u16, rateHz:u16.
 | 34 | f32 | filtered X acceleration, m/s² |
 | 38 | f32 | filtered Y acceleration, m/s² |
 | 42 | f32 | filtered Z acceleration, m/s² |
+| 46 | f32 | X inclination angle, degrees |
+| 50 | f32 | Y inclination angle, degrees |
+| 54 | f32 | Z inclination angle, degrees |
 
 Flags: bit 0 = clock synchronized at acquisition; bit 1 = FIFO overrun detected
 for this sensor batch; bit 2 = estimated/reconstructed timestamp. Other bits

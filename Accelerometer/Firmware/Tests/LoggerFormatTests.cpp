@@ -19,9 +19,11 @@ int main() {
     samples[s].raw[0] = INT16_MIN; samples[s].raw[1] = INT16_MAX; samples[s].raw[2] = int16_t(-s);
     samples[s].flags = uint8_t(s * 2);
   }
-  char text[768]; size_t n = row(text, sizeof(text), samples, 9999000, 123, 32);
+  char text[1536]; size_t n = row(text, sizeof(text), samples, 9999000, 123, 32);
   assert(n && text[n - 1] == '\n');
-  const std::string expected = std::string(",,1000,-32768,32767,0,-32768,32767,-1,-32768,32767,-2,-32768,32767,-3,1000,0,1125,2,1250,4,1375,6,123,32") + std::string(12, ',') + "\n";
+  std::string expected = std::string(",,1000,-32768,32767,0,-32768,32767,-1,-32768,32767,-2,-32768,32767,-3,1000,0,1125,2,1250,4,1375,6,123,32") + std::string(24, ',');
+  for (unsigned i = 0; i < 4; ++i) expected += ",0.000000000,0.000000000,0.000000000";
+  expected += "\n";
   assert(std::string(text, n) == expected);
   n = row(text, sizeof(text), samples, 9999000, 123, 32, 15, nullptr, 1767323045123000LL);
   assert(std::string(text, n).find("02.01.2026,03:04:05:124,1000,") == 0);
@@ -73,7 +75,10 @@ int main() {
           expectedRow += mask & (1 << port) ? "," + std::to_string(10 + port) + ",0,0" : ",,,";
         for (unsigned port = 0; port < 4; ++port)
           expectedRow += mask & (1 << port) ? "," + std::to_string(1000 + tick * 5000) + ",2" : ",,";
-        expectedRow += ",7,8" + std::string(12, ',') + "\n";
+        expectedRow += ",7,8" + std::string(24, ',');
+        for (unsigned port = 0; port < 4; ++port)
+          expectedRow += mask & (1 << port) ? ",0.000000000,0.000000000,0.000000000" : ",,,";
+        expectedRow += "\n";
         assert(n && std::string(text, n) == expectedRow);
       }
     }
@@ -104,18 +109,19 @@ int main() {
     return result;
   };
   auto values = fields(std::string(text, n));
-  assert(values.size() == 37 && values[3] == "11" && values[4] == "32767");
+  assert(values.size() == 73 && values[3] == "11" && values[4] == "32767");
   for (unsigned s = 0; s < 4; ++s) {
-    assert(std::abs(std::stod(values[25 + 3 * s]) - 0.5 * Zeroing::Scale) < 1e-9);
-    assert(std::abs(std::stod(values[26 + 3 * s]) - 65535 * Zeroing::Scale) < 1e-9);
-    assert(std::abs(std::stod(values[27 + 3 * s]) + 65535 * Zeroing::Scale) < 1e-9);
+    assert(std::abs(std::stod(values[37 + 3 * s]) - 0.5 * Zeroing::Scale) < 1e-9);
+    assert(std::abs(std::stod(values[38 + 3 * s]) - 65535 * Zeroing::Scale) < 1e-9);
+    assert(std::abs(std::stod(values[39 + 3 * s]) + 65535 * Zeroing::Scale) < 1e-9);
   }
   n = row(text, sizeof(text), samples, 9999000, 0, 0, 8, &zero);
   values = fields(std::string(text, n));
-  assert(values.size() == 37 && values[25].empty() && !values[34].empty());
+  assert(values.size() == 73 && values[37].empty() && !values[46].empty());
   zero.readyMask = 0;
   n = row(text, sizeof(text), samples, 9999000, 0, 0, 8, &zero);
   values = fields(std::string(text, n));
-  for (unsigned i = 25; i < 37; ++i) assert(values[i].empty());
+  for (unsigned i = 37; i < 61; ++i) assert(values[i].empty());
+  assert(values[61] == "0.000000000" && values[63] == "0.000000000");
   puts("Logger format tests passed");
 }

@@ -30,7 +30,8 @@ $dynamicKeys = @('sensor_vl','sensor_vr','sensor_hl','sensor_hr','pause','resume
     'sd_missing','sd_fat32','sd_error','sd_full','sd_ready','idle','recording',
     'record_error','record_full','sensors_missing','busy','invalid_file',
     'active_file','invalid_request','usb_active','invalid_time','delete_error',
-    'record_zeroing','record_zero_incomplete','zero_no_sensors')
+    'record_zeroing','record_zero_incomplete','zero_no_sensors','unit','angle_unit','limit_angle',
+    'detect_accelerometers','detecting_accelerometers')
 foreach ($key in $dynamicKeys) {
     if (-not $language.Contains($key)) { throw "Missing dynamic web language key: $key" }
 }

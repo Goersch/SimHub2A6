@@ -27,6 +27,8 @@ namespace SimHub2SimRig.Accelerometer
         readonly NumericUpDown max = new NumericUpDown { Name = "max", Width = 100, DecimalPlaces = 3, Maximum = Settings.ThresholdLimit };
         readonly NumericUpDown maxmax = new NumericUpDown { Name = "maxmax", Width = 100, DecimalPlaces = 3, Maximum = Settings.ThresholdLimit };
         readonly CheckBox filtered = new CheckBox { Name = "useFilteredValues", AutoSize = true };
+        readonly RadioButton accelerationMode = new RadioButton { Name = "accelerationMode", AutoSize = true, Checked = true };
+        readonly RadioButton angleMode = new RadioButton { Name = "angleMode", AutoSize = true };
         bool updatingThresholds;
         double[][] zeroingMeans = new double[4][];
         Sample[] displayedSamples = new Sample[0];
@@ -58,6 +60,8 @@ namespace SimHub2SimRig.Accelerometer
         {
             this.settings = settings; this.language = language; this.transportFactory = transportFactory;
             filtered.Text = language.T("use_filtered");
+            accelerationMode.Text = language.T("acceleration");
+            angleMode.Text = language.T("angles");
             recordingControl = new RecordingControl(TryZeroSamples);
             Name = "accelerometerMain"; Text = language.T("title"); Font = new Font("Segoe UI", 9);
             Size = new Size(1360, 960); MinimumSize = new Size(960, 760); StartPosition = FormStartPosition.CenterScreen;
@@ -86,6 +90,10 @@ namespace SimHub2SimRig.Accelerometer
             time.Controls.Add(LabelFor("max", max)); time.Controls.Add(max);
             time.Controls.Add(LabelFor("maxmax", maxmax)); time.Controls.Add(maxmax);
             time.Controls.Add(filtered);
+            var chartMode = new GroupBox { Name = "chartMode", Text = language.T("chart_type"), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            var chartModeOptions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+            chartModeOptions.Controls.Add(accelerationMode); chartModeOptions.Controls.Add(angleMode); chartMode.Controls.Add(chartModeOptions);
+            time.Controls.Add(chartMode);
             zeroing.Click += (s, e) => {
                 Sample[] samples = session == null ? displayedSamples : session.Snapshot().Samples;
                 if (TryZeroSamples(samples)) ShowSamples(samples);
@@ -102,6 +110,8 @@ namespace SimHub2SimRig.Accelerometer
             connect.Click += async (s, e) => { connectionOperation = ToggleConnection(); await connectionOperation; };
             firmware.Click += async (s, e) => { firmwareOperation = UploadFirmware(); await firmwareOperation; };
             window.ValueChanged += (s, e) => RefreshView();
+            accelerationMode.CheckedChanged += (s, e) => { if (accelerationMode.Checked) UpdateChartMode(); };
+            angleMode.CheckedChanged += (s, e) => { if (angleMode.Checked) UpdateChartMode(); };
             filtered.CheckedChanged += (s, e) => {
                 if (TryZeroSamples(displayedSamples)) ShowSamples(displayedSamples);
                 else RefreshView();
@@ -140,6 +150,7 @@ namespace SimHub2SimRig.Accelerometer
             chart.Titles.Add(new Title(language.F("sensor_chart_title", "sensor", language.T("sensor_" + CsvLog.SensorCode(sensor).ToLowerInvariant()), "unit", language.T("acceleration_unit"))) { Name = "sensorTitle", Alignment = ContentAlignment.MiddleLeft });
             var area = new ChartArea("acceleration");
             area.AxisX.Title = language.T("time_axis"); area.AxisX.Minimum = -window.Value; area.AxisX.Maximum = 0;
+            area.AxisY.Title = language.T("acceleration_unit_symbol");
             area.AxisY.IsStartedFromZero = false;
             area.AxisY.IntervalAutoMode = IntervalAutoMode.VariableCount;
             area.AxisY.LabelAutoFitMinFontSize = 8;
@@ -252,32 +263,55 @@ namespace SimHub2SimRig.Accelerometer
         {
             displayedSamples = samples;
             zeroing.Enabled = !busy && !disconnecting && ChartData.ZeroingMeans(samples, filtered.Checked) != null;
+            bool angles = angleMode.Checked;
             ulong newest = samples.Length == 0 ? 0 : samples.Max(s => s.EspUs);
             double[] thresholds = { (double)max.Value, -(double)max.Value, (double)maxmax.Value, -(double)maxmax.Value };
             for (int sensor = 0; sensor < 4; sensor++)
             {
                 Chart chart = charts[sensor]; chart.ChartAreas[0].AxisX.Minimum = -window.Value; chart.ChartAreas[0].AxisX.Maximum = 0; chart.ChartAreas[0].AxisX.Interval = Math.Max(0.2, window.Value / 5.0);
+                if (angles)
+                {
+                    chart.ChartAreas[0].AxisY.Minimum = -180;
+                    chart.ChartAreas[0].AxisY.Maximum = 180;
+                    chart.ChartAreas[0].AxisY.Interval = 60;
+                }
+                else
+                {
+                    chart.ChartAreas[0].AxisY.Minimum = double.NaN;
+                    chart.ChartAreas[0].AxisY.Maximum = double.NaN;
+                    chart.ChartAreas[0].AxisY.Interval = 0;
+                }
+                chart.Titles["sensorTitle"].Text = language.F("sensor_chart_title", "sensor", language.T("sensor_" + CsvLog.SensorCode(sensor).ToLowerInvariant()), "unit", language.T(angles ? "angle_unit" : "acceleration_unit"));
+                chart.ChartAreas[0].AxisY.Title = language.T(angles ? "angle_unit_symbol" : "acceleration_unit_symbol");
+                LayoutChartHeader(chart);
                 Sample latest = samples.Where(s => s.Sensor == sensor).OrderByDescending(s => s.EspUs).FirstOrDefault();
                 double peak = latest == null ? 0 : Enumerable.Range(0, 3).Max(axis =>
-                    filtered.Checked
-                        ? Math.Abs(latest.FilteredValues[axis] - (zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis]))
-                        : Math.Abs(latest.Values[axis] - (zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis])));
-                Color background = peak > (double)maxmax.Value ? Color.Orange : peak > (double)max.Value ? Color.Yellow : Color.White;
+                    angles
+                        ? Math.Abs(latest.Angles[axis])
+                        : Math.Abs((filtered.Checked ? latest.FilteredValues[axis] : latest.Values[axis]) -
+                            (zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis])));
+                Color background = !angles && peak > (double)maxmax.Value ? Color.Orange : !angles && peak > (double)max.Value ? Color.Yellow : Color.White;
                 chart.BackColor = chart.ChartAreas[0].BackColor = chart.Legends[0].BackColor = background;
                 for (int axis = 0; axis < 3; axis++)
                 {
                     Series series = chart.Series[axis]; series.Points.Clear();
                     double mean = zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis];
-                    foreach (PlotPoint point in ChartData.Reduce(samples, sensor, axis, newest, window.Value, Math.Max(100, chart.Width), filtered.Checked))
-                        series.Points.Add(new DataPoint(point.X, point.Y - mean) { IsEmpty = point.Gap });
+                    foreach (PlotPoint point in ChartData.Reduce(samples, sensor, axis, newest, window.Value, Math.Max(100, chart.Width), filtered.Checked, angles))
+                        series.Points.Add(new DataPoint(point.X, angles ? point.Y : point.Y - mean) { IsEmpty = point.Gap });
                 }
                 for (int i = 0; i < ThresholdSeriesNames.Length; i++)
                 {
                     Series limit = chart.Series[ThresholdSeriesNames[i]]; limit.Points.Clear();
-                    limit.Points.AddXY(-window.Value, thresholds[i]); limit.Points.AddXY(0, thresholds[i]);
+                    if (!angles) { limit.Points.AddXY(-window.Value, thresholds[i]); limit.Points.AddXY(0, thresholds[i]); }
                 }
                 chart.ChartAreas[0].RecalculateAxesScale();
             }
+        }
+        void UpdateChartMode()
+        {
+            bool angles = angleMode.Checked;
+            filtered.Enabled = !angles;
+            ShowSamples(displayedSamples);
         }
         void RefreshView()
         {

@@ -27,6 +27,8 @@ export async function testWebLanguage(root) {
     sensors_missing:'Localized at least one sensor required', files_loading:'Localized loading recordings',
     files_empty:'Localized no recordings', sd_missing:'Localized no card', sd_error:'Localized card read failure',
     back:'Localized back to the measurement page with longer wording',files:'Localized file management',
+    detect_accelerometers:'Localized re-detect all accelerometers with longer wording',
+    detecting_accelerometers:'Localized detecting all accelerometers',
     select_page:'Localized select current page',select_file:'Localized select file {name}',
     selected_files:'Localized selected count {count}',download_selected:'Localized download selection',
     delete_selected:'Localized delete selection',cancel_delete:'Localized cancel deletion',
@@ -34,13 +36,13 @@ export async function testWebLanguage(root) {
     confirm_delete_selected:'Localized delete {count} files: {names}',
     deleting_files:'Localized deleting',delete_summary:'Localized deleted {deleted}, failed {failed}',
     download_archive:'Localized preparing archive',archive_error:'Localized archive failure',
-    show_zeroed:'Localized show corrected acceleration',zero_waiting:'Localized start a recording for zeroing',
     file_folder:'Localized folder',recordings_folder:'Localized measurements',logs_folder:'Localized runtime logs',
-    zero_collecting:'Localized collecting the first two seconds',zero_ready:'Localized zero point ready',
-    zero_incomplete:'Localized zeroing incomplete',record_zeroing:'Localized recording calibration',
-    record_zero_incomplete:'Localized raw-only short recording',
+    zero_collecting:'Localized collecting the first two seconds',
+    record_zeroing:'Localized recording calibration',
     zero_no_sensors:'Localized no sensors for zeroing',
-    axis_x:'Localized X', unit:'Localized unit', now:'Localized current time label',
+    axis_x:'Localized X', unit:'Localized acceleration unit', angle_unit:'Localized degree unit', now:'Localized current time label',
+    chart_type:'Localized chart values',acceleration:'Localized acceleration',angles:'Localized angles',
+    limit_acceleration:'Localized acceleration limit',limit_angle:'Localized angle limit',
     external_error:'External detail: {error}',
     invalid_file:'Localized missing file failure',request_error:'Localized unknown request failure',
     file_date:'Localized recording start date',
@@ -69,10 +71,9 @@ export async function testWebLanguage(root) {
     getContext(){return {scale(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fillText(value){drawLabels.push(value)}}}
   }
   const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
-  ids.get('zeroed').checked=false;
   const staticLabels=[...html.matchAll(/data-i18n="([^"]+)"/g)].map(m=>{const e=new Element();e.dataset.i18n=m[1];return e});
-  let status={sd:'sd_ready',state:'recording',recording:true,path:'/recordings/test.csv',total:1000000,used:1000,lost:3,fifo:4,sensors:15,synced:false,unix_ms:1700000000000};
-  let live={next:0,gap:false,samples:[],zero_generation:0,zero_ready:0,zero_collecting:false,zero_offsets:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]};
+  let status={sd:'sd_ready',state:'recording',recording:true,path:'/recordings/test.csv',total:1000000,used:1000,lost:3,fifo:4,sensors:15,sensor_detection:false,synced:false,unix_ms:1700000000000};
+  let live={next:0,gap:false,samples:[],zero_collecting:false,zero_ready:0,zero_offsets:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]};
   const sandbox={document:{title:'',documentElement:{},getElementById:id=>ids.get(id),querySelectorAll:()=>staticLabels,createElement:tag=>new Element(tag)},
     window:{devicePixelRatio:1,location:{pathname:'/'}},Option:function(text,value){this.text=text;this.value=value},ResizeObserver:class{observe(){}},
     performance:{now:()=>performanceNow},setTimeout:(fn,delay)=>{if(delay===300){settingsTimers.push(fn);return settingsTimers.length}},clearTimeout(){},setInterval:fn=>intervals.push(fn),
@@ -81,7 +82,7 @@ export async function testWebLanguage(root) {
       let data={};
       if(url.startsWith('/api/status'))data=status;
       if(url.startsWith('/api/live'))data=live;
-      if(url.startsWith('/api/settings'))data={window_seconds:10,auto_y_axis:true,y_limit_milli:20000,show_zeroed:false,axis_x:true,axis_y:true,axis_z:true};
+      if(url.startsWith('/api/settings'))data={window_seconds:10,auto_y_axis:true,y_limit_milli:20000,chart_mode:0,axis_x:true,axis_y:true,axis_z:true};
       if(url.startsWith('/api/files'))data=url.includes('folder=logs')
         ?{next:0,files:[
           {name:'boot_ab123456_1234.log',size:20,unix_s:0,active:true},
@@ -103,12 +104,13 @@ export async function testWebLanguage(root) {
   assert.equal(ids.get('limit').value,'20');
   assert.equal(ids.get('limit').disabled,true);
   ids.get('window').value='30';ids.get('auto').checked=false;ids.get('limit').value='35';
-  ids.get('zeroed').checked=true;ids.get('axisX').checked=false;ids.get('axisY').checked=true;ids.get('axisZ').checked=false;
-  ids.get('window').onchange();settingsTimers.at(-1)();
+  ids.get('angleMode').checked=true;ids.get('axisX').checked=false;ids.get('axisY').checked=true;ids.get('axisZ').checked=false;
+  ids.get('angleMode').onchange();settingsTimers.at(-1)();
   for(let i=0;i<5;i++)await Promise.resolve();
-  assert(commands.includes('/api/command?do=settings&window_seconds=30&auto_y_axis=0&y_limit_milli=35000&show_zeroed=1&axis_x=0&axis_y=1&axis_z=0'));
+  assert(commands.includes('/api/command?do=settings&window_seconds=30&auto_y_axis=0&y_limit_milli=35000&chart_mode=1&axis_x=0&axis_y=1&axis_z=0'));
   ids.get('window').value='10';ids.get('auto').checked=true;ids.get('limit').value='20';
-  ids.get('zeroed').checked=false;ids.get('axisX').checked=true;ids.get('axisY').checked=true;ids.get('axisZ').checked=true;
+  ids.get('accelerationMode').checked=true;ids.get('axisX').checked=true;ids.get('axisY').checked=true;ids.get('axisZ').checked=true;
+  ids.get('accelerationMode').onchange();
   assert.equal(sandbox.document.title,replacement.title);
   assert.equal(ids.get('statusPage').hidden,true);
   assert.equal(ids.get('measurementPage').hidden,false);
@@ -120,12 +122,17 @@ export async function testWebLanguage(root) {
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='file_date').textContent,replacement.file_date);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='status_link').textContent,replacement.status_link);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='measurements_link').textContent,replacement.measurements_link);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='chart_type').textContent,replacement.chart_type);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='acceleration').textContent,replacement.acceleration);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='angles').textContent,replacement.angles);
   assert.match(html, /id="statusLink" href="\/status"/);
   assert.match(html, /id="measurementsLink" href="\/"/);
   assert.match(html, /<main id="filesPage" hidden>[\s\S]*?id="filesBack"[\s\S]*?id="fileRows"[\s\S]*?<\/main>/);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='back').textContent,replacement.back);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='detect_accelerometers').textContent,replacement.detect_accelerometers);
   assert.equal(sandbox.document.documentElement.lang,'en');
-  assert.match(html, /<main id="statusPage"[\s\S]*?id="mount"[\s\S]*?<\/main>/);
+  assert.match(html, /<main id="statusPage"[\s\S]*?id="detectAccelerometers"[\s\S]*?id="mount"[\s\S]*?<\/main>/);
+  assert(!html.match(/<main id="measurementPage"[\s\S]*?<\/main>/)[0].includes('id="detectAccelerometers"'));
   assert(!html.match(/<main id="measurementPage"[\s\S]*?<\/main>/)[0].includes('id="mount"'));
   assert.match(html, /<main id="statusPage"[\s\S]*?id="time"[\s\S]*?<\/main>/);
   const measurements=html.match(/<main id="measurementPage"[\s\S]*?<\/main>/)[0];
@@ -134,53 +141,47 @@ export async function testWebLanguage(root) {
   assert.match(measurements,/id="axisX"[^>]*type="checkbox"[^>]*checked/);
   assert.match(measurements,/id="axisY"[^>]*type="checkbox"[^>]*checked/);
   assert.match(measurements,/id="axisZ"[^>]*type="checkbox"[^>]*checked/);
+  assert.match(measurements,/id="accelerationMode"[^>]*name="chartMode"[^>]*type="radio"/);
+  assert.match(measurements,/id="angleMode"[^>]*name="chartMode"[^>]*type="radio"/);
+  assert(!measurements.includes('show_zeroed')&&!measurements.includes('id="zeroed"'));
   assert.match(measurements,/id="pause"[^>]*disabled/);
   assert.match(measurements,/id="zeroing"[^>]*disabled/);
   assert.match(html, /<form id="downloadSelectionForm" action="\/api\/download" method="post" enctype="text\/plain" target="downloadFrame">/);
   for(let i=0;i<4;i++)assert.equal(ids.get('charts').children[i].children[0].textContent,replacement.port_title.replace('{number}',String(i+1)));
   assert.equal(ids.get('state').textContent,'State Recording active /recordings/test.csv 1111');
   assert.match(ids.get('sd').textContent,/^Storage Storage ready/);
+  const readyStatus=status;
+  const detectButton=ids.get('detectAccelerometers');
+  status={...readyStatus,recording:false,sensor_detection:false};await vm.runInContext('pollStatus()',context);
+  assert.equal(detectButton.disabled,false);
+  assert.equal(detectButton.textContent,replacement.detect_accelerometers);
+  await detectButton.onclick();
+  assert(commands.includes('/api/command?do=detect_accelerometers'));
+  status={...status,sensor_detection:true};await vm.runInContext('pollStatus()',context);
+  assert.equal(detectButton.disabled,true);
+  assert.equal(detectButton.textContent,replacement.detecting_accelerometers);
+  status={...status,sensor_detection:false};await vm.runInContext('pollStatus()',context);
+  assert.equal(detectButton.disabled,false);
+  assert.equal(detectButton.textContent,replacement.detect_accelerometers);
   assert.equal(ids.get('loss').textContent,'Loss 3 4 0');
   assert.equal(ids.get('start').disabled,true);
-  assert.equal(staticLabels.find(e=>e.dataset.i18n==='show_zeroed').textContent,replacement.show_zeroed);
-  ids.get('zeroed').checked=false;
   await ids.get('zeroing').onclick();
-  assert.equal(ids.get('zeroed').checked,false);
   assert(commands.some(url=>url==='/api/command?do=zero'));
   live={...live,zero_collecting:true};await vm.runInContext('pollLive()',context);
-  ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
-  assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,1);
-  ids.get('zeroed').checked=false;await ids.get('zeroed').onchange();
-  live={...live,next:1,samples:[[0,0,10000000,11*0.038245935,0,0,0]],zero_generation:1,zero_collecting:true};
+  assert.equal(ids.get('zeroing').disabled,true);
+  live={...live,next:1,samples:[[0,0,10000000,11*0.038245935,0,0,0,12.5,-45,90]],zero_collecting:false,zero_ready:1,zero_offsets:[[10.5,0,0],[0,0,0],[0,0,0],[0,0,0]]};
   await vm.runInContext('pollLive()',context);
-  ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
-  assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,1);
-  ids.get('zeroed').checked=false;await ids.get('zeroed').onchange();
-  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-11*0.038245935)<1e-12);
-  live={...live,samples:[],zero_collecting:false,zero_ready:1,zero_offsets:[[10.5,0,0],[0,0,0],[0,0,0],[0,0,0]]};
-  await vm.runInContext('pollLive()',context);
-  const originalHistory=vm.runInContext('JSON.stringify(histories)',context);
-  ids.get('zeroed').checked=true;ids.get('zeroed').onchange();
-  assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,1);
-  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-0.5*0.038245935)<1e-12);
-  ids.get('zeroed').checked=false;ids.get('zeroed').onchange();
-  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-11*0.038245935)<1e-12);
-  assert.equal(vm.runInContext('JSON.stringify(histories)',context),originalHistory);
-  live={...live,zero_generation:2,zero_ready:0,zero_collecting:true,zero_offsets:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]};
-  await vm.runInContext('pollLive()',context);
-  assert.equal(vm.runInContext('zeroReady',context),0);
-  live={...live,zero_collecting:false};await vm.runInContext('pollLive()',context);
-  const fetchBeforeZeroFailure=sandbox.fetch;
-  sandbox.fetch=async()=>({ok:false,json:async()=>({error:'zero_no_sensors'})});
-  ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
-  assert.equal(ids.get('zeroed').checked,false);
-  assert.equal(ids.get('error').textContent,replacement.zero_no_sensors);
-  sandbox.fetch=fetchBeforeZeroFailure;
-  ids.get('zeroed').checked=true;await ids.get('zeroed').onchange();
-  assert.equal(commands.filter(url=>url==='/api/command?do=zero').length,2);
+  assert.equal(ids.get('zeroing').disabled,false);
+  ids.get('angleMode').checked=true;ids.get('angleMode').onchange();
+  assert.equal(vm.runInContext('valueForPlot(histories[0][0],0)',context),12.5);
+  assert.equal(vm.runInContext('valueForPlot(histories[0][0],1)',context),-45);
+  assert.equal(vm.runInContext('valueForPlot(histories[0][0],2)',context),90);
+  assert.equal(ids.get('limitLabel').textContent,replacement.limit_angle);
+  assert(drawLabels.includes(replacement.angle_unit));
+  ids.get('accelerationMode').checked=true;ids.get('accelerationMode').onchange();
+  assert.equal(vm.runInContext('valueForPlot(histories[0][0],0)',context),0.5*0.038245935);
+  assert.equal(ids.get('limitLabel').textContent,replacement.limit_acceleration);
   assert.equal(ids.get('error').textContent,'');
-  ids.get('zeroed').checked=false;await ids.get('zeroed').onchange();
-  const readyStatus=status;
   status={...readyStatus,state:'record_zeroing'};await vm.runInContext('pollStatus()',context);
   status={...readyStatus,state:'record_zero_incomplete',recording:false};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('start').disabled,false);
