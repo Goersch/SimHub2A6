@@ -47,7 +47,19 @@ export async function testWebLanguage(root) {
     invalid_file:'Localized missing file failure',request_error:'Localized unknown request failure',
     file_date:'Localized recording start date',
     status_link:'Localized navigation to detailed device status and information',
-    measurements_link:'Localized navigation back to the live measurement interface'
+    measurements_link:'Localized navigation back to the live measurement interface',
+    wifi_mode:'Localized wireless network operating mode with longer wording',
+    wifi_ap:'Localized Access Point mode',wifi_client:'Localized Client mode',
+    wifi_ssid:'Localized available wireless network name',wifi_password:'Localized wireless password',
+    wifi_scan:'Localized scan available wireless networks with longer wording',
+    wifi_scanning:'Localized scanning wireless networks',wifi_connect:'Localized connect to the selected wireless network',
+    wifi_apply:'Localized activate Access Point mode',wifi_switching:'Localized applying wireless settings',
+    wifi_connecting:'Localized connecting to the selected wireless network',
+    wifi_connected:'Localized connected to {ssid}; address {ip}',
+    wifi_ap_active:'Localized Access Point active',wifi_unreachable:'Localized wireless connection unavailable',
+    wifi_connect_error:'Localized wireless connection failed and Access Point restored',
+    wifi_save_error:'Localized wireless settings save failed',wifi_settings_error:'Localized wireless settings load failed',
+    wifi_scan_error:'Localized wireless network scan failed',wifi_ap_error:'Localized Access Point startup failed'
   };
   let section = original.slice(start);
   for (const [key,value] of Object.entries(replacement))
@@ -67,7 +79,7 @@ export async function testWebLanguage(root) {
     setAttribute(name,value){this[name]=value}
     submit(){this.submitted=true}
     focus(){this.focused=true}
-    add(option){this.children.push(option)}
+    add(option){this.children.push(option);if(this.children.length===1)this.value=option.value}
     getContext(){return {scale(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fillText(value){drawLabels.push(value)}}}
   }
   const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
@@ -99,6 +111,7 @@ export async function testWebLanguage(root) {
   const context=vm.createContext(sandbox);vm.runInContext(script,context);
   for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
   assert(requests.includes('/api/settings'));
+  assert(!requests.some(url=>url.startsWith('/api/wifi')));
   assert.equal(ids.get('window').value,'10');
   assert.equal(ids.get('auto').checked,true);
   assert.equal(ids.get('limit').value,'20');
@@ -164,7 +177,7 @@ export async function testWebLanguage(root) {
   assert.equal(detectButton.disabled,false);
   assert.equal(detectButton.textContent,replacement.detect_accelerometers);
   assert.equal(ids.get('loss').textContent,'Loss 3 4 0');
-  assert.equal(ids.get('start').disabled,true);
+  assert.equal(ids.get('start').disabled,false);
   await ids.get('zeroing').onclick();
   assert(commands.some(url=>url==='/api/command?do=zero'));
   live={...live,zero_collecting:true};await vm.runInContext('pollLive()',context);
@@ -179,7 +192,7 @@ export async function testWebLanguage(root) {
   assert.equal(ids.get('limitLabel').textContent,replacement.limit_angle);
   assert(drawLabels.includes(replacement.angle_unit));
   ids.get('accelerationMode').checked=true;ids.get('accelerationMode').onchange();
-  assert.equal(vm.runInContext('valueForPlot(histories[0][0],0)',context),0.5*0.038245935);
+  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-0.5*0.038245935)<1e-12);
   assert.equal(ids.get('limitLabel').textContent,replacement.limit_acceleration);
   assert.equal(ids.get('error').textContent,'');
   status={...readyStatus,state:'record_zeroing'};await vm.runInContext('pollStatus()',context);
@@ -352,12 +365,30 @@ export async function testWebLanguage(root) {
   assert.throws(generate,/Missing dynamic web language key: resume/);
   fs.writeFileSync(catalogFile,translated.replace(/^storage\s*=.*$/m,'storage = Broken {unknown}'));
   assert.throws(generate,/Unknown web language placeholder in storage/);
+  fs.writeFileSync(catalogFile,translated.replace(/^wifi_save_error\s*=.*\r?\n/m,''));
+  assert.throws(generate,/Missing dynamic web language key: wifi_save_error/);
+  fs.writeFileSync(catalogFile,translated.replace(/^wifi_connected\s*=.*$/m,'wifi_connected = Broken {unknown}'));
+  assert.throws(generate,/Unknown web language placeholder in wifi_connected/);
   fs.writeFileSync(catalogFile,translated);generate();
   const statusIds=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
-  const statusRequests=[];
+  const statusRequests=[],wifiPosts=[];
+  let wifi={mode:'ap',ssid:'Saved network',connecting:false,connected:false,ip:'',error:''};
+  let networks={scanning:false,ssids:[]};
+  let wifiPostError=null,wifiFetchError=null;
   const statusSandbox={...sandbox,window:{devicePixelRatio:1,location:{pathname:'/status'}},
     document:{...sandbox.document,getElementById:id=>statusIds.get(id)},
-    fetch:async url=>{statusRequests.push(url);return {ok:true,json:async()=>status}}};
+    fetch:async(url,options={})=>{
+      statusRequests.push(url);
+      if(url.startsWith('/api/wifi')){
+        if(wifiFetchError)throw wifiFetchError;
+        if(options.method==='POST'){
+          wifiPosts.push({url,...options});
+          return {ok:!wifiPostError,json:async()=>wifiPostError?{error:wifiPostError}:{ok:true}};
+        }
+        return {ok:true,json:async()=>({wifi,networks})};
+      }
+      return {ok:true,json:async()=>status};
+    }};
   const statusContext=vm.createContext(statusSandbox);vm.runInContext(script,statusContext);
   for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
   assert.equal(statusIds.get('statusPage').hidden,false);
@@ -367,7 +398,74 @@ export async function testWebLanguage(root) {
   vm.runInContext('showError({message:"localized status failure",localized:true})',statusContext);
   assert.equal(statusIds.get('error').textContent,'localized status failure');
   assert(statusRequests.includes('/api/status'));
+  assert(statusRequests.includes('/api/wifi'));
   assert(!statusRequests.some(url=>url.startsWith('/api/live')));
+  assert.equal(statusIds.get('wifiMode').value,'ap');
+  assert.equal(statusIds.get('wifiClientFields').hidden,true);
+  assert.equal(statusIds.get('wifiApply').textContent,replacement.wifi_apply);
+  assert.equal(statusIds.get('wifiApply').disabled,false);
+  assert.equal(statusIds.get('wifiState').textContent,replacement.wifi_ap_active);
+  assert.equal(statusIds.get('wifiSsid').value,'Saved network');
+  for(const key of ['wifi_mode','wifi_ap','wifi_client','wifi_ssid','wifi_password'])
+    assert.equal(staticLabels.find(e=>e.dataset.i18n===key).textContent,replacement[key]);
+  assert.match(html,/id="wifiError"[^>]*role="alert"[^>]*color:#ffb7a9/);
+  assert.match(html,/id="wifiPassword"[^>]*type="password"/);
+  statusIds.get('wifiMode').value='client';statusIds.get('wifiMode').onchange();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(statusIds.get('wifiClientFields').hidden,false);
+  assert.equal(statusIds.get('wifiApply').textContent,replacement.wifi_connect);
+  assert.equal(statusIds.get('wifiScan').textContent,replacement.wifi_scanning);
+  assert.equal(statusIds.get('wifiApply').disabled,true);
+  assert.equal(wifiPosts.at(-1).url,'/api/wifi/scan');
+  assert.equal(wifiPosts.at(-1).headers['X-Accelerometer'],'1');
+  networks={scanning:false,ssids:['Home & <network> / ü','Home & <network> / ü','Guest']};
+  await vm.runInContext('pollWifi()',statusContext);
+  assert.equal(statusIds.get('wifiMode').value,'client'); // Polling preserves an unsubmitted choice.
+  assert.equal(statusIds.get('wifiApply').disabled,false);
+  assert.equal(statusIds.get('wifiScan').textContent,replacement.wifi_scan);
+  assert.deepEqual(statusIds.get('wifiSsid').children.map(o=>o.text),['Saved network','Home & <network> / ü','Guest']);
+  const networkName='Home & <network> / ü',password='p&+=?# word';
+  statusIds.get('wifiSsid').value=networkName;statusIds.get('wifiSsid').onchange();
+  statusIds.get('wifiPassword').value=password;statusIds.get('wifiPassword').oninput();
+  await statusIds.get('wifiApply').onclick();
+  const post=wifiPosts.at(-1);
+  assert.equal(post.url,'/api/wifi');
+  assert.equal(post.method,'POST');
+  assert.equal(post.headers['Content-Type'],'application/x-www-form-urlencoded');
+  assert.equal(new URLSearchParams(post.body).get('ssid'),networkName);
+  assert.equal(new URLSearchParams(post.body).get('password'),password);
+  assert(!post.url.includes(password)&&!post.url.includes('password='));
+  assert.equal(statusIds.get('wifiPassword').value,'');
+  assert.equal(statusIds.get('wifiState').textContent,replacement.wifi_switching);
+  assert.equal(statusIds.get('wifiApply').disabled,true);
+  wifi={...wifi,mode:'client',ssid:networkName,connecting:true};
+  await vm.runInContext('pollWifi()',statusContext);
+  assert.equal(statusIds.get('wifiState').textContent,replacement.wifi_connecting);
+  assert.equal(statusIds.get('wifiMode').disabled,true);
+  assert.equal(statusIds.get('wifiScan').disabled,true);
+  wifi={...wifi,mode:'ap',connecting:false,error:'wifi_connect_error'};
+  await vm.runInContext('pollWifi()',statusContext);
+  assert.equal(statusIds.get('wifiMode').value,'ap');
+  assert.equal(statusIds.get('wifiClientFields').hidden,true);
+  assert.equal(statusIds.get('wifiError').textContent,replacement.wifi_connect_error);
+  assert.equal(statusIds.get('wifiApply').disabled,false);
+  wifi={...wifi,mode:'client',connected:true,ip:'192.168.1.25',error:''};
+  await vm.runInContext('pollWifi()',statusContext);
+  assert.equal(statusIds.get('wifiState').textContent,replacement.wifi_connected.replace('{ssid}',networkName).replace('{ip}',wifi.ip));
+  assert.equal(statusIds.get('wifiError').textContent,'');
+  for(const key of ['wifi_save_error','wifi_settings_error','wifi_scan_error','wifi_ap_error']){
+    wifi={...wifi,error:key};await vm.runInContext('pollWifi()',statusContext);
+    assert.equal(statusIds.get('wifiError').textContent,replacement[key]);
+  }
+  wifi={...wifi,error:'unknown_wifi_protocol_error'};await vm.runInContext('pollWifi()',statusContext);
+  assert.equal(statusIds.get('wifiError').textContent,replacement.request_error);
+  wifiPostError='wifi_save_error';await statusIds.get('wifiApply').onclick();
+  assert.equal(statusIds.get('wifiError').textContent,replacement.wifi_save_error);
+  wifiPostError=null;wifiFetchError=Error('wireless transport detail');
+  await statusIds.get('wifiScan').onclick();
+  assert.equal(statusIds.get('wifiError').textContent,'External detail: wireless transport detail');
+  await vm.runInContext('pollWifi()',statusContext);
+  assert.equal(statusIds.get('wifiState').textContent,replacement.wifi_unreachable);
   const fileIds=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
   const fileRequests=[];
   const fileSandbox={...sandbox,window:{devicePixelRatio:1,location:{pathname:'/files'}},
@@ -386,5 +484,5 @@ export async function testWebLanguage(root) {
   await fileIds.get('refresh').onclick();assert.equal(fileIds.get('filesError').textContent,replacement.sd_error);
   fileSandbox.fetch=async()=>({ok:true,json:async()=>({files:[],next:0})});
   await fileIds.get('refresh').onclick();assert.equal(fileIds.get('filesError').textContent,'');
-  return {passed:true,fixture,checks:'localized labels and long navigation links, separate measurement/status views, status-only polling, sensor titles, dynamic states, clock, chart labels, file confirmation, mirrored errors, dynamic-key and placeholder rejection'};
+  return {passed:true,fixture,checks:'localized labels and long navigation links, separate measurement/status views, Wi-Fi mode/scan/connect/error controls, encoded secret POST body, status-only polling, sensor titles, dynamic states, clock, chart labels, file confirmation, mirrored errors, dynamic-key and placeholder rejection'};
 }

@@ -11,7 +11,7 @@ static_assert(sizeof(WIFI_AP_PASSWORD) >= 9 && sizeof(WIFI_AP_PASSWORD) <= 64,
 #error Missing local WifiSecrets.h: copy WifiSecrets.example.h and set your Wi-Fi password.
 #endif
 #include <WiFi.h>
-#include <DNSServer.h>
+#include "WifiControl.h"
 #include <SPI.h>
 #include <SD.h>
 #include <esp_http_server.h>
@@ -24,6 +24,7 @@ static_assert(sizeof(WIFI_AP_PASSWORD) >= 9 && sizeof(WIFI_AP_PASSWORD) <= 64,
 #include <atomic>
 #include <unistd.h>
 #include <stdarg.h>
+#include <mbedtls/platform_util.h>
 
 namespace Autonomous {
 namespace {
@@ -63,7 +64,6 @@ uint32_t sessionNumber = 0;
 char writeBlock[BlockSize];
 size_t buffered = 0;
 LoggerFormat::Assembler assembler;
-DNSServer dns;
 httpd_handle_t http = nullptr;
 std::atomic<bool> serving(false);
 std::atomic<unsigned> downloads(0);
@@ -801,22 +801,79 @@ esp_err_t pageHandler(httpd_req_t* r) {
   return httpd_resp_send(r, WEB_PAGE, sizeof(WEB_PAGE) - 1);
 }
 esp_err_t portalHandler(httpd_req_t* r) {
-  httpd_resp_set_status(r, "302 Found"); httpd_resp_set_hdr(r, "Location", "http://192.168.4.1/");
+  String destination = String("http://") + (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("192.168.4.1")) + "/";
+  httpd_resp_set_status(r, "302 Found"); httpd_resp_set_hdr(r, "Location", destination.c_str());
   return httpd_resp_send(r, nullptr, 0);
+}
+esp_err_t wifiStatusHandler(httpd_req_t* r) {
+  return json(r, String("{\"wifi\":") + WifiControl::status() + ",\"networks\":" + WifiControl::networks() + "}");
+}
+bool wifiIntent(httpd_req_t* r) {
+  char intent[16];
+  if (httpd_req_get_hdr_value_str(r, "X-Accelerometer", intent, sizeof(intent)) != ESP_OK || strcmp(intent, "1")) {
+    error(r, "403 Forbidden", "invalid_request"); return false;
+  }
+  if (hostPresent()) { error(r, "409 Conflict", "usb_active"); return false; }
+  return true;
+}
+esp_err_t wifiScanHandler(httpd_req_t* r) {
+  if (!wifiIntent(r)) return ESP_OK;
+  const char* failure = WifiControl::scan();
+  return failure ? error(r, "409 Conflict", failure) : json(r, "{\"ok\":true}");
+}
+int hexDigit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+bool formValue(const String& body, const char* name, String& value) {
+  String prefix = String(name) + '=';
+  int start = body.startsWith(prefix) ? 0 : body.indexOf('&' + prefix);
+  if (start < 0) return false;
+  if (start) ++start;
+  start += prefix.length();
+  value = "";
+  for (size_t i = size_t(start); i < body.length() && body[i] != '&'; ++i) {
+    char c = body[i];
+    if (c == '+') c = ' ';
+    else if (c == '%') {
+      if (i + 2 >= body.length()) return false;
+      int high = hexDigit(body[i + 1]), low = hexDigit(body[i + 2]);
+      if (high < 0 || low < 0) return false;
+      c = char(high * 16 + low); i += 2;
+    }
+    if (!c) return false;
+    value += c;
+  }
+  return true;
+}
+esp_err_t wifiConfigureHandler(httpd_req_t* r) {
+  if (!wifiIntent(r)) return ESP_OK;
+  if (!r->content_len || r->content_len > 512) return error(r, "400 Bad Request", "invalid_request");
+  char buffer[513] = {};
+  size_t received = 0;
+  while (received < r->content_len) {
+    int count = httpd_req_recv(r, buffer + received, r->content_len - received);
+    if (count <= 0) { mbedtls_platform_zeroize(buffer, sizeof(buffer)); return error(r, "408 Request Timeout", "invalid_request"); }
+    received += size_t(count);
+  }
+  String body(buffer), mode, ssid, password;
+  mbedtls_platform_zeroize(buffer, sizeof(buffer));
+  bool valid = body.length() == received && formValue(body, "mode", mode) &&
+    formValue(body, "ssid", ssid) && formValue(body, "password", password) && (mode == "ap" || mode == "client");
+  const char* failure = valid ? WifiControl::configure(mode == "client", ssid, password) : "invalid_request";
+  if (password.length()) mbedtls_platform_zeroize(password.begin(), password.length());
+  if (body.length()) mbedtls_platform_zeroize(body.begin(), body.length());
+  return failure ? error(r, "400 Bad Request", failure) : json(r, "{\"ok\":true}");
 }
 void route(const char* path, httpd_method_t method, esp_err_t (*fn)(httpd_req_t*)) {
   httpd_uri_t uri = {}; uri.uri = path; uri.method = method; uri.handler = fn; httpd_register_uri_handler(http, &uri);
 }
 bool startNetwork() {
-  WiFi.mode(WIFI_AP);
-  IPAddress ip(192,168,4,1);
-  // Core 3.3.12 offers DNS through DHCP only when the explicit DNS argument
-  // is nonzero. A wildcard listener alone is insufficient for captive probes.
-  if (!WiFi.softAPConfig(ip, ip, IPAddress(255,255,255,0), IPAddress(192,168,4,2), ip) ||
-      !WiFi.softAP("Accelerometer", WIFI_AP_PASSWORD, 1, false, 4)) return false;
-  if (!dns.start(53, "*", ip)) return false;
+  if (!WifiControl::start()) return false;
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-  config.core_id = 0; config.stack_size = 8192; config.max_open_sockets = 7; config.max_uri_handlers = 11;
+  config.core_id = 0; config.stack_size = 8192; config.max_open_sockets = 7; config.max_uri_handlers = 14;
   config.lru_purge_enable = true; config.send_wait_timeout = 2; config.recv_wait_timeout = 2;
   config.uri_match_fn = httpd_uri_match_wildcard;
   if (httpd_start(&http, &config) != ESP_OK) { http = nullptr; return false; }
@@ -826,28 +883,41 @@ bool startNetwork() {
   route("/api/download", HTTP_GET, downloadHandler); route("/api/command", HTTP_POST, commandHandler);
   route("/api/download", HTTP_POST, archiveHandler);
   // Includes hotspot-detect, generate_204, connecttest/
-  // ncsi and arbitrary DNS hostnames. Always redirect to the AP's literal IP.
+  // ncsi and arbitrary DNS hostnames. Redirect to the current device address.
+  route("/api/wifi", HTTP_GET, wifiStatusHandler);
+  route("/api/wifi", HTTP_POST, wifiConfigureHandler);
+  route("/api/wifi/scan", HTTP_POST, wifiScanHandler);
   route("/*", HTTP_GET, portalHandler); return true;
 }
 void network(void*) {
   // Give the USB application time to claim the device before enabling the
   // radio. In particular, reconnecting after reset must not start Wi-Fi while
   // the host is already performing its handshake.
+  WifiControl::begin();
   const uint64_t bootGraceUntil = esp_timer_get_time() + 2500000;
   for (;;) {
     if (hostPresent()) {
       if (serving.exchange(false)) {
-        dns.stop();
         // Asynchronous transfers exit within the bounded socket-send timeout.
         while (downloads) vTaskDelay(pdMS_TO_TICKS(10));
         if (http) { httpd_stop(http); http = nullptr; }
-        WiFi.softAPdisconnect(true); WiFi.mode(WIFI_OFF);
+        WifiControl::stop();
       }
     } else if (!serving && uint64_t(esp_timer_get_time()) >= bootGraceUntil) {
       serving = startNetwork();
-      if (!serving) { dns.stop(); WiFi.mode(WIFI_OFF); vTaskDelay(pdMS_TO_TICKS(1000)); }
+      if (!serving) { WifiControl::stop(); vTaskDelay(pdMS_TO_TICKS(1000)); }
     }
-    if (serving) dns.processNextRequest();
+    WifiControl::tick();
+    if (WifiControl::resetRequested()) {
+      startRequested = false;
+      accepting = false;
+      stopRequested = true;
+      if (xSemaphoreTake(disk, 0) == pdTRUE) {
+        bool ready = !recording && !accepting && !startRequested;
+        if (ready) { flushRuntimeLog(); ESP.restart(); }
+        xSemaphoreGive(disk);
+      }
+    }
     vTaskDelay(pdMS_TO_TICKS(2));
   }
 }
@@ -863,7 +933,7 @@ void begin(uint32_t boot) {
     (unsigned long)bootId, (unsigned long long)esp_timer_get_time(), (unsigned)ESP.getFreeHeap());
   sdSpi.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
   if (xTaskCreatePinnedToCore(writer, "SD-writer", 8192, nullptr, 1, nullptr, 0) != pdPASS) return;
-  xTaskCreatePinnedToCore(network, "AP-DNS", 4096, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(network, "WiFi", 6144, nullptr, 1, nullptr, 0);
 }
 void sensors(uint8_t value) {
   portENTER_CRITICAL(&mux); sensorMask = value; portEXIT_CRITICAL(&mux);

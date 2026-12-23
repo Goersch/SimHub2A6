@@ -14,6 +14,7 @@ constexpr int SD_SCK = 2;
 constexpr int SD_MOSI = 42;
 constexpr int SD_MISO = 1;
 constexpr int SD_CS = 41;
+constexpr int PIN_BOOT = 0; // ESP32-S3 DevKitC-1 BOOT button, active low.
 constexpr unsigned SD_HZ = 10000000;
 constexpr uint32_t SERIAL_BAUD = 921600;
 constexpr uint32_t SPI_HZ = 1000000;

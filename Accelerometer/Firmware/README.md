@@ -114,6 +114,42 @@ The status page's “Detect Accelerometer” button rescans all four sensor port
 and reinitializes detected sensors. Detection is unavailable during recording
 or an SD-card operation.
 
+### Wi-Fi mode and recovery
+
+On “Status and information”, select **Access Point** or **Client**. For Client,
+use **Scan networks**, choose an available 2.4 GHz SSID, enter its password,
+and select **Connect**. Leave the password empty for an open network; otherwise
+enter 8–63 bytes. Re-enter the password for each new connection attempt; the
+stored password is never returned to the browser. Scans are asynchronous and
+the acquisition task continues throughout connection attempts.
+
+The AP remains available while connecting. A connection has 20 seconds to
+complete, including DHCP. On success, the page displays the assigned client IP;
+the AP closes 10 seconds later. Join the same network and open that IP in a
+browser. If the attempt fails, or a connected client loses its connection,
+the ESP restores AP mode, persists that mode, and shows a red error on the
+status page. Rejoin **Accelerometer** and open `http://192.168.4.1/status` to
+read it. Errors remain visible until the next configuration change (or reset).
+
+Mode, SSID and password are stored atomically in the ESP32's NVS settings,
+independently of the SD card, and loaded at startup. The password uses
+AES-256-GCM with a fresh random nonce for every save and a random per-device
+key. Version, mode and SSID are authenticated with the password. The driver
+uses RAM credential storage, so it does not save another plaintext copy in
+NVS. The key is stored on the device; this is application-level encryption,
+not protection against extraction of the complete device flash. Settings are
+sent in a same-origin HTTP POST body and are never included in a URL or log.
+
+Press **BOOT** (GPIO 0) for at least 50 ms, then release it. The firmware saves
+AP mode, finishes an active recording, flushes the runtime log and restarts.
+It waits for release before resetting because GPIO 0 held low at reset selects
+the ESP32 ROM download mode. The stored SSID and encrypted password are retained
+when selecting AP or recovering with BOOT. The AP password remains the local
+build setting from `WifiSecrets.h`. If NVS cannot save the recovery mode, the
+firmware reports a storage error and does not reset. BOOT recovery also works
+while USB has priority; USB priority still controls radio availability after
+the restart.
+
 Wildcard DNS and HTTP redirects handle the usual
 `hotspot-detect.html`-, `generate_204`-, and `connecttest`/`ncsi` probes, as
 well as unknown HTTP paths. Whether the page opens automatically depends on
@@ -161,13 +197,13 @@ detected a supply-voltage drop. Check the USB cable, power supply, and SD
 module supply. The startup delay is not a substitute for a stable supply; the
 brownout detector remains enabled.
 
-A regular C# disconnect sends `Stop` and immediately makes the AP available
-again. If the application exits abruptly or is unplugged without sending
+A regular C# disconnect sends `Stop` and immediately restores the selected
+Wi-Fi mode. If the application exits abruptly or is unplugged without sending
 `Stop`, the last USB time anchor plus ten seconds is used as the timeout:
 with the default PC settings, about 100 seconds after the last time
 synchronization, or at most 910 seconds with the longest configured lease.
 During a download, shutdown may take up to the two-second socket timeout
-longer. An earlier SD recording does not restart automatically when the AP
+longer. An earlier SD recording does not restart automatically when Wi-Fi
 returns.
 
 ## CSV and error handling
@@ -177,8 +213,9 @@ detected when recording starts are fixed for that recording. If one of them
 fails, the recording is stopped cleanly; a new recording can then be started
 with the remaining sensors.
 Measurement acquisition and the web interface also work without an SD card.
-In that case, web settings use the firmware defaults; changes cannot be saved
-without a card.
+In that case, chart display settings use the firmware defaults; changes to
+those settings cannot be saved without a card. Wi-Fi settings use internal
+NVS storage and remain available without a card.
 The reason recording cannot start is shown directly below the controls.
 File management opens as a separate `/files` page and explicitly shows an
 empty file list or loading errors. “Back” returns to the measurement page.
@@ -305,7 +342,7 @@ interface asks for confirmation on the page, both for individual files and
 for a selection. It does not use a native browser dialog, so it also works in
 Wi-Fi sign-in windows that suppress `confirm()`.
 Only flat, validated CSV file names are accepted. HTTP controls are intended
-for the local WPA2 AP network.
+for the local WPA2 AP network or a trusted client network.
 
 A regular stop drains the RAM buffer, flushes, and closes the file.
 A power failure can lose RAM/controller buffers and FAT metadata; a flush is
@@ -319,6 +356,7 @@ Run software checks from the repository root:
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/build.ps1 -Test
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Prepare-Firmware.ps1 -Check
+powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Tests/Test-WifiControl.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/build.ps1
 ```
 
@@ -333,6 +371,12 @@ The logger tests cover Int16 limits, RAW and zeroed columns, missing sensors
 and incomplete calibration, individual timestamps, large monotonic time
 jumps, buffer limits, loss-bearing sensor FIFO grouping, the 2 GiB limit,
 and path validation.
+`Test-WifiControl.ps1` uses Visual Studio C++ Build Tools to run the production
+Wi-Fi controller against host radio/NVS/crypto doubles. It verifies connection
+timing, AP handover and recovery, persistence/reload, unavailable storage,
+credential validation, scan results, and debounced BOOT recovery while the
+radio is off. It does not validate real Wi-Fi, flash power-loss behavior or AES;
+the firmware build links the ESP32's mbedTLS implementation.
 `Firmware/Tests/ZeroingTests.cpp` checks the two-second window, independent
 sensors, large timestamps, fractional means, and extreme values.
 The optional language test requires Node.js and uses the actual generated
@@ -371,6 +415,15 @@ Hardware acceptance (still to be performed on the actual setup):
    profiles.
 8. Simulate power loss only with a disposable test card; then inspect the
    file system on a PC. Buffer loss and FAT corruption are possible.
+9. On the status page, scan networks and connect with valid credentials.
+   Check the displayed IP, AP shutdown after ten seconds, client access,
+   and automatic reconnection after power cycling. Repeat with an open SSID.
+10. Use a wrong password or unavailable SSID and verify AP recovery after
+    twenty seconds, the red error after rejoining the AP, and AP mode after
+    restarting. Disconnect the router after a successful connection and check
+    the same recovery. Press and release BOOT while in Client mode, while
+    recording, and during USB priority; confirm saved AP mode and clean
+    recording closure before restart. A short button bounce must not reset.
 
 Build sizes and software checks actually performed are reported in the
 change report. Compilation does not replace electrical checks, captive portal

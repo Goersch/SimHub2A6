@@ -5,9 +5,20 @@
 </style></head><body>
 <main id="statusPage" hidden>
 <h1 data-i18n="title"></h1>
-<p><a id="browser" href="http://192.168.4.1/" target="_blank" rel="noopener" data-i18n="browser_link"></a></p>
+<p><a id="browser" href="/" target="_blank" rel="noopener" data-i18n="browser_link"></a></p>
 <p class="hint" data-i18n="browser_hint"></p>
 <section class="status"><div id="clock"></div><div id="sd"></div><div id="state"></div><div id="loss"></div><div id="error" role="alert"></div></section>
+<section>
+<div class="toolbar"><label><span data-i18n="wifi_mode"></span><select id="wifiMode"><option value="ap" data-i18n="wifi_ap"></option><option value="client" data-i18n="wifi_client"></option></select></label>
+<div id="wifiClientFields" class="toolbar" hidden>
+<label><span data-i18n="wifi_ssid"></span><select id="wifiSsid" style="max-width:22em"></select></label>
+<button id="wifiScan" data-i18n="wifi_scan"></button>
+<label><span data-i18n="wifi_password"></span><input id="wifiPassword" type="password" autocomplete="new-password" maxlength="63" style="width:14em"></label>
+</div><button id="wifiApply" data-i18n="wifi_apply" disabled></button></div>
+<p id="wifiState" class="status" role="status"></p>
+<p id="wifiError" role="alert" style="color:#ffb7a9;white-space:pre-wrap"></p>
+<p class="hint" data-i18n="wifi_hint"></p>
+</section>
 <div class="toolbar"><button id="detectAccelerometers" data-i18n="detect_accelerometers" disabled></button>
 <button id="mount" data-i18n="mount" disabled></button><button id="time" data-i18n="sync"></button></div>
 <p><a id="measurementsLink" href="/" data-i18n="measurements_link"></a></p>
@@ -76,12 +87,65 @@ const clockMaxAgeMs=3000;
 let settingsLoaded=false,settingsTimer=null,settingsSaving=false,settingsSavePending=false;
 const selected=new Set(),fileChecks=new Map();let fileBusy=false,fileLoading=false;
 const bytes=n=>t('bytes',{value:(Number(n)/1048576).toLocaleString(t('locale'),{maximumFractionDigits:1})});
-async function api(path,post=false){
- const r=await fetch(path,{method:post?'POST':'GET',headers:post?{'X-Accelerometer':'1'}:{},cache:'no-store'});
+async function api(path,post=false,body=undefined){
+ const r=await fetch(path,{method:post?'POST':'GET',headers:post?{'X-Accelerometer':'1',...(body===undefined?{}:{'Content-Type':'application/x-www-form-urlencoded'})}:{},body,cache:'no-store'});
  const data=await r.json();if(!r.ok){const e=Error(L[data.error]?t(data.error):t('request_error'));e.localized=true;throw e}return data;
 }
 function showError(e){const text=e.localized?e.message:t('external_error',{error:e.message||String(e)});$('error').textContent=text;$('filesError').textContent=text}
+function showWifiError(e){$('wifiError').textContent=e.localized?e.message:t('external_error',{error:e.message||String(e)})}
 async function command(action,extra=''){await api('/api/command?do='+action+extra,true)}
+let wifiLoaded=false,wifiDirty=false,wifiBusy=false,wifiWaiting=false,wifiLastNetworks='',wifiScanning=false;
+function renderWifiControls(){
+ const client=$('wifiMode').value==='client';
+ $('wifiClientFields').hidden=!client;
+ $('wifiApply').textContent=t(client?'wifi_connect':'wifi_apply');
+ $('wifiApply').disabled=!wifiLoaded||wifiBusy||wifiWaiting||wifiScanning;
+ $('wifiScan').disabled=wifiBusy||wifiWaiting||wifiScanning;
+ $('wifiMode').disabled=wifiBusy||wifiWaiting;
+ $('wifiSsid').disabled=wifiBusy||wifiWaiting;
+ $('wifiPassword').disabled=wifiBusy||wifiWaiting;
+ $('wifiScan').textContent=t(wifiScanning?'wifi_scanning':'wifi_scan');
+}
+$('wifiMode').onchange=()=>{wifiDirty=true;renderWifiControls();if($('wifiMode').value==='client')scanWifi()};
+$('wifiSsid').onchange=()=>{wifiDirty=true};
+$('wifiPassword').oninput=()=>{wifiDirty=true};
+async function scanWifi(){
+ try{await api('/api/wifi/scan',true);wifiScanning=true;renderWifiControls()}
+ catch(e){showWifiError(e)}
+}
+$('wifiScan').onclick=scanWifi;
+$('wifiApply').onclick=async()=>{
+ wifiBusy=true;renderWifiControls();$('wifiError').textContent='';
+ const body='mode='+encodeURIComponent($('wifiMode').value)+'&ssid='+encodeURIComponent($('wifiSsid').value)+'&password='+encodeURIComponent($('wifiPassword').value);
+ try{await api('/api/wifi',true,body);$('wifiPassword').value='';wifiDirty=false;wifiWaiting=true;$('wifiState').textContent=t('wifi_switching')}
+ catch(e){showWifiError(e)}
+ finally{wifiBusy=false;renderWifiControls()}
+};
+async function pollWifi(){
+ try{
+  const data=await api('/api/wifi'),s=data.wifi,n=data.networks;
+  const wasWaiting=wifiWaiting;
+  wifiWaiting=!!s.connecting;wifiScanning=!!n.scanning;
+  if(!wifiLoaded||!wifiDirty||(wasWaiting&&!wifiWaiting&&s.error)){
+   $('wifiMode').value=s.mode;
+   if(wasWaiting&&!wifiWaiting)wifiDirty=false;
+  }
+  const selected=wifiLoaded?$('wifiSsid').value:s.ssid;
+  const ssids=[...new Set([...(selected?[selected]:[]),...n.ssids.filter(Boolean)])];
+  const signature=JSON.stringify(ssids);
+  if(signature!==wifiLastNetworks){
+   $('wifiSsid').replaceChildren();
+   for(const ssid of ssids)$('wifiSsid').add(new Option(ssid,ssid));
+   if(selected)$('wifiSsid').value=selected;
+   wifiLastNetworks=signature;
+  }
+  wifiLoaded=true;renderWifiControls();
+  $('wifiState').textContent=s.connecting?t('wifi_connecting'):(s.connected?t('wifi_connected',{ssid:s.ssid,ip:s.ip}):t('wifi_ap_active'));
+  $('wifiError').textContent=s.error?t(L[s.error]?s.error:'request_error'):'';
+ }catch(e){$('wifiState').textContent=t('wifi_unreachable')}
+ finally{setTimeout(pollWifi,1000)}
+}
+if(isStatusPage)pollWifi();
 function settingsQuery(){
  const limitMilli=Math.round(Number($('limit').value)*1000);
  return '&window_seconds='+encodeURIComponent($('window').value)+
