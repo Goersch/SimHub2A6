@@ -262,6 +262,16 @@ namespace SimHub2SimRig.Accelerometer
         public void ShowSamples(Sample[] samples)
         {
             displayedSamples = samples;
+            if (samples.Any(sample => zeroingMeans[sample.Sensor] == null))
+            {
+                double[][] means = ChartData.ZeroingMeans(samples, filtered.Checked, true);
+                if (means != null)
+                {
+                    for (int sensor = 0; sensor < 4; sensor++)
+                        if (zeroingMeans[sensor] == null) zeroingMeans[sensor] = means[sensor];
+                    if (session != null) session.SetZeroing(zeroingMeans);
+                }
+            }
             zeroing.Enabled = !busy && !disconnecting && ChartData.ZeroingMeans(samples, filtered.Checked) != null;
             bool angles = angleMode.Checked;
             ulong newest = samples.Length == 0 ? 0 : samples.Max(s => s.EspUs);
@@ -284,7 +294,8 @@ namespace SimHub2SimRig.Accelerometer
                 chart.Titles["sensorTitle"].Text = language.F("sensor_chart_title", "sensor", language.T("sensor_" + CsvLog.SensorCode(sensor).ToLowerInvariant()), "unit", language.T(angles ? "angle_unit" : "acceleration_unit"));
                 chart.ChartAreas[0].AxisY.Title = language.T(angles ? "angle_unit_symbol" : "acceleration_unit_symbol");
                 LayoutChartHeader(chart);
-                Sample latest = samples.Where(s => s.Sensor == sensor).OrderByDescending(s => s.EspUs).FirstOrDefault();
+                bool ready = angles || zeroingMeans[sensor] != null;
+                Sample latest = ready ? samples.Where(s => s.Sensor == sensor).OrderByDescending(s => s.EspUs).FirstOrDefault() : null;
                 double peak = latest == null ? 0 : Enumerable.Range(0, 3).Max(axis =>
                     angles
                         ? Math.Abs(latest.Angles[axis])
@@ -296,8 +307,9 @@ namespace SimHub2SimRig.Accelerometer
                 {
                     Series series = chart.Series[axis]; series.Points.Clear();
                     double mean = zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis];
-                    foreach (PlotPoint point in ChartData.Reduce(samples, sensor, axis, newest, window.Value, Math.Max(100, chart.Width), filtered.Checked, angles))
-                        series.Points.Add(new DataPoint(point.X, angles ? point.Y : point.Y - mean) { IsEmpty = point.Gap });
+                    if (ready)
+                        foreach (PlotPoint point in ChartData.Reduce(samples, sensor, axis, newest, window.Value, Math.Max(100, chart.Width), filtered.Checked, angles))
+                            series.Points.Add(new DataPoint(point.X, angles ? point.Y : point.Y - mean) { IsEmpty = point.Gap });
                 }
                 for (int i = 0; i < ThresholdSeriesNames.Length; i++)
                 {

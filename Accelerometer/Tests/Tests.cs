@@ -97,6 +97,7 @@ namespace AccelerometerTests
         }
         static void Logging(string root)
         {
+            Check(Enumerable.Range(0, 4).Select(CsvLog.SensorCode).SequenceEqual(new[] { "VL", "VR", "HR", "HL" }), "C# app maps ports 1-4 to VL, VR, HR, HL");
             var block = new SampleBlock { BootId = 99, Dropped = 3, PacketSequence = 4, Rate = 200, Samples = new[] { MakeSample(0, 1, 2000000, 1.234567f), MakeSample(3, 2, 2005000, -5) } };
             block.Samples[0].Flags |= 4;
             block.Samples[1].Flags = 2; block.Samples[1].UtcUs = 0;
@@ -108,7 +109,7 @@ namespace AccelerometerTests
             string[] lines = File.ReadAllLines(path); Check(lines.Length == 3, "All queued rows flushed on close");
             string[] row = lines[1].Split(';'); Check(row.Length == 26 && row[5] == "VL" && row[6] == "1.234567" && row[9] == "1" && row[11] == "1" && row[12] == "3" && row[23] == "1.234567" && row[25] == "90", "CSV includes invariant acceleration and unzeroed angles alongside timestamp and loss metadata");
             Check(row.Skip(17).Take(6).All(value => value == ""), "Zeroed CSV columns stay empty before zeroing");
-            row = lines[2].Split(';'); Check(row[0] == "" && row[1] == "" && row[5] == "HR" && row[9] == "0" && row[10] == "1", "Unsynchronized timestamps remain empty; FIFO loss retained");
+            row = lines[2].Split(';'); Check(row[0] == "" && row[1] == "" && row[5] == "HL" && row[9] == "0" && row[10] == "1", "Unsynchronized timestamps remain empty; FIFO loss retained");
         }
         static void DualLogging(string root)
         {
@@ -176,6 +177,10 @@ namespace AccelerometerTests
             Check(ChartData.ZeroingMeans(samples.Where(s => s.EspUs > 5000000).ToArray()) == null, "Zeroing waits for two seconds of history");
             Check(ChartData.ZeroingMeans(samples.Where(s => s.Sensor != 1).ToArray())[1] == null, "Missing sensor has no invented offset");
             Check(samples[0].Values[0] == 999, "Zeroing does not modify recorded raw samples");
+            double[][] initial = ChartData.ZeroingMeans(samples, false, true);
+            Check(initial.All(row => row[0] == 999), "Startup zeroing uses the first two seconds even when the first UI refresh arrives later");
+            var boundary = new[] { MakeSample(0, 0, 0, 7), MakeSample(0, 1, 2000000, 999) };
+            Check(ChartData.ZeroingMeans(boundary, false, true)[0][0] == 7, "The sample at the startup window boundary is excluded from the mean");
         }
         static void ThresholdSettings(string root)
         {
@@ -435,6 +440,9 @@ namespace AccelerometerTests
             string file = Path.Combine(root, "INI", "Language.ini");
             SetLanguage(file, "axis_x", "Translated horizontal X axis");
             SetLanguage(file, "sensor_vl", "Translated front left accelerometer with a long title");
+            SetLanguage(file, "sensor_vr", "Translated front right accelerometer with a long title");
+            SetLanguage(file, "sensor_hr", "Translated rear right accelerometer with a long title");
+            SetLanguage(file, "sensor_hl", "Translated rear left accelerometer with a long title");
             SetLanguage(file, "acceleration_unit", "metres per second squared");
             SetLanguage(file, "acceleration_unit_symbol", "Translated m/s²");
             SetLanguage(file, "angle_unit", "degrees");
@@ -549,6 +557,9 @@ namespace AccelerometerTests
                         var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 7 && c.Series.All(s => !s.Name.StartsWith("zeroing_"))), "Four separate three-axis charts with threshold lines and no offset lines");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.LabelAutoFitMinFontSize >= 8 && c.ChartAreas[0].AxisY.IntervalAutoMode == IntervalAutoMode.VariableCount), "Minimum-size charts adapt tick density while retaining readable labels");
                         Check(charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T("sensor_vl"), "unit", language.T("acceleration_unit")) && charts[0].Series[0].LegendText == "Translated horizontal X axis", "Translated title format, sensor, units and legend update the compact header");
+                        string[] portSensorKeys = { "sensor_vl", "sensor_vr", "sensor_hr", "sensor_hl" };
+                        for (int port = 0; port < portSensorKeys.Length; port++)
+                            Check(charts[port].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T(portSensorKeys[port]), "unit", language.T("acceleration_unit")), "Localized chart title follows the C# port mapping: " + (port + 1));
                         var chartMode = Descendants(form).Single(c => c.Name == "chartMode");
                         var accelerationMode = Descendants(form).OfType<RadioButton>().Single(c => c.Name == "accelerationMode");
                         var angleMode = Descendants(form).OfType<RadioButton>().Single(c => c.Name == "angleMode");
@@ -575,10 +586,17 @@ namespace AccelerometerTests
                             }
                         };
                         checkThresholdLines();
+                        var baseline = Enumerable.Range(0, 4).SelectMany(sensor => new[] {
+                            MakeSample(sensor, (uint)sensor, 0, 0), MakeSample(sensor, (uint)sensor + 4, 2000000, 0)
+                        }).ToArray();
+                        form.ShowSamples(baseline.Where(sample => sample.EspUs == 0).ToArray());
+                        Check(charts.All(c => c.Series.Take(3).All(s => s.Points.Count == 0)), "Startup hides acceleration until a zero point is available");
+                        form.ShowSamples(baseline);
+                        Check(charts.All(c => c.Series.Take(3).All(s => s.Points.Any(p => !p.IsEmpty) && s.Points.All(p => p.IsEmpty || Math.Abs(p.YValues[0]) < 0.000001))), "Startup automatically zeroes every acceleration axis without clicking Zeroing");
                         var thresholdSamples = Enumerable.Range(0, 4).Select(i => MakeSample(i, (uint)i, 3000001, 0)).ToArray();
                         thresholdSamples[0].Values[0] = 10;
                         thresholdSamples[1].Values[1] = -11;
-                        thresholdSamples[2].Values[2] = 21;
+                        thresholdSamples[2].Values[2] = 21 + 9.80665f;
                         thresholdSamples[3].Values[0] = -20;
                         form.ShowSamples(thresholdSamples);
                         Color[] expected = { Color.White, Color.Yellow, Color.Orange, Color.Yellow };
@@ -641,6 +659,8 @@ namespace AccelerometerTests
                         angleMode.PerformClick();
                         Check(!filteredValues.Enabled && charts.All(c => c.BackColor == Color.White && c.Series.Skip(3).All(s => s.Points.Count == 0)), "Angle view disables acceleration filtering and hides acceleration thresholds");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.Title == language.T("angle_unit_symbol")) && charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T("sensor_vl"), "unit", language.T("angle_unit")), "Angle charts show localized units on the Y axis and in the title");
+                        for (int port = 0; port < portSensorKeys.Length; port++)
+                            Check(charts[port].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T(portSensorKeys[port]), "unit", language.T("angle_unit")), "Dynamic angle title retains the C# port mapping: " + (port + 1));
                         for (int sensor = 0; sensor < 4; sensor++) for (int axis = 0; axis < 3; axis++) {
                             PlotPoint[] rawAngles = ChartData.Reduce(samples, sensor, axis, samples.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[sensor].Width), true, true);
                             Check(rawAngles.Length > 0 && charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(rawAngles.Select(p => p.Y)), "Angle chart displays raw angles without acceleration zeroing or filtering");
@@ -684,6 +704,8 @@ namespace AccelerometerTests
                             var statistics = Descendants(form).OfType<Label>().Single(c => c.Name == "statistics");
                             var status = Descendants(form).OfType<Label>().Single(c => c.Name == "connectionStatus");
                             Check(statistics.Text.Contains(language.T("sensor_vl")) && statistics.Text.Contains("1234567") && statistics.Text.Contains(1.25.ToString("F2")), "Live statistics use localized sensor names and preserve numeric data");
+                            for (int port = 1; port < portSensorKeys.Length; port++)
+                                Check(statistics.Text.IndexOf(language.T(portSensorKeys[port - 1]), StringComparison.Ordinal) < statistics.Text.IndexOf(language.T(portSensorKeys[port]), StringComparison.Ordinal), "Live sensor summary follows localized C# port order: " + (port + 1));
                             Check(status.Text == language.T("receiving") && Descendants(dialog).OfType<Button>().Single(c => c.Name == "connect").Text == language.T("disconnect"), "Live connection state uses edited language keys");
                             foreach (var label in new[] { status, statistics, recordingStatus }) {
                                 Check(label.Right < form.ClientSize.Width && label.Width <= label.MaximumSize.Width, "Live text wraps to the current viewport: " + label.Name + " " + label.Bounds + " limit=" + label.MaximumSize + " client=" + form.ClientSize);
@@ -783,8 +805,9 @@ namespace AccelerometerTests
                             }
                         }
                         Check(!((Session)sessionField.GetValue(form)).Snapshot().RecordingRequested, "Startup connection leaves recording stopped");
+                        Wait(() => { Application.DoEvents(); return Descendants(form).OfType<Chart>().Single(c => c.Name == "sensor0").Series[0].Points.Any(p => !p.IsEmpty); });
                         recording.PerformClick(); Wait(() => { Application.DoEvents(); return ((Session)sessionField.GetValue(form)).Snapshot().Recording; });
-                        Check(Descendants(form).OfType<Chart>().Single(c => c.Name == "sensor0").Series[0].Points.Where(p => !p.IsEmpty).Last().YValues[0] == 1.25, "Manual UI recording leaves the original offset unchanged");
+                        Check(Math.Abs(Descendants(form).OfType<Chart>().Single(c => c.Name == "sensor0").Series[0].Points.Where(p => !p.IsEmpty).Last().YValues[0]) < 0.000001, "Manual UI recording preserves the automatically established zero point");
                         Check(recording.Text == new Language(root).T("recording_stop"), "Recording button offers stop while recording");
                         recording.PerformClick(); Wait(() => { Application.DoEvents(); return !((Session)sessionField.GetValue(form)).Snapshot().Recording; });
                         Check(attempts.SequenceEqual(new[] { "COM998" }), "Startup automatically connects to saved port through simulated transport");
@@ -802,7 +825,7 @@ namespace AccelerometerTests
                         tick(); Wait(() => { Application.DoEvents(); return esp.Starts == 1; });
                         Check(attempts.SequenceEqual(new[] { "COM998", "COM998" }), "Retry reconnects saved port after simulated device restart");
                         Wait(() => { Application.DoEvents(); return chart.Series[0].Points.Any(p => !p.IsEmpty); });
-                        Check(chart.Series[0].Points.Where(p => !p.IsEmpty).All(p => p.YValues[0] == 1.25), "Reconnect clears zeroing offset");
+                        Check(chart.Series[0].Points.Where(p => !p.IsEmpty).All(p => Math.Abs(p.YValues[0]) < 0.000001), "Reconnect automatically establishes a fresh zero point after device restart");
                         Interlocked.Exchange(ref comState, new ComRecordingState(true, true, "ui:first.csv"));
                         Wait(() => { Application.DoEvents(); return ((Session)sessionField.GetValue(form)).Snapshot().Recording; });
                         Check(Descendants(form).OfType<Chart>().All(c => c.Series.Take(3).All(s => Math.Abs(s.Points.Last(p => !p.IsEmpty).YValues[0]) < 0.000001)), "COM UI start automatically zeroes every axis of every sensor");

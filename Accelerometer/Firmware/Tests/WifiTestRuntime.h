@@ -60,6 +60,7 @@ constexpr int WIFI_SCAN_RUNNING = -1, WL_CONNECTED = 3;
 class TestWifi {
 public:
   int state = 0, radioMode = 0, scanState = WIFI_SCAN_RUNNING, attempts = 0;
+  uint32_t beginDelayMs = 0;
   bool ap = false, persistentStorage = true;
   String ssid, password;
   std::vector<String> available;
@@ -70,7 +71,9 @@ public:
   bool softAP(const char*, const char*, int, bool, int) { ap = true; return true; }
   void softAPdisconnect(bool) { ap = false; }
   void disconnect(bool, bool) { state = 0; }
-  void begin(const char* name, const char* secret) { ssid = name; password = secret; ++attempts; }
+  void begin(const char* name, const char* secret) {
+    ssid = name; password = secret; ++attempts; testNow += beginDelayMs;
+  }
   int status() { return state; }
   IPAddress localIP() { return IPAddress(192,168,1,23); }
   int scanNetworks(bool) { scanState = WIFI_SCAN_RUNNING; return scanState; }

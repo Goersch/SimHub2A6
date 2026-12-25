@@ -178,7 +178,12 @@ void tick() {
     bootArmed = false;
   }
   if (!running || resetPending) return;
-  if (pending && now - applyAt >= 500) apply(); // Allow the POST response to reach the browser.
+  if (pending && now - applyAt >= 500) {
+    apply(); // Allow the POST response to reach the browser.
+    // apply() sets connectAt after starting the radio. Do not compare that
+    // timestamp with an older tick time: unsigned subtraction would wrap.
+    now = millis();
+  }
   if (scanPending && !connecting && !scanning && !pending) {
     scanPending = false;
     scanning = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;

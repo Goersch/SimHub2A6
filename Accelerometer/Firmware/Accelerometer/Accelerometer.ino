@@ -3,6 +3,7 @@
 #include <esp_system.h>
 #include <esp_timer.h>
 #include "BoardConfig.h"
+#include "SensorClock.h"
 #include "WireProtocol.h"
 #include "Autonomous.h"
 #include "Filter.h"
@@ -22,6 +23,7 @@ struct Measurement {
   float angles[3];
 };
 SPIClass sensorSpi(FSPI);
+SensorClock sensorClock;
 QueueHandle_t measurements;
 TaskHandle_t acquisitionTask;
 portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
@@ -47,6 +49,7 @@ void IRAM_ATTR sensorReady(void* arg) {
 }
 uint8_t readRegister(int sensor, uint8_t reg) {
   sensorSpi.beginTransaction(SPISettings(SPI_HZ, MSBFIRST, SPI_MODE3));
+  sensorClock.select(sensor);
   digitalWrite(CS_PINS[sensor], LOW);
   sensorSpi.transfer(reg | 0x80);
   uint8_t value = sensorSpi.transfer(0);
@@ -55,6 +58,7 @@ uint8_t readRegister(int sensor, uint8_t reg) {
 }
 void writeRegister(int sensor, uint8_t reg, uint8_t value) {
   sensorSpi.beginTransaction(SPISettings(SPI_HZ, MSBFIRST, SPI_MODE3));
+  sensorClock.select(sensor);
   digitalWrite(CS_PINS[sensor], LOW); sensorSpi.transfer(reg); sensorSpi.transfer(value);
   digitalWrite(CS_PINS[sensor], HIGH); sensorSpi.endTransaction();
 }
@@ -81,6 +85,7 @@ void activateSensors(uint8_t mask) {
 void readAxes(int sensor, float* xyz, int16_t* raw) {
   uint8_t data[6];
   sensorSpi.beginTransaction(SPISettings(SPI_HZ, MSBFIRST, SPI_MODE3));
+  sensorClock.select(sensor);
   digitalWrite(CS_PINS[sensor], LOW); sensorSpi.transfer(0x32 | 0xC0);
   for (int i = 0; i < 6; ++i) data[i] = sensorSpi.transfer(0);
   digitalWrite(CS_PINS[sensor], HIGH); sensorSpi.endTransaction();
@@ -214,7 +219,8 @@ void setup() {
   measurements = xQueueCreate(1024, sizeof(Measurement));
   if (!measurements) { for (;;) delay(1000); }
   for (int i = 0; i < 4; ++i) { pinMode(CS_PINS[i], OUTPUT); digitalWrite(CS_PINS[i], HIGH); pinMode(INT_PINS[i], INPUT); }
-  sensorSpi.begin(PIN_SCK, PIN_MISO, PIN_MOSI, -1);
+  sensorClock.prepare();
+  if (!sensorSpi.begin(SCK_PINS[0], PIN_MISO, PIN_MOSI, -1)) { for (;;) delay(1000); }
   sensorMask = scanSensors();
   Autonomous::sensors(sensorMask);
   Autonomous::begin(bootId);

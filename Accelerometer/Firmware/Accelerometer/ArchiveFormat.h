@@ -15,7 +15,7 @@ inline unsigned selection(const char* body, size_t length, char names[MaxFiles][
     size_t n = end - start;
     if (!n || n >= NameSize || count == MaxFiles || memchr(body + start, 0, n)) return 0;
     memcpy(names[count], body + start, n); names[count][n] = 0;
-    if (!LoggerFormat::validName(names[count]) && !LoggerFormat::validLogName(names[count])) return 0;
+    if (!LoggerFormat::validRecordingName(names[count]) && !LoggerFormat::validLogName(names[count])) return 0;
     for (unsigned i = 0; i < count; ++i) if (!strcmp(names[i], names[count])) return 0;
     ++count;
     if (end == length) break;
@@ -30,7 +30,7 @@ inline bool octal(char* field, size_t width, uint64_t value) {
   return value == 0;
 }
 inline bool header(char out[BlockSize], const char* name, uint64_t size, uint64_t modified) {
-  if (!LoggerFormat::validName(name) && !LoggerFormat::validLogName(name)) return false;
+  if (!LoggerFormat::validRecordingName(name) && !LoggerFormat::validLogName(name)) return false;
   memset(out, 0, BlockSize); memcpy(out, name, strlen(name));
   octal(out + 100, 8, 0644); octal(out + 108, 8, 0); octal(out + 116, 8, 0);
   if (!octal(out + 124, 12, size) || !octal(out + 136, 12, modified)) return false;

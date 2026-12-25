@@ -21,13 +21,30 @@ particularly important when Wi-Fi is active at the same time.
 | DO / MISO | GPIO 1 | `miso` |
 | CS | GPIO 41, direct | `cs` |
 
-The SD card uses **HSPI**; the sensors continue to use **FSPI** on
-SCK 12, MISO 13, and MOSI 11. Sensor CS pins (VL/VR/HL/HR): 8/7/4/17;
-INT1 pins (VL/VR/HL/HR): 10/9/47/21. SD-CS does not pass through an OR gate.
+The SD card uses **HSPI**; the sensors share one **FSPI** controller with
+separate SCK pins **46/3/38/12** (channels 1/2/3/4 = VL/VR/HL/HR),
+shared MISO 13, and MOSI 11. Before asserting CS, the firmware routes FSPI's
+clock through the GPIO matrix to that sensor only. Other SCK pins idle HIGH
+(SPI mode 3); do not connect the four SCK wires together.
+Sensor CS pins (VL/VR/HL/HR): 8/7/16/4;
+INT1 pins (VL/VR/HL/HR): 10/9/21/47. SD-CS does not pass through an OR gate.
 SD-SPI runs at 10 MHz for data transfers. The Arduino SD library initially
 initializes the card at 400 kHz. If the card has trouble, a lower data clock
 may help diagnose problematic wiring; it cannot fix an incorrect power
 supply or wiring.
+
+On the **ESP32-S3**, GPIO46 is output-capable. GPIO46 and GPIO3 are strapping
+pins, sampled during reset: sensor inputs must leave them high impedance at
+that time. Do not add a SCK pull-up to GPIO46: download boot requires GPIO46
+LOW with GPIO0 LOW. GPIO3 can select the JTAG source depending on the eFuses.
+Firmware drives these clocks only after boot. GPIO38 and GPIO12 are available
+on this N16R8 profile; GPIO33–37 remain reserved for Octal PSRAM, and GPIO19/20
+remain available for native USB. See the
+[ESP32-S3 datasheet, pin definitions and boot configurations](https://documentation.espressif.com/esp32_s3_datasheet_en.pdf).
+The [DevKitC-1 v1.1](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html)
+also connects the RGB LED input to GPIO38 (the original revision uses GPIO48).
+On v1.1 the LED may react to sensor clocks; do not run LED routines that
+reconfigure GPIO38 while it is used as sensor SCK.
 
 All four SD GPIO pins and the clock are defined in
 [BoardConfig.h](Accelerometer/BoardConfig.h). These are **build settings**,
@@ -154,8 +171,8 @@ Wildcard DNS and HTTP redirects handle the usual
 `hotspot-detect.html`-, `generate_204`-, and `connecttest`/`ncsi` probes, as
 well as unknown HTTP paths. Whether the page opens automatically depends on
 the client. Keep the connection when prompted that Wi-Fi has no Internet
-access. HTTPS addresses cannot be transparently redirected. The browser link
-opens a new browser window; if the Wi-Fi sign-in window stays open, enter the
+access. HTTPS addresses cannot be transparently redirected. To open the page
+outside the Wi-Fi sign-in window, enter the
 IP address manually in a browser. All HTML, CSS, JavaScript, and language
 resources are stored in flash.
 
@@ -223,13 +240,44 @@ Changing pages does not interrupt a recording; the file page does not request
 live measurements.
 
 At every ESP startup, a separate, uniquely named runtime log is created on
-the SD card under `/logs/`. It contains only important events such as boot,
+the SD card under `/logs/`. After time synchronization, the writer checks the
+UTC date once per second and opens a new log at every date change, including
+during recordings/downloads. Initial synchronization assigns the existing boot
+log to the current day. Queued entries are drained to the old log before it is
+flushed and closed; new entries then go to the new log. Existing logs are never
+overwritten. If creating the new log fails, the current one stays open and the
+writer retries. It contains only important events such as boot,
 card status, sensor detection, time synchronization, recording start/stop,
 and errors; individual measurements are not logged. Entries are queued and
 written by the SD task without servicing the measurement-sample queue.
 In the file manager, use “Folder” to switch between measurement recordings
 and “Runtime logs”. Individual and group downloads and deletion work for
 both folders; the currently active log file is protected.
+On SD mount (including startup), empty `.log` files are deleted before the
+new runtime log is opened. After time synchronization, closed logs with a FAT
+modification date on or before today minus 30 calendar days (UTC) are deleted
+automatically. Cleanup runs once per UTC day, including after startup or SD
+remount, with a check once a minute; recordings and downloads defer cleanup. The active
+runtime log, directories, and logs without a reliable date are protected.
+Failed deletions are retried on the next check. Logs can also be deleted in
+the file manager; there is no automatic size limit.
+
+Closed CSVs from previous UTC days are moved into `/recordings/YYYY-MM-DD.tar`,
+using the file's last modification time, explicitly set when it closes (also
+for size-split parts). The archive date is the closing day, not the start date
+in the CSV name. Checks run once a minute after time synchronization, including
+after restart, and catch up older days. Archiving waits until recording and
+downloads are stopped; it never splits an active recording at midnight.
+Files closed without a synchronized clock retain an unknown date and are not
+automatically archived. For existing files, their FAT modification date is used.
+Archives appear in the recording file manager and support download/deletion.
+TAR is uncompressed. Creation uses a temporary file and a recoverable backup
+when extending an existing daily archive, so temporary free space is required.
+CSV sources are deleted only after the completed archive is synced and published.
+After interruption, existing members are compared byte for byte before duplicate
+sources are removed. Write errors leave the source CSVs available for retry.
+FAT32's single-file limit (less than 4 GiB) also applies to daily archives;
+if a day's CSVs exceed it, they remain as individual files.
 Web settings for the time range, automatic/manual Y-axis, chart type
 (acceleration or inclination angles), and X/Y/Z channels are stored in
 `/settings.ini` on the SD card in the `[Web]` section. The angle view shows
@@ -242,6 +290,9 @@ and confirmations. “Detect Accelerometer” and “Detect SD card again” are
 shows the current ESP32 system time in the local time zone directly above
 the controls; before time synchronization it shows “Time not synchronized”.
 
+CSV and LOG files are sorted by the displayed date, newest first, across all
+pages. Files without a known date appear last; equal dates use descending file
+names for a stable order.
 Checkboxes next to file names select files.
 “Select files on this page” selects all available files on the current page
 (up to 32). The selection is cleared when refreshing or changing pages.
@@ -287,6 +338,13 @@ The final twelve `*_angle_deg` columns contain the three current inclination
 angles for each port, calculated from the raw acceleration vector in degrees.
 They are not zeroed; they describe angles relative to the measured acceleration
 direction and are not Euler angles.
+
+After every firmware restart or sensor detection, the live display automatically
+determines a zero point from two seconds of measurements. Keep the sensors still
+during this interval. Acceleration curves remain empty until their zero point is
+available; they always display corrected values afterwards. Reopening the browser
+reuses the current device baseline. The Zeroing button can establish a new one.
+An open browser clears its old history when the device restarts.
 
 Each new recording determines a separate fixed zero point for each active
 sensor and axis from the arithmetic mean of the first two seconds. The
@@ -357,6 +415,7 @@ Run software checks from the repository root:
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/build.ps1 -Test
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Prepare-Firmware.ps1 -Check
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Tests/Test-WifiControl.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Tests/Test-SensorClock.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/build.ps1
 ```
 
@@ -386,7 +445,24 @@ JavaScript with replacement language values:
 node -e "import('./Accelerometer/Firmware/Tests/WebLanguageTests.mjs').then(m=>m.testWebLanguage(process.cwd())).then(console.log)"
 ```
 
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File
+Accelerometer/Firmware/Tests/Test-DailyArchive.ps1` from the repository root
+for daily archive regression tests (MSVC and Windows `tar` required). These
+cover padding, binary content, retries without duplicate members, conflicting
+sources, interrupted publication, late additions, damaged archives, UTC day
+boundaries, and empty-log selection. On hardware, also check a UTC midnight,
+recording/download deferral, full SD cards, and power interruption during archive
+creation/publication and source deletion.
+
 Hardware acceptance (still to be performed on the actual setup):
+
+For the separate clocks, use a logic analyzer to verify SCK 46/3/38/12 against
+CS 8/7/16/4: only the selected sensor receives clocks while CS is LOW, inactive
+clocks stay HIGH, and transfers use mode 3 at 1 MHz. Test all four sensors
+together with SD logging. With the sensors connected, verify cold boot, reset,
+and BOOT/download entry (GPIO46 must stay LOW during reset for download mode).
+The host clock test checks routing order and inactive HIGH latches; electrical
+timing and strapping behavior require this hardware check.
 
 1. Power on without an SD card or PC. Check the AP, DHCP, and four live
    charts. Test different mobile and desktop browsers, including direct IP

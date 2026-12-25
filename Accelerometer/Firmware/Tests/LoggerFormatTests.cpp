@@ -21,7 +21,9 @@ int main() {
   }
   char text[1536]; size_t n = row(text, sizeof(text), samples, 9999000, 123, 32);
   assert(n && text[n - 1] == '\n');
-  std::string expected = std::string(",,1000,-32768,32767,0,-32768,32767,-1,-32768,32767,-2,-32768,32767,-3,1000,0,1125,2,1250,4,1375,6,123,32") + std::string(24, ',');
+  std::string expected = ",,1000,-32768,32767,0,-32768,32767,-1,-32768,32767,-2,-32768,32767,-3";
+  for (unsigned i = 0; i < 4; ++i) expected += ",0.000000000,0.000000000,0.000000000";
+  expected += ",1000,0,1125,2,1250,4,1375,6,123,32" + std::string(24, ',');
   for (unsigned i = 0; i < 4; ++i) expected += ",0.000000000,0.000000000,0.000000000";
   expected += "\n";
   assert(std::string(text, n) == expected);
@@ -74,6 +76,8 @@ int main() {
         for (unsigned port = 0; port < 4; ++port)
           expectedRow += mask & (1 << port) ? "," + std::to_string(10 + port) + ",0,0" : ",,,";
         for (unsigned port = 0; port < 4; ++port)
+          expectedRow += mask & (1 << port) ? ",0.000000000,0.000000000,0.000000000" : ",,,";
+        for (unsigned port = 0; port < 4; ++port)
           expectedRow += mask & (1 << port) ? "," + std::to_string(1000 + tick * 5000) + ",2" : ",,";
         expectedRow += ",7,8" + std::string(24, ',');
         for (unsigned port = 0; port < 4; ++port)
@@ -122,6 +126,7 @@ int main() {
   n = row(text, sizeof(text), samples, 9999000, 0, 0, 8, &zero);
   values = fields(std::string(text, n));
   for (unsigned i = 37; i < 61; ++i) assert(values[i].empty());
-  assert(values[61] == "0.000000000" && values[63] == "0.000000000");
+  for (unsigned i = 61; i < 70; ++i) assert(values[i].empty());
+  assert(values[70] == "0.000000000" && values[72] == "0.000000000");
   puts("Logger format tests passed");
 }

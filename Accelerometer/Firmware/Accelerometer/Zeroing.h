@@ -49,6 +49,15 @@ struct Session {
   uint64_t origin = 0;
   uint8_t targetMask = 0;
   bool collecting = false;
+  void ensureDisplay(uint8_t mask, uint64_t us) {
+    mask &= 15;
+    published.readyMask &= mask;
+    if (!mask) { stop(); return; }
+    if (collecting && targetMask == mask) return;
+    if ((published.readyMask & mask) == mask) return;
+    collecting = false;
+    requestDisplay(mask, us);
+  }
   void startRecording(uint8_t mask, uint64_t us) {
     calibration = {}; published = {}; ++generation;
     origin = us; targetMask = mask & 15; collecting = targetMask != 0;

@@ -5,8 +5,6 @@
 </style></head><body>
 <main id="statusPage" hidden>
 <h1 data-i18n="title"></h1>
-<p><a id="browser" href="/" target="_blank" rel="noopener" data-i18n="browser_link"></a></p>
-<p class="hint" data-i18n="browser_hint"></p>
 <section class="status"><div id="clock"></div><div id="sd"></div><div id="state"></div><div id="loss"></div><div id="error" role="alert"></div></section>
 <section>
 <div class="toolbar"><label><span data-i18n="wifi_mode"></span><select id="wifiMode"><option value="ap" data-i18n="wifi_ap"></option><option value="client" data-i18n="wifi_client"></option></select></label>
@@ -82,7 +80,7 @@ for(let i=0;isMeasurementPage&&i<4;i++){
  const box=document.createElement('section');box.className='chart';const title=document.createElement('h2');title.textContent=name;box.append(title);
  const canvas=document.createElement('canvas');canvas.setAttribute('aria-label',name);box.append(canvas);$('charts').append(box);charts.push(canvas);
 }
-let after=0,paused=false,liveGaps=0,latest=0,clockMs=0,clockAt=null,clockSynced=false,attemptedSync=false,offset=0,nextOffset=0,fileFolder='recordings';
+let after=0,liveBoot=null,paused=false,liveGaps=0,latest=0,clockMs=0,clockAt=null,clockSynced=false,attemptedSync=false,offset=0,nextOffset=0,fileFolder='recordings';
 const clockMaxAgeMs=3000;
 let settingsLoaded=false,settingsTimer=null,settingsSaving=false,settingsSavePending=false;
 const selected=new Set(),fileChecks=new Map();let fileBusy=false,fileLoading=false;
@@ -142,7 +140,7 @@ async function pollWifi(){
   wifiLoaded=true;renderWifiControls();
   $('wifiState').textContent=s.connecting?t('wifi_connecting'):(s.connected?t('wifi_connected',{ssid:s.ssid,ip:s.ip}):t('wifi_ap_active'));
   $('wifiError').textContent=s.error?t(L[s.error]?s.error:'request_error'):'';
- }catch(e){$('wifiState').textContent=t('wifi_unreachable')}
+ }catch(e){$('wifiState').textContent=t('wifi_unreachable');showWifiError(e)}
  finally{setTimeout(pollWifi,1000)}
 }
 if(isStatusPage)pollWifi();
@@ -253,7 +251,7 @@ $('axisY').onchange=()=>{draw();queueSettingsSave()};
 $('axisZ').onchange=()=>{draw();queueSettingsSave()};
 function valueForPlot(point,axis){
  const value=point[axis+(showAngles?7:3)];
- return showAngles||!(zeroReady&(1<<point[1]))?value:value-zeroOffsets[point[1]][axis]*0.038245935;
+ return showAngles?value:(zeroReady&(1<<point[1]))?value-zeroOffsets[point[1]][axis]*0.038245935:NaN;
 }
 function draw(){
  if(paused||!isMeasurementPage)return;
@@ -262,7 +260,7 @@ function draw(){
   const ratio=window.devicePixelRatio||1,w=canvas.clientWidth,h=230;canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
   const c=canvas.getContext('2d');c.scale(ratio,ratio);const left=56,right=w-12,top=16,bottom=h-28;
   let bound=Number($('limit').value);if(!Number.isFinite(bound)||bound<=0)bound=20;
-  const data=histories[s];const selectedAxes=[$('axisX').checked, $('axisY').checked, $('axisZ').checked];if($('auto').checked){bound=1;for(const p of data)if(p[2]>=start)for(let a=0;a<3;a++)if(selectedAxes[a])bound=Math.max(bound,Math.abs(valueForPlot(p,a)));bound*=1.1}
+  const data=showAngles||(zeroReady&(1<<s))?histories[s]:[];const selectedAxes=[$('axisX').checked, $('axisY').checked, $('axisZ').checked];if($('auto').checked){bound=1;for(const p of data)if(p[2]>=start)for(let a=0;a<3;a++)if(selectedAxes[a])bound=Math.max(bound,Math.abs(valueForPlot(p,a)));bound*=1.1}
   c.font='12px system-ui';c.fillStyle='#b4c6d9';c.strokeStyle='#405267';
   for(let i=0;i<5;i++){const y=top+(bottom-top)*i/4;c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.fillText((bound*(1-i/2)).toFixed(1),0,y+4)}
   c.textAlign='right';c.fillText(t(showAngles?'angle_unit':'unit'),right,10);c.textAlign='left';c.fillText(t('seconds_ago',{seconds:$('window').value}),left,h-8);c.textAlign='right';c.fillText(t('now'),right,h-8);c.textAlign='left';
@@ -278,7 +276,9 @@ if(isMeasurementPage)new ResizeObserver(draw).observe($('charts'));
 async function pollLive(){
  let received=false;
  try{
-  const data=await api('/api/live?after='+after);after=data.next;if(data.gap)++liveGaps;
+  const data=await api('/api/live?after='+after);
+  if(liveBoot!==null&&data.boot_id!==liveBoot){histories.forEach(h=>h.length=0);latest=0;liveGaps=0;clockAt=null;attemptedSync=false}
+  liveBoot=data.boot_id;after=data.next;if(data.gap)++liveGaps;
   zeroReady=data.zero_ready||0;zeroOffsets=data.zero_offsets||zeroOffsets;zeroCollecting=!!data.zero_collecting;
   updateSensorControls();
   for(const p of data.samples){histories[p[1]].push(p);latest=Math.max(latest,p[2])}
@@ -319,6 +319,8 @@ renderClock();
 setInterval(renderClock,250);
 function recordingDate(file){
  if(file.name.startsWith('unsynced_'))return t('unsynced');
+ const archive=file.name.match(/^(\d{4})-(\d{2})-(\d{2})\.tar$/);
+ if(archive)return new Date(Date.UTC(Number(archive[1]),Number(archive[2])-1,Number(archive[3]))).toLocaleDateString(t('locale'),{timeZone:'UTC'});
  const parts=file.name.match(/^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})(?=_|\.csv$)/);
  const ms=parts?Date.UTC(Number(parts[1]),Number(parts[2])-1,Number(parts[3]),Number(parts[4]),Number(parts[5]),Number(parts[6])):file.unix_s*1000;
  return new Date(ms).toLocaleString(t('locale'));

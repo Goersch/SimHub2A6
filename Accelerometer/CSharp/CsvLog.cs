@@ -91,7 +91,7 @@ namespace SimHub2SimRig.Accelerometer
                 catch (Exception error) { Interlocked.Exchange(ref failure, error); }
             }
         }
-        public static string SensorCode(int sensor) { return new[] { "VL", "VR", "HL", "HR" }[sensor]; }
+        public static string SensorCode(int sensor) { return new[] { "VL", "VR", "HR", "HL" }[sensor]; }
         public void Dispose()
         {
             queue.CompleteAdding();

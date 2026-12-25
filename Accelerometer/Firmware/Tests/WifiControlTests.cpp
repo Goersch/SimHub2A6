@@ -15,7 +15,13 @@ int main() {
   assert(contains(networks(), "SSID\\\"<unsafe>"));
   assert(!configure(true, "House & Garden", "test-secret"));
   assert(WiFi.attempts == 0); advance(499); assert(WiFi.attempts == 0);
+  WiFi.beginDelayMs = 1; // Real radio calls can advance millis() within tick().
   advance(1); assert(WiFi.attempts == 1 && WiFi.password == "test-secret");
+  WiFi.beginDelayMs = 0;
+  assert(contains(status(), "\"connecting\":true"));
+  assert(!contains(status(), "wifi_connect_error"));
+  advance(19999);
+  assert(contains(status(), "\"connecting\":true"));
   assert(!contains(status(), "test-secret"));
   assert(configure(true, "other", "test-secret")); // Busy during connect.
   WiFi.state = WL_CONNECTED; tick();

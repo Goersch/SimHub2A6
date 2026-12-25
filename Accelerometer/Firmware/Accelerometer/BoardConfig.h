@@ -2,11 +2,13 @@
 #include <stdint.h>
 
 // ESP32-S3 DevKitC-1 N16R8 / four ADXL345. Sensor IDs are protocol values.
-constexpr int PIN_SCK = 12;   // -> SCI/SCL/SCLK (all)
+constexpr int SCK_PINS[4] = {46, 3, 38, 12}; // -> SCI/SCL/SCLK
+// ESP32-S3: GPIO46 supports output; GPIO46 and GPIO3 are strapping pins.
+// Keep external loads high impedance during reset (no SCLK pull-up on GPIO46).
 constexpr int PIN_MISO = 13;  // -> SDO (all)
 constexpr int PIN_MOSI = 11;  // Common 74HC32 input, NOT directly to all SDA pins.
-constexpr int CS_PINS[4] = {8, 7, 4, 16};   // per sensor: VL VR HL HR
-constexpr int INT_PINS[4] = {10, 9, 47, 21};  // per sensor: VL VR HL HR
+constexpr int CS_PINS[4] = {8, 7, 16, 4};
+constexpr int INT_PINS[4] = {10, 9, 21, 47};
 // Each 74HC32 gate: output_i = GPIO11 OR CS_PINS[i] -> SDA/SDI_i.
 // With active-low CS selected, SDI follows MOSI unchanged; deselected SDI is HIGH.
 // Gate outputs stay separate. GPIO11 remains the normal hardware-SPI MOSI pin.
@@ -15,8 +17,8 @@ constexpr int SD_MOSI = 42;
 constexpr int SD_MISO = 1;
 constexpr int SD_CS = 41;
 constexpr int PIN_BOOT = 0; // ESP32-S3 DevKitC-1 BOOT button, active low.
-constexpr unsigned SD_HZ = 10000000;
-constexpr uint32_t SERIAL_BAUD = 921600;
+constexpr unsigned SD_HZ = 9000000;
+constexpr uint32_t SERIAL_BAUD = 9216008;
 constexpr uint32_t SPI_HZ = 1000000;
 constexpr uint16_t SAMPLE_RATE_HZ = 200;
 constexpr uint8_t ADXL_BW_RATE = 0x0B;  // 200 Hz, normal power, nominal 100 Hz bandwidth

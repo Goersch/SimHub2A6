@@ -85,7 +85,7 @@ export async function testWebLanguage(root) {
   const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
   const staticLabels=[...html.matchAll(/data-i18n="([^"]+)"/g)].map(m=>{const e=new Element();e.dataset.i18n=m[1];return e});
   let status={sd:'sd_ready',state:'recording',recording:true,path:'/recordings/test.csv',total:1000000,used:1000,lost:3,fifo:4,sensors:15,sensor_detection:false,synced:false,unix_ms:1700000000000};
-  let live={next:0,gap:false,samples:[],zero_collecting:false,zero_ready:0,zero_offsets:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]};
+  let live={boot_id:1,next:0,gap:false,samples:[],zero_collecting:false,zero_ready:0,zero_offsets:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]};
   const sandbox={document:{title:'',documentElement:{},getElementById:id=>ids.get(id),querySelectorAll:()=>staticLabels,createElement:tag=>new Element(tag)},
     window:{devicePixelRatio:1,location:{pathname:'/'}},Option:function(text,value){this.text=text;this.value=value},ResizeObserver:class{observe(){}},
     performance:{now:()=>performanceNow},setTimeout:(fn,delay)=>{if(delay===300){settingsTimers.push(fn);return settingsTimers.length}},clearTimeout(){},setInterval:fn=>intervals.push(fn),
@@ -110,6 +110,7 @@ export async function testWebLanguage(root) {
     }};
   const context=vm.createContext(sandbox);vm.runInContext(script,context);
   for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert(Number.isNaN(vm.runInContext('valueForPlot([0,0,100,9.81,0,0,0,0,0,0],0)',context)));
   assert(requests.includes('/api/settings'));
   assert(!requests.some(url=>url.startsWith('/api/wifi')));
   assert.equal(ids.get('window').value,'10');
@@ -193,6 +194,13 @@ export async function testWebLanguage(root) {
   assert(drawLabels.includes(replacement.angle_unit));
   ids.get('accelerationMode').checked=true;ids.get('accelerationMode').onchange();
   assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-0.5*0.038245935)<1e-12);
+  const calibratedLive=live;
+  live={...live,boot_id:2,next:1,zero_ready:0,zero_collecting:true,samples:[[0,0,100,9.81,0,0,0,0,0,0]]};
+  await vm.runInContext('pollLive()',context);
+  assert.equal(vm.runInContext('histories[0].length',context),1);
+  assert.equal(vm.runInContext('latest',context),100);
+  assert(Number.isNaN(vm.runInContext('valueForPlot(histories[0][0],0)',context)));
+  live={...calibratedLive,boot_id:2};await vm.runInContext('pollLive()',context);
   assert.equal(ids.get('limitLabel').textContent,replacement.limit_acceleration);
   assert.equal(ids.get('error').textContent,'');
   status={...readyStatus,state:'record_zeroing'};await vm.runInContext('pollStatus()',context);
@@ -342,6 +350,19 @@ export async function testWebLanguage(root) {
   assert.equal(commands.filter(url=>url.includes('do=delete')).length,beforeSingle+1);
   assert.equal(commands.at(-1),'/api/command?do=delete&name=unsynced_test.csv');
   assert.equal(ids.get('refresh').disabled,false);
+  // Daily archives display the closing day in the catalog locale, independent
+  // of the browser time zone, and retain the original filename for downloads.
+  sandbox.fetch=async()=>({ok:true,json:async()=>({files:[{name:'2026-12-24.tar',size:2048,unix_s:1798156800,active:false}],next:0})});
+  for(const locale of ['de-DE','en-US']){
+    vm.runInContext(`L.locale=${JSON.stringify(locale)}`,context);
+    await ids.get('refresh').onclick();
+    const archiveRow=ids.get('fileRows').children[0];
+    assert.equal(archiveRow.children[2].textContent,new Date(Date.UTC(2026,11,24)).toLocaleDateString(locale,{timeZone:'UTC'}));
+    assert.equal(archiveRow.children[0].children[0]['aria-label'],'Localized select file 2026-12-24.tar');
+    assert.equal(archiveRow.children[4].children[0].textContent,vm.runInContext("t('download')",context));
+    assert.equal(archiveRow.children[4].children[0].href,'/api/download?name=2026-12-24.tar');
+  }
+  vm.runInContext("L.locale='en'",context);
   sandbox.fetch=async()=>({ok:true,json:async()=>({files:[],next:0})});
   await ids.get('refresh').onclick();
   assert.equal(ids.get('fileRows').children.length,0);
@@ -466,6 +487,11 @@ export async function testWebLanguage(root) {
   assert.equal(statusIds.get('wifiError').textContent,'External detail: wireless transport detail');
   await vm.runInContext('pollWifi()',statusContext);
   assert.equal(statusIds.get('wifiState').textContent,replacement.wifi_unreachable);
+  assert.equal(statusIds.get('wifiError').textContent,'External detail: wireless transport detail');
+  wifiFetchError=null;wifi={...wifi,error:''};
+  await vm.runInContext('pollWifi()',statusContext);
+  assert.equal(statusIds.get('wifiState').textContent,replacement.wifi_connected.replace('{ssid}',networkName).replace('{ip}',wifi.ip));
+  assert.equal(statusIds.get('wifiError').textContent,'');
   const fileIds=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
   const fileRequests=[];
   const fileSandbox={...sandbox,window:{devicePixelRatio:1,location:{pathname:'/files'}},

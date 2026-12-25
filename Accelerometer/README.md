@@ -8,30 +8,36 @@ Eigenständige Messanwendung für den **ESP32-S3 DevKitC-1 N16R8** mit
 ESP32-Firmware und Windows-C#-Programm. Das Boardprofil ist auf 16 MB Quad-SPI-Flash
 und 8 MB Octal-SPI-PSRAM eingestellt, entsprechend dem
 [Espressif-Moduldatenblatt](https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf).
-Die Sensorreihenfolge ist **VL, VR, HL, HR**, jeweils mit **X, Y, Z**.
+In der C#-App gilt für Anzeige und CSV-Export: **Port 1 = VL, Port 2 = VR,
+Port 3 = HR, Port 4 = HL**, jeweils mit **X, Y, Z**.
+Die Firmware-/Web-Zuordnung bleibt unverändert; die folgenden Anschlusstabellen
+verwenden weiterhin die Firmwarebezeichnungen **VL, VR, HL, HR**.
 Die Achsen entsprechen den auf den ADXL345-Modulen aufgedruckten Achsen;
 eine Einbauorientierung, Vorzeichenkorrektur oder Kalibrierung wird nicht angenommen.
 
 ## Anschluss
 
-Jeder Sensor hat seinen eigenen Sub-D-Anschluss. SCLK und MISO werden parallel
-verteilt; CS, INT1 und die SDA-Leitung hinter dem 74HC32 sind pro Sensor getrennt.
+Jeder Sensor hat seinen eigenen Sub-D-Anschluss. MISO wird parallel verteilt;
+SCLK, CS, INT1 und die SDA-Leitung hinter dem 74HC32 sind pro Sensor getrennt.
 
 | ESP32-S3 | Sub-D-Pin | ADXL345 | Sensor |
 | --- | --- | --- | --- |
 | 3V3 | 1 | VCC | alle |
 | GND | 2, 4, 7 | GND | alle |
-| GPIO 12 | 3 | SCI / SCL / SCLK | alle |
+| GPIO 46 | 3 | SCI / SCL / SCLK | 1 / VL |
+| GPIO 3 | 3 | SCI / SCL / SCLK | 2 / VR |
+| GPIO 38 | 3 | SCI / SCL / SCLK | 3 / HL |
+| GPIO 12 | 3 | SCI / SCL / SCLK | 4 / HR |
 | 74HC32-Ausgang: GPIO 11 ODER CS des Sensors | 5 | SDA / SDI | je Sensor getrennt |
 | GPIO 13 | 6 | SDO / MISO | alle |
-| GPIO 4 | 8 | CS | VL |
-| GPIO 5 | 9 | INT1 | VL |
-| GPIO 6 | 8 | CS | VR |
-| GPIO 7 | 9 | INT1 | VR |
-| GPIO 15 | 8 | CS | HL |
-| GPIO 16 | 9 | INT1 | HL |
-| GPIO 17 | 8 | CS | HR |
-| GPIO 18 | 9 | INT1 | HR |
+| GPIO 8 | 8 | CS | VL |
+| GPIO 10 | 9 | INT1 | VL |
+| GPIO 7 | 8 | CS | VR |
+| GPIO 9 | 9 | INT1 | VR |
+| GPIO 16 | 8 | CS | HL |
+| GPIO 21 | 9 | INT1 | HL |
+| GPIO 4 | 8 | CS | HR |
+| GPIO 47 | 9 | INT1 | HR |
 
 GPIO 11 speist einen Eingang aller vier ODER-Gatter des 74HC32. Der andere
 Eingang jedes Gatters erhält die jeweilige CS-Leitung; diese geht zusätzlich
@@ -53,7 +59,21 @@ Bit-Banging. Die Bezeichnung SCI wird hier als SCL/SCLK, also SPI-Takt, behandel
 
 Versorgung und Signale einschließlich 74HC32 verwenden 3,3 V. Die Zuordnung steht zentral in
 [`Firmware/Accelerometer/BoardConfig.h`](Firmware/Accelerometer/BoardConfig.h).
-Gemeinsamer SPI-Bus: 1 MHz, Mode 3, vieradrig. Die Firmware prüft die Geräte-ID
+Ein FSPI-Controller: 1 MHz, Mode 3, vieradrig. Die GPIO-Matrix verbindet den
+Takt vor jeder Transaktion ausschließlich mit dem ausgewählten Kanal; die
+anderen SCLK-Leitungen bleiben HIGH. Die vier SCLK-Leitungen nicht verbinden.
+GPIO46 ist beim ESP32-S3 ausgangsfähig. GPIO46 und GPIO3 sind Strapping-Pins:
+Die Sensoreingänge müssen sie während Reset hochohmig belassen; insbesondere
+kein externer Pull-up an GPIO46, damit der Downloadmodus weiterhin startet.
+GPIO3 beeinflusst abhängig von den eFuses die JTAG-Auswahl. Die Firmware
+initialisiert diese Pins erst nach dem Booten. GPIO33–37 bleiben für die
+Octal-PSRAM reserviert, GPIO19/20 für natives USB.
+Siehe [ESP32-S3-Datenblatt, Pin- und Boot-Konfiguration](https://documentation.espressif.com/esp32_s3_datasheet_en.pdf).
+Beim [DevKitC-1 v1.1](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html)
+liegt außerdem der Eingang der RGB-LED auf GPIO38 (ursprüngliche Revision:
+GPIO48). Bei v1.1 kann die LED auf den Sensortakt reagieren; GPIO38 darf
+nicht gleichzeitig durch eine LED-Ansteuerung umkonfiguriert werden.
+Die Firmware prüft die Geräte-ID
 `0xE5` und meldet erkannte Sensoren an den PC. Nicht erkannte Sensoren liefern
 keine erfundenen Messwerte; ihre Charts bleiben leer. Nach einer Korrektur der
 Sensorverkabelung den ESP32 neu starten und im Programm neu verbinden.
@@ -163,13 +183,18 @@ Sobald keine Grenze mehr überschritten wird, ist das Chart wieder weiß;
 In jedem Chart markieren gelbe gestrichelte Linien **+max / −max** und rote gestrichelte Linien
 **+maxmax / −maxmax**. Sie folgen den Eingabewerten und dem sichtbaren Zeitfenster.
 
+Nach jeder Verbindung, auch nach einem Neustart, wird automatisch ein Nullpunkt
+aus zwei Sekunden Messwerten bestimmt. Währenddessen bleiben die
+Beschleunigungskurven leer; anschließend zeigen sie immer genullte Werte.
+Die Sensoren während dieser zwei Sekunden ruhig halten.
+
 **Zeroing** berechnet je Sensor und Achse den arithmetischen Mittelwert der
 letzten zwei Sekunden. Der Button wird aktiv, sobald genug Messhistorie
 vorliegt, auch bei einem sichtbaren Chartfenster von nur einer Sekunde.
 Die Charts ziehen den gespeicherten Mittelwert von den Rohwerten ab.
 Die Offsets werden nicht als eigene Linien angezeigt. Ein erneuter Klick ersetzt die Offsets anhand
 der aktuellen Rohwert-Historie. Bei einer neuen Verbindung werden sie
-zurückgesetzt. Die CSV-Dateien enthalten Rohwerte und, ab einem Zeroing,
+automatisch neu bestimmt. Die CSV-Dateien enthalten Rohwerte und, ab einem Zeroing,
 zusätzlich die genullten Werte in eigenen Spalten. Vor dem ersten Zeroing
 bleiben die genullten Spalten leer. Ein erneutes Zeroing gilt für nachfolgende
 Messblöcke; bereits aufgezeichnete oder zum Schreiben gepufferte Zeilen ändern sich nicht.
@@ -221,7 +246,7 @@ Die Dateinamen entsprechen dem Schema der SimHub-Daten:
 | `EspMicroseconds` | monotone Zeit des Sensorsamples seit ESP-Start |
 | `SampleIndex` | globale, fortlaufende Sample-Sequenz, uint32 mit Überlauf |
 | `BootId` | hexadezimale ESP-Sitzungskennung |
-| `Sensor` | `VL`, `VR`, `HL`, `HR` |
+| `Sensor` | `VL`, `VR`, `HR`, `HL` (Port 1 bis 4, nur C#-App) |
 | `X_m_s2`, `Y_m_s2`, `Z_m_s2` | Unveränderte Rohbeschleunigung mit kulturunabhängigem Dezimalpunkt |
 | `X_filtered_m_s2`, `Y_filtered_m_s2`, `Z_filtered_m_s2` | Gefilterte Beschleunigung: Butterworth-Tiefpass 2. Ordnung, 10 Hz bei 200 Hz |
 | `X_angle_deg`, `Y_angle_deg`, `Z_angle_deg` | Aktuelle, ungenullte Achsen-Neigungswinkel in Grad |

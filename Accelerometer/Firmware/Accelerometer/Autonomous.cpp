@@ -2,6 +2,8 @@
 #include "BoardConfig.h"
 #include "LoggerFormat.h"
 #include "ArchiveFormat.h"
+#include "FileListing.h"
+#include "DailyArchive.h"
 #include "WebAssets.generated.h"
 #if __has_include("WifiSecrets.h")
 #include "WifiSecrets.h"
@@ -22,8 +24,11 @@ static_assert(sizeof(WIFI_AP_PASSWORD) >= 9 && sizeof(WIFI_AP_PASSWORD) <= 64,
 #include <time.h>
 #include <ff.h>
 #include <atomic>
+#include <memory>
 #include <unistd.h>
 #include <stdarg.h>
+#include <utime.h>
+#include <dirent.h>
 #include <mbedtls/platform_util.h>
 
 namespace Autonomous {
@@ -53,6 +58,8 @@ std::atomic<uint32_t> lost(0), fifoFlagged(0);
 FILE* recording = nullptr;
 FILE* runtimeLog = nullptr;
 String runtimeLogPath;
+int64_t runtimeLogDay = -1;
+int64_t lastLogCleanupDay = -1;
 uint64_t recordingBytes = 0;
 String currentPath, baseName;
 const char* sdState = "sd_missing";
@@ -113,8 +120,8 @@ void runtimeLogRecord(const char* format, ...) {
   if (n <= 0) return;
   xQueueSend(runtimeLogQueue, &entry, 0);
 }
-bool openRuntimeLog() {
-  if (runtimeLog || strcmp(sdState, "sd_ready")) return runtimeLog != nullptr;
+bool createRuntimeLog(FILE*& result, String& path, int64_t& openedDay) {
+  if (strcmp(sdState, "sd_ready")) return false;
   if (!SD.exists("/logs") && !SD.mkdir("/logs")) return false;
   char name[96];
   unsigned unique = 0;
@@ -123,20 +130,28 @@ bool openRuntimeLog() {
       snprintf(name, sizeof(name), "boot_%08lx_%llu_%u.log", (unsigned long)bootId, (unsigned long long)esp_timer_get_time(), unique);
     else
       snprintf(name, sizeof(name), "boot_%08lx_%llu.log", (unsigned long)bootId, (unsigned long long)esp_timer_get_time());
+    ++unique;
   } while (SD.exists(String("/logs/") + name));
-  runtimeLogPath = "/logs/" + String(name);
-  runtimeLog = fopen(("/sd" + runtimeLogPath).c_str(), "wb");
-  if (!runtimeLog) return false;
+  String newPath = "/logs/" + String(name);
+  FILE* file = fopen(("/sd" + newPath).c_str(), "wb");
+  if (!file) return false;
+  int64_t unixUs = utcNow();
+  int64_t newDay = clockReady() ? DailyArchive::day(unixUs / 1000000) : -1;
   char header[256];
   int n = snprintf(header, sizeof(header),
     "# boot_id=%08lx\n# boot_monotonic_us=%llu\n# start_unix_us=%lld\n"
     "# free_heap_bytes=%u\n",
     (unsigned long)bootId, (unsigned long long)esp_timer_get_time(),
-    (long long)utcNow(), (unsigned)ESP.getFreeHeap());
-  if (n <= 0 || fwrite(header, 1, n, runtimeLog) != size_t(n)) {
-    fclose(runtimeLog); runtimeLog = nullptr; runtimeLogPath = ""; return false;
+    (long long)unixUs, (unsigned)ESP.getFreeHeap());
+  if (n <= 0 || size_t(n) >= sizeof(header) || fwrite(header, 1, n, file) != size_t(n) || !DailyArchive::durable(file)) {
+    fclose(file); SD.remove(newPath); return false;
   }
-  return flushRuntimeLog();
+  result = file; path = newPath; openedDay = newDay;
+  return true;
+}
+bool openRuntimeLog() {
+  if (runtimeLog) return true;
+  return createRuntimeLog(runtimeLog, runtimeLogPath, runtimeLogDay);
 }
 void writeRuntimeLogQueue() {
   if (!runtimeLog) return;
@@ -148,6 +163,22 @@ void writeRuntimeLogQueue() {
       return;
     }
   }
+}
+void rotateRuntimeLog() {
+  if (!runtimeLog) { openRuntimeLog(); return; }
+  if (!clockReady()) return;
+  int64_t now = utcNow() / 1000000;
+  if (runtimeLogDay < 0) { runtimeLogDay = DailyArchive::day(now); return; }
+  if (!DailyArchive::logRotationDue(runtimeLogDay, now)) return;
+  FILE* replacement = nullptr; String path; int64_t openedDay = -1;
+  // Keep the existing log writable until the replacement header is durable.
+  // Card-full/write errors are retried at the next check without losing it.
+  if (!createRuntimeLog(replacement, path, openedDay)) return;
+  writeRuntimeLogQueue();
+  bool flushed = flushRuntimeLog();
+  if (runtimeLog) fclose(runtimeLog);
+  runtimeLog = replacement; runtimeLogPath = path; runtimeLogDay = openedDay;
+  runtimeLogRecord("event=log_rotate previous_flush_success=%u\n", flushed ? 1U : 0U);
 }
 bool readSettingNumber(const char* line, const char* key, long& result) {
   size_t keyLength = strlen(key);
@@ -228,9 +259,126 @@ void loadWebSettings() {
   if (!writeWebSettingsFile(webSettings))
     runtimeLogRecord("event=settings_ini_create_failed\n");
 }
+void removeEmptyLogs() {
+  File dir = SD.open("/logs");
+  if (!dir) return;
+  File file;
+  while ((file = dir.openNextFile())) {
+    String name = file.name();
+    bool empty = DailyArchive::emptyLog(name.c_str(), file.isDirectory(), file.size());
+    file.close();
+    if (empty) SD.remove(String("/logs/") + name);
+  }
+  dir.close();
+}
+void removeOldLogs() {
+  if (!clockReady() || recording || downloads || !totalBytes ||
+      (strcmp(sdState, "sd_ready") && strcmp(sdState, "sd_full"))) return;
+  int64_t now = utcNow() / 1000000, today = DailyArchive::day(now);
+  if (today < 0 || today == lastLogCleanupDay) return;
+  DIR* dir = opendir("/sd/logs");
+  if (!dir) return;
+  bool ok = true;
+  unsigned removed = 0;
+  for (;;) {
+    errno = 0;
+    dirent* entry = readdir(dir);
+    if (!entry) { if (errno) ok = false; break; }
+    if (!LoggerFormat::validLogName(entry->d_name)) continue;
+    String path = String("/logs/") + entry->d_name;
+    if (path == runtimeLogPath) continue;
+    std::string absolute = std::string("/sd") + path.c_str();
+    struct stat info;
+    if (stat(absolute.c_str(), &info)) { ok = false; continue; }
+    if (DailyArchive::expiredLog(entry->d_name, !S_ISREG(info.st_mode), false, info.st_mtime, now)) {
+      if (remove(absolute.c_str()) == 0) ++removed;
+      else ok = false;
+    }
+    vTaskDelay(1);
+  }
+  closedir(dir);
+  if (ok) lastLogCleanupDay = today;
+  if (removed) {
+    if (!strcmp(sdState, "sd_full")) sdState = "sd_ready";
+    space();
+  }
+  if (removed || !ok)
+    runtimeLogRecord("event=log_cleanup removed=%u success=%u\n", removed, ok ? 1U : 0U);
+}
+void recoverArchives() {
+  File dir = SD.open("/recordings"), file;
+  if (!dir) return;
+  while ((file = dir.openNextFile())) {
+    String name = file.name(); bool directory = file.isDirectory();
+    file.close();
+    if (directory || name.length() < 4) continue;
+    String base = name.substring(0, name.length() - 4);
+    if (!LoggerFormat::validArchiveName(base.c_str())) continue;
+    if (name.endsWith(".bak")) {
+      if (!DailyArchive::recover(std::string("/sd/recordings/") + base.c_str()))
+        runtimeLogRecord("event=archive_recovery_failed name=%s\n", base.c_str());
+    } else if (name.endsWith(".tmp")) SD.remove(String("/recordings/") + name);
+  }
+  dir.close();
+}
+template<class Visit>
+bool closedFiles(int64_t selectedDay, Visit visit) {
+  DIR* dir = opendir("/sd/recordings");
+  if (!dir) return false;
+  bool ok = true;
+  while (ok) {
+    // Unlike openNextFile(), errno distinguishes an unreadable directory from
+    // a completed snapshot. Never publish a partial snapshot and then delete
+    // files from a second, more successful directory pass.
+    errno = 0;
+    dirent* entry = readdir(dir);
+    if (!entry) { ok = errno == 0; break; }
+    if (!LoggerFormat::validName(entry->d_name)) continue;
+    std::string path = std::string("/sd/recordings/") + entry->d_name;
+    struct stat info;
+    if (stat(path.c_str(), &info)) { ok = false; break; }
+    if (S_ISREG(info.st_mode) && currentPath != String("/recordings/") + entry->d_name &&
+        DailyArchive::day(info.st_mtime) == selectedDay)
+      ok = visit(entry->d_name, path, int64_t(info.st_mtime));
+  }
+  closedir(dir); return ok;
+}
+void archiveClosedFiles() {
+  if (!clockReady() || recording || downloads || strcmp(sdState, "sd_ready")) return;
+  static int64_t previousAttempt = -1;
+  int64_t today = DailyArchive::day(utcNow() / 1000000), selectedDay = today, earliest = today;
+  File dir = SD.open("/recordings"), file;
+  if (!dir) return;
+  while ((file = dir.openNextFile())) {
+    int64_t date = DailyArchive::day(file.getLastWrite());
+    if (!file.isDirectory() && LoggerFormat::validName(file.name()) && date >= 0 && date < today) {
+      if (date < earliest) earliest = date;
+      if (date > previousAttempt && date < selectedDay) selectedDay = date;
+    }
+    file.close();
+  }
+  dir.close();
+  if (selectedDay == today) selectedDay = earliest;
+  if (selectedDay >= today) return;
+  previousAttempt = selectedDay; // One damaged/oversized day must not block other days.
+  time_t seconds = time_t(selectedDay * 86400); tm utc = {};
+  if (!gmtime_r(&seconds, &utc)) return;
+  char name[32]; strftime(name, sizeof(name), "%Y-%m-%d.tar", &utc);
+  DailyArchive::progress() = [] {
+    // Keep the idle task/watchdog serviced even for multi-gigabyte days.
+    static unsigned blocks = 0;
+    if (++blocks % 16 == 0) vTaskDelay(1);
+  };
+  bool ok = DailyArchive::create(std::string("/sd/recordings/") + name, [&](auto visit) {
+    return closedFiles(selectedDay, visit);
+  });
+  runtimeLogRecord("event=daily_archive name=%s success=%u\n", name, ok ? 1U : 0U);
+  space();
+}
 void mount() {
   if (runtimeLog) { fflush(runtimeLog); fclose(runtimeLog); runtimeLog = nullptr; }
   webSettings = DefaultWebSettings;
+  lastLogCleanupDay = -1;
   SD.end(); totalBytes = usedBytes = 0;
   if (!SD.begin(SD_CS, sdSpi, SD_HZ, "/sd", 8, false) || SD.cardType() == CARD_NONE) { sdState = "sd_missing"; return; }
   // SD is the first/only FAT volume in this firmware. Reject FAT12/16/exFAT.
@@ -239,7 +387,10 @@ void mount() {
     SD.end(); sdState = "sd_fat32"; return;
   }
   if (!SD.exists("/recordings") && !SD.mkdir("/recordings")) { sdState = "sd_error"; return; }
-  sdState = "sd_ready"; space();
+  sdState = "sd_ready";
+  recoverArchives();
+  removeEmptyLogs();
+  space();
   openRuntimeLog();
   loadWebSettings();
   runtimeLogRecord("event=sd_ready total_bytes=%llu used_bytes=%llu\n", (unsigned long long)totalBytes, (unsigned long long)usedBytes);
@@ -264,6 +415,14 @@ bool closeRecording() {
   bool closed = fclose(recording) == 0;
   if (!closed) fail();
   recording = nullptr;
+  if (closed) {
+    // FAT timestamps have two-second resolution. Explicitly stamp closure,
+    // including size-split parts; never group by the recording's start name.
+    time_t seconds = clockReady() ? time_t(utcNow() / 1000000) : time_t(315532800);
+    utimbuf times = {seconds, seconds};
+    if (utime(("/sd" + currentPath).c_str(), &times))
+      runtimeLogRecord("event=close_timestamp_failed path=%s\n", currentPath.c_str());
+  }
   return closed;
 }
 bool writeZeroMetadata() {
@@ -388,9 +547,11 @@ void finish() {
 }
 void writer(void*) {
   xSemaphoreTake(disk, portMAX_DELAY); mount(); mounting = false; xSemaphoreGive(disk);
-  uint64_t lastFlush = esp_timer_get_time(), lastProbe = lastFlush, lastLogFlush = lastFlush;
+  uint64_t lastFlush = esp_timer_get_time(), lastProbe = lastFlush, lastLogFlush = lastFlush, lastArchive = 0;
   for (;;) {
     xSemaphoreTake(disk, portMAX_DELAY);
+    uint64_t logNow = esp_timer_get_time();
+    if (logNow - lastLogFlush >= 1000000) rotateRuntimeLog();
     writeRuntimeLogQueue();
     bool stop = stopRequested.exchange(false);
     if (currentPath.length() && (stop || hostPresent() || (mask() & assembler.activeMask) != assembler.activeMask || !accepting)) finish();
@@ -404,6 +565,7 @@ void writer(void*) {
     }
     if (!recording) {
       portENTER_CRITICAL(&mux);
+      zeroing.ensureDisplay(sensorMask, esp_timer_get_time());
       if (zeroing.collecting) {
         if ((sensorMask & zeroing.targetMask) != zeroing.targetMask) zeroing.stop();
         else {
@@ -418,8 +580,13 @@ void writer(void*) {
     // Keep the first two seconds queued until their fixed means are available.
     for (int i = 0; i < 128 && recording && accepting && !strcmp(recordState, "recording") && xQueueReceive(queue, &s, 0) == pdTRUE; ++i) consume(s);
     uint64_t now = esp_timer_get_time();
-    if (runtimeLog && now - lastLogFlush >= 1000000) {
-      flushRuntimeLog();
+    if (!recording && !downloads && (!lastArchive || now - lastArchive >= 60000000)) {
+      removeOldLogs();
+      archiveClosedFiles();
+      lastArchive = now;
+    }
+    if (now - lastLogFlush >= 1000000) {
+      if (runtimeLog) flushRuntimeLog();
       lastLogFlush = now;
     }
     if (totalBytes && !hostPresent() && now - lastProbe >= 5000000) {
@@ -455,7 +622,7 @@ bool logFolder(httpd_req_t* r, bool& logs) {
   return false;
 }
 bool validFolderName(const String& name, bool logs) {
-  return logs ? LoggerFormat::validLogName(name.c_str()) : LoggerFormat::validName(name.c_str());
+  return logs ? LoggerFormat::validLogName(name.c_str()) : LoggerFormat::validRecordingName(name.c_str());
 }
 bool parseInteger(const String& text, long& result) {
   if (!text.length()) return false;
@@ -494,7 +661,7 @@ esp_err_t liveHandler(httpd_req_t* r) {
   portENTER_CRITICAL(&mux);
   Zeroing::Snapshot zero = zeroing.published; bool collecting = zeroing.collecting;
   portEXIT_CRITICAL(&mux);
-  String intro = "{\"next\":" + String(end) + ",\"gap\":" + (gap ? "true" : "false") +
+  String intro = "{\"boot_id\":" + String(bootId) + ",\"next\":" + String(end) + ",\"gap\":" + (gap ? "true" : "false") +
     ",\"zero_collecting\":" + (collecting ? "true" : "false") + ",\"zero_ready\":" + String(zero.readyMask) +
     ",\"zero_offsets\":[";
   for (unsigned s = 0; s < 4; ++s) {
@@ -528,28 +695,51 @@ esp_err_t filesHandler(httpd_req_t* r) {
   if (!logFolder(r, logs)) return error(r, "400 Bad Request", "invalid_file");
   if (!diskLock(r)) return ESP_OK;
   if (!totalBytes) { xSemaphoreGive(disk); return error(r, "503 Service Unavailable", "sd_missing"); }
-  unsigned offset = strtoul(query(r, "offset").c_str(), nullptr, 10), index = 0, count = 0;
+  unsigned offset = strtoul(query(r, "offset").c_str(), nullptr, 10), total = 0;
   String directory = logs ? "/logs" : "/recordings";
   File dir = SD.open(directory);
   if (!dir || !dir.isDirectory()) {
     dir.close(); xSemaphoreGive(disk); return error(r, "500 Internal Server Error", "sd_error");
   }
-  String out = "{\"files\":[";
   File file;
+  // Count first, then allocate metadata in PSRAM so sorting all pages does not
+  // consume the internal RAM needed by Wi-Fi and the HTTP server.
   while ((file = dir.openNextFile())) {
     const char* name = file.name();
-    bool validName = logs ? LoggerFormat::validLogName(name) : LoggerFormat::validName(name);
-    if (!file.isDirectory() && validName) {
-      if (index++ >= offset) {
-        if (count) out += ',';
-        out += "{\"name\":\"" + String(name) + "\",\"size\":" + String(file.size()) + ",\"unix_s\":" + String((long long)file.getLastWrite()) +
-          ",\"active\":" + ((logs ? runtimeLogPath : currentPath) == directory + "/" + name ? "true" : "false") + "}";
-        ++count;
-      }
-    }
-    file.close(); if (count == 32) break;
+    if (!file.isDirectory() && validFolderName(name, logs)) ++total;
+    file.close();
   }
-  dir.close(); out += "],\"next\":" + String(count == 32 ? offset + count : 0) + "}";
+  dir.close();
+  std::unique_ptr<FileListing::Entry, decltype(&heap_caps_free)> entries(
+    total ? static_cast<FileListing::Entry*>(heap_caps_calloc(total, sizeof(FileListing::Entry), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) : nullptr,
+    &heap_caps_free);
+  if (total && !entries) { xSemaphoreGive(disk); return error(r, "503 Service Unavailable", "busy"); }
+  dir = SD.open(directory);
+  if (!dir || !dir.isDirectory()) {
+    dir.close(); xSemaphoreGive(disk); return error(r, "500 Internal Server Error", "sd_error");
+  }
+  unsigned used = 0;
+  while (used < total && (file = dir.openNextFile())) {
+    const char* name = file.name();
+    if (!file.isDirectory() && validFolderName(name, logs)) {
+      FileListing::Entry& entry = entries.get()[used++];
+      snprintf(entry.name, sizeof(entry.name), "%s", name);
+      entry.size = file.size(); entry.modified = file.getLastWrite();
+      entry.date = FileListing::dateKey(entry.name, entry.modified);
+    }
+    file.close();
+  }
+  dir.close(); FileListing::sort(entries.get(), used);
+  String out = "{\"files\":[";
+  unsigned count = offset < used ? (std::min)(32U, used - offset) : 0;
+  for (unsigned i = 0; i < count; ++i) {
+    const FileListing::Entry& entry = entries.get()[offset + i];
+    if (i) out += ',';
+    out += "{\"name\":\"" + String(entry.name) + "\",\"size\":" + String((unsigned long long)entry.size) +
+      ",\"unix_s\":" + String((long long)entry.modified) +
+      ",\"active\":" + ((logs ? runtimeLogPath : currentPath) == directory + "/" + entry.name ? "true" : "false") + "}";
+  }
+  out += "],\"next\":" + String(offset < used && count < used - offset ? offset + count : 0) + "}";
   xSemaphoreGive(disk); return json(r, out);
 }
 esp_err_t settingsHandler(httpd_req_t* r) {
@@ -936,7 +1126,10 @@ void begin(uint32_t boot) {
   xTaskCreatePinnedToCore(network, "WiFi", 6144, nullptr, 1, nullptr, 0);
 }
 void sensors(uint8_t value) {
-  portENTER_CRITICAL(&mux); sensorMask = value; portEXIT_CRITICAL(&mux);
+  portENTER_CRITICAL(&mux);
+  sensorMask = value;
+  zeroing.ensureDisplay(value, esp_timer_get_time());
+  portEXIT_CRITICAL(&mux);
   runtimeLogRecord("event=sensors mask=%02x\n", value);
 }
 bool requestSensorDetection() {

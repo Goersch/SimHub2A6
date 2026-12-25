@@ -64,6 +64,15 @@ inline bool validLogName(const char* name) {
     if (!((name[i] >= '0' && name[i] <= '9') || (name[i] >= 'a' && name[i] <= 'z') || name[i] == '-' || name[i] == '_')) return false;
   return true;
 }
+inline bool validArchiveName(const char* name) {
+  if (strlen(name) != 14 || strcmp(name + 10, ".tar")) return false;
+  for (unsigned i = 0; i < 10; ++i) {
+    if (i == 4 || i == 7) { if (name[i] != '-') return false; }
+    else if (name[i] < '0' || name[i] > '9') return false;
+  }
+  return true;
+}
+inline bool validRecordingName(const char* name) { return validName(name) || validArchiveName(name); }
 inline size_t row(char* out, size_t capacity, const Sample samples[4], uint64_t origin, uint32_t lost, uint32_t overruns, uint8_t activeMask = 15, const Zeroing::Snapshot* zero = nullptr, int64_t startUnixUs = 0) {
   activeMask &= 15;
   if (!activeMask) return 0;

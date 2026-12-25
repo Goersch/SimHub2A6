@@ -45,13 +45,33 @@ int main() {
   assert(session.ready(candidate) && !session.published.readyMask);
   session.publish(candidate);
   assert(!session.collecting && session.published.readyMask == 8);
-  assert(!session.requestDisplay(8, 3000000)); // Reuse a valid display baseline.
+  session.ensureDisplay(8, 3000000); // Reuse a valid automatic display baseline.
   assert(session.generation == 1 && session.published.offsets[3][0] == 7);
   session.startRecording(8, 4000000); // A recording always establishes a new baseline.
   assert(session.collecting && session.generation == 2 && !session.published.readyMask);
   assert(!session.calibration.sensors[3].count);
   session.stop();
   assert(session.requestDisplay(8, 5000000) && session.generation == 3);
+  // Every boot establishes a baseline without a browser command or recording.
+  for (uint8_t mask = 1; mask < 16; ++mask) {
+    Zeroing::Session boot;
+    boot.ensureDisplay(mask, 0);
+    assert(boot.collecting && !boot.published.readyMask && boot.generation == 1);
+    for (unsigned tick = 0; tick <= 400; ++tick) {
+      boot.ensureDisplay(mask, tick * 5000); // Repeated detection must not restart it.
+      for (unsigned sensor = 0; sensor < 4; ++sensor) if (mask & (1 << sensor))
+        boot.add(sensor, tick * 5000, raw);
+    }
+    auto zero = boot.calibration.snapshot();
+    assert(boot.ready(zero)); boot.publish(zero);
+    boot.ensureDisplay(mask, 3000000);
+    assert(!boot.collecting && boot.generation == 1 && boot.published.readyMask == mask);
+    assert(boot.requestDisplay(mask, 4000000)); // The manual button can replace it.
+    boot.ensureDisplay(0, 4000001);
+    assert(!boot.collecting && !boot.published.readyMask);
+    boot.ensureDisplay(mask, 5000000);
+    assert(boot.collecting && boot.generation == 3);
+  }
   // Repeated recordings start fresh, and all nonempty port combinations can
   // retain the initial two seconds before applying their final fixed means.
   for (uint8_t mask = 1; mask < 16; ++mask) {
