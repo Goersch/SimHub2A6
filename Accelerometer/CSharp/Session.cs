@@ -49,6 +49,14 @@ namespace SimHub2SimRig.Accelerometer
         {
             lock (gate) zeroingMeans = means.Select(row => row == null ? null : (double[])row.Clone()).ToArray();
         }
+        public void RecordPositions(PositionSample sample)
+        {
+            lock (gate) {
+                if (!view.RecordingRequested || log == null || stopping) return;
+                try { log.AddPositions(sample); }
+                catch (Exception error) { view.Error = error; stopping = true; }
+            }
+        }
         public bool SetRecording(bool enabled)
         {
             lock (gate) {
@@ -64,11 +72,13 @@ namespace SimHub2SimRig.Accelerometer
             bool enabled;
             while (recordingCommands.TryDequeue(out enabled)) {
                 if (enabled && log == null) {
-                    log = new CsvLog(settings.Root);
-                    lock (gate) { view.FilePath = log.FilePath; view.Recording = true; }
+                    CsvLog startedLog = new CsvLog(settings.Root);
+                    lock (gate) { log = startedLog; view.FilePath = log.FilePath; view.Recording = true; }
                 }
                 else if (!enabled && log != null) {
-                    CsvLog finished = log; log = null; finished.Dispose();
+                    CsvLog finished;
+                    lock (gate) { finished = log; log = null; }
+                    finished.Dispose();
                     lock (gate) view.Recording = false;
                 }
             }
@@ -107,8 +117,10 @@ namespace SimHub2SimRig.Accelerometer
             {
                 try { if (port.IsOpen) { Send(PacketType.Stop, new byte[0]); port.Close(); } }
                 catch (Exception error) { lock (gate) if (view.Error == null) view.Error = error; }
-                if (log != null)
-                    try { log.Dispose(); }
+                CsvLog finished;
+                lock (gate) { finished = log; log = null; }
+                if (finished != null)
+                    try { finished.Dispose(); }
                     catch (Exception error) { lock (gate) if (view.Error == null) view.Error = error; }
                 lock (gate) { view.Running = false; view.Streaming = false; view.Synchronized = false; view.Recording = view.RecordingRequested = false; }
             }

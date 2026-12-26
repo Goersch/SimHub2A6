@@ -217,7 +217,10 @@ namespace SimHub2SimRig.Tests
         }
         static void PortOpenCancellation()
         {
-            var c = new Configuration(Prepare(root)); TrackedWire opened = null; int attempts = 0;
+            string directory = Prepare(root), path = Path.Combine(directory, "INI", Configuration.ModbusFileName);
+            // This scenario exercises cancellation of a ten-second wait, independently of local defaults.
+            File.WriteAllText(path, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(path), @"(?m)^\s*port_open_retry_delay_ms\s*=.*$", "port_open_retry_delay_ms = 10000"));
+            var c = new Configuration(directory); TrackedWire opened = null; int attempts = 0;
             Stopwatch shutdownWatch = null;
             using (var engine = new Engine(c, true, bus => {
                 if (bus.Port == c.Buses[1].Port) { Interlocked.Increment(ref attempts); throw new UnauthorizedAccessException("Test permanently blocked port"); }
@@ -974,6 +977,7 @@ namespace SimHub2SimRig.Tests
             }
             if (args.Contains("--recording-only"))
             {
+                Run("Zero-offset startup model, both IPC views and first recording", StartupZeroOffset);
                 Run("SimHub recording inactivity, raw changes and separate CSV files", RecordingInactivity);
                 Run("Blocked CSV writes do not block motion or telemetry", RecordingDoesNotBlockMotion);
                 Run("UDP, named pipe, maintenance, leveling, grease and playback integration", Integration);
@@ -1104,6 +1108,7 @@ namespace SimHub2SimRig.Tests
             Run("COM retry cancellation and partial-port cleanup", PortOpenCancellation);
             Run("Three-bus queue barrier and failed-write trigger suppression", Barrier);
             Run("CSV compatibility, calibration, preview and playback conversion", CsvAndPersistence);
+            Run("Zero-offset startup model, both IPC views and first recording", StartupZeroOffset);
             Run("SimHub recording inactivity, raw changes and separate CSV files", RecordingInactivity);
             Run("UDP, named pipe, maintenance, leveling, grease and playback integration", Integration);
             Run("SimHub receive intervals, disconnect reset and bounded history", SimHubReceiveTimings);

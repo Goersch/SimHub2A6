@@ -8,6 +8,37 @@ namespace SimHub2SimRig.Tests
 {
     public static partial class TestProgram
     {
+        static void StartupZeroOffset()
+        {
+            var c = new Configuration(Prepare(root));
+            double[] origins = { 0, 12.5, -8, 70, 70, 70, 70 };
+            for (int i = 0; i < origins.Length; i++) c.Axes[i].Zero = origins[i];
+            int busOpens = 0;
+            using (var engine = new Engine(c, true, bus => { busOpens++; throw new Exception("Startup observers must not open a drive bus"); })) {
+                for (int i = 0; i < origins.Length; i++) {
+                    Near(origins[i], engine.Recorder.Axes[i].Target, "Initial absolute model target uses the configured origin");
+                    Near(origins[i], engine.Recorder.Axes[i].Position, "Initial absolute model position uses the configured origin");
+                }
+                string pipeName = "SimHub2SimRig.ZeroOffsetTest." + Guid.NewGuid().ToString("N");
+                using (var observer = new PipeServer(engine, pipeName)) {
+                    observer.Start(); var client = new ComClient(pipeName);
+                    Status startup = client.Send(new Request { Operation = "status" }).Status;
+                    Check(startup.Axes.All(axis => axis.Target == 0 && axis.Calculated == 0 && axis.Actual == 0), "HMI starts with zero-relative positions for all axes before INIT");
+                    Check(client.Send(new Request { Operation = "positions.snapshot" }).Positions.Target.All(v => v == 0), "Accelerometer starts with zero-relative targets before INIT");
+                    engine.Recorder.SetRunning(true); engine.Recorder.Tick(.025); engine.Recorder.SetRunning(false);
+                    Sample first = engine.Recordings.Read(engine.Recorder.CurrentFile).Single();
+                    Check(first.Target.All(v => v == 0) && first.Calculated.All(v => v == 0), "First recording row has no artificial negative offset");
+                    engine.Recorder.Stage(4, origins[3] + 12.5, 400, 100, 400, 80000); engine.Recorder.Trigger();
+                    Status updated = client.Send(new Request { Operation = "status" }).Status;
+                    double[] targets = client.Send(new Request { Operation = "positions.snapshot" }).Positions.Target;
+                    Near(12.5, updated.Axes[3].Target, "HMI applies the origin exactly once to the first changed target");
+                    Near(12.5, targets[3], "Accelerometer applies the origin exactly once to the first changed target");
+                    Near(0, updated.Axes[3].Calculated, "Calculated position starts from the calibrated origin when the first target changes");
+                    Check(targets.Where((value, i) => i != 3).All(v => v == 0), "Unchanged axes keep neutral targets after the first partial update");
+                    Check(!updated.Initialized && !updated.GameRunning && busOpens == 0, "Initializing the model and reading positions never initializes or moves hardware");
+                }
+            }
+        }
         static void RecordingInactivity()
         {
             var c = new Configuration(Prepare(root));
@@ -67,6 +98,17 @@ namespace SimHub2SimRig.Tests
                     Check(active.Ok && active.Status.Recording && active.Status.RecordingFile == engine.Recorder.CurrentFile, "Recording status pipe exposes active COM file");
                     engine.Recorder.SetRunning(false);
                     Check(!client.Send(new Request { Operation = "recording.status" }).Status.Recording, "Recording status pipe reports stopped COM recording");
+                    for (int axis = 1; axis <= 7; axis++) engine.Recorder.Stage(axis, c.Axes[axis - 1].Zero + axis * 2.5, 1, 1, 1, 0);
+                    engine.Recorder.Trigger();
+                    // Telemetry must not wait on drive operations or the recorder's motion gate.
+                    lock (engine.MotionGate) lock (engine.Recorder.Gate) {
+                        var read = System.Threading.Tasks.Task.Run(() => client.Send(new Request { Operation = "positions.snapshot" }, 500));
+                        Check(read.Wait(1000), "Position observer responds while motion gates are held");
+                        Reply positions = read.Result;
+                        Check(positions.Ok && positions.Positions.UtcUs > 0 && positions.Positions.Target.SequenceEqual(Enumerable.Range(1, 7).Select(a => a * 2.5)), "Position observer returns all seven committed targets in zero-relative mm");
+                        positions.Positions.Target[0] = 999;
+                    }
+                    Check(client.Send(new Request { Operation = "positions.snapshot" }).Positions.Target[0] == 2.5, "IPC position arrays do not expose mutable recorder state");
                     Check(!engine.Snapshot().Initialized && !engine.Snapshot().GameRunning, "Observing recordings never initializes or starts motion");
                 }
             }

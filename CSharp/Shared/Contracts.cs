@@ -48,6 +48,12 @@ namespace SimHub2SimRig.Shared
         public Status Status { get; set; }
         public string[] Files { get; set; }
         public Sample[] Samples { get; set; }
+        public PositionTelemetry Positions { get; set; }
+    }
+    public sealed class PositionTelemetry
+    {
+        public long UtcUs { get; set; }
+        public double[] Target { get; set; }
     }
     public sealed class AxisStatus
     {

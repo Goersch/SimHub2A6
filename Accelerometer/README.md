@@ -200,12 +200,48 @@ bleiben die genullten Spalten leer. Ein erneutes Zeroing gilt für nachfolgende
 Messblöcke; bereits aufgezeichnete oder zum Schreiben gepufferte Zeilen ändern sich nicht.
 
 Nach dem Verbinden laufen die Live-Charts ohne automatische CSV-Aufzeichnung.
+Unter **File / Settings** werden die Grenzwerte **max / maxmax** und die
+COM-Achsenzuordnung der vier Charts eingestellt. Zur Auswahl stehen die Achsen
+**Front**, **Center**, **Rear**, **Front Left**, **Front Right**,
+**Rear Right**, **Rear Left** (Achse 1 bis 7). Die Gruppen heißen **Chart 1**
+bis **Chart 4**, entsprechend oben links, oben rechts, unten links, unten rechts.
+Die Charttitel zeigen in allen Anzeigemodi den ausgewählten Achsennamen.
+Jedes Chart zeigt genau eine
+der sieben Achsen; jede Achse ist höchstens einem Chart zugeordnet. Wird eine
+bereits zugeordnete Achse gewählt, tauschen die beiden Charts ihre Zuordnung.
+Änderungen werden sofort in
+`INI/Accelerometer.ini` gespeichert. Die optionalen `[ui]`-Einträge
+`chart_vl_axes`, `chart_vr_axes`, `chart_hl_axes`, `chart_hr_axes` enthalten
+jeweils eine Achsennummer 1–7; ohne Einträge gilt Chart 1=4, Chart 2=5,
+Chart 3=6, Chart 4=7.
+Vorhandene Mehrfachauswahlen werden beim Laden auf eindeutige Einzelachsen
+reduziert und bei der nächsten Zuordnungsänderung im neuen Format gespeichert.
+Die **X/Y/Z**-Checkboxen der Hauptanzeige steuern die sichtbaren Beschleunigungs-
+und Winkelkurven gemeinsam für alle vier Charts.
+
+**Positions** wird nur bei erfolgreicher COM-Telemetrieverbindung angeboten.
+Die Anwendung fragt alle **50 ms** über `positions.snapshot` die aktuellen
+Soll-Positionen aller sieben Achsen ab. Die Positionscharts zeigen die jeweils
+zugeordneten Achsen mit festem Bereich **−100 bis +100 mm**, relativ zum
+konfigurierten Achsennullpunkt. Bei Verbindungsverlust wechselt die Anzeige
+zurück auf Beschleunigung; die Verbindung wird im Hintergrund erneut versucht.
+Telemetrie arbeitet auf einem eigenen Thread. COM liefert einen unveränderlichen
+Speichersnapshot ohne Modbus-Zugriff, Bewegungssperren oder Datei-I/O im
+Lesezugriff. COM muss für diesen neuen Endpunkt neu gebaut und neu gestartet werden.
+
 **Recording Start** startet eine semikolongetrennte UTF-8-CSV unter
 **`LOG/Accelerometer/`**; **Recording Stopp** beendet und flusht sie.
 Jeder neue Start öffnet eine neue Datei, ohne ältere Live-Daten nachzutragen.
 Jede Sensorabtastung während der Aufnahme ist eine Zeile
 mit Sensor-ID und allen drei Achsen. Unterschiedliche Sensorzeitpunkte werden
 nicht zu scheinbar gleichzeitigen Zeilen zusammengelegt.
+Während einer Aufnahme werden empfangene COM-Soll-Positionen zusätzlich in
+`<Sensor-Dateiname>.positions.csv` gespeichert, unabhängig von Chartmodus,
+Achsenzuordnung und X/Y/Z-Auswahl. Diese Begleitdatei enthält pro Abfrage eine
+Zeile mit `TimestampUtc` (COM-Abfragezeit), `MonotonicMicroseconds` (lokaler
+Empfangszeit) und `TargetPosition1` bis `TargetPosition7` in mm. Ausfälle erzeugen
+keine erfundenen Positionswerte; nach Wiederverbindung wird weiter aufgezeichnet.
+Ohne empfangene Positionsdaten wird keine Begleitdatei angelegt.
 
 Parallel dazu folgt die Anwendung der tatsächlichen Aufzeichnung des
 C#-COM-Programms, einschließlich dessen Pause nach zehn Sekunden unveränderter

@@ -90,7 +90,10 @@ foreach ($file in $hmiFiles) {
         # These are generated from wire sensor codes and stable series IDs.
         if ($file.Name -eq 'MainForm.cs') { foreach ($key in @('sensor_vl', 'sensor_vr', 'sensor_hl', 'sensor_hr', 'axis_x', 'axis_y', 'axis_z')) { $keys.Add($key) } }
         # Language.Error resolves acquisition codes at the presentation boundary.
-        if ($file.Name -eq 'Settings.cs') { $keys.Add('external_error') }
+        if ($file.Name -eq 'Settings.cs') {
+            $keys.Add('external_error')
+            foreach ($match in [regex]::Matches($code, '(?<![\w.])T\s*\(\s*' + $quoted)) { $keys.Add($match.Groups[1].Value) }
+        }
         foreach ($key in @($keys | Sort-Object -Unique)) {
             $checkedReferences++
             if (-not $catalog.ContainsKey('Accelerometer') -or -not $catalog['Accelerometer'].ContainsKey($key)) { $problems.Add("$($file.Name): Missing Language.ini key [Accelerometer] $key") }

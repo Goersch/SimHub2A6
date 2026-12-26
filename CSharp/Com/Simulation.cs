@@ -93,6 +93,13 @@ namespace SimHub2SimRig.Com
         int[] lastSimHubPositions;
         bool running, readActual;
         volatile bool recording;
+        volatile double[] publishedTargets = new double[7];
+        // Immutable publication: readers never contend with motion, serial or disk I/O.
+        public PositionTelemetry TargetPositions()
+        {
+            double[] targets = publishedTargets;
+            return new PositionTelemetry { UtcUs = (DateTime.UtcNow.Ticks - 621355968000000000L) / 10, Target = (double[])targets.Clone() };
+        }
         public bool IsRecording { get { return recording; } }
         public string CurrentFile { get; private set; }
         public Status RecordingStatus()
@@ -101,9 +108,13 @@ namespace SimHub2SimRig.Com
         }
         public Recorder(Configuration config, Func<double> clock = null)
         {
-            this.config = config; this.clock = clock ?? (() => Timing.Now); Axes = Enumerable.Range(0, 7).Select(_ => new SimAxis()).ToArray();
+            this.config = config; this.clock = clock ?? (() => Timing.Now);
+            // Model positions use absolute drive coordinates; published values
+            // subtract Zero. Start at that origin so an idle observer sees 0 mm.
+            Axes = config.Axes.Select(axis => new SimAxis { Target = axis.Zero, Position = axis.Zero }).ToArray();
             int center = (int)(((long)config.Ini.Int("simhub", "position_min") + config.Ini.Int("simhub", "position_max")) / 2);
             foreach (SimAxis axis in Axes) axis.Raw = center;
+            publishedTargets = Axes.Select((axis, i) => axis.Target - config.Axes[i].Zero).ToArray();
             Center = new[] { config.Ini.Number("rig", "CenterOfGravityFront2Rear"), config.Ini.Number("rig", "CenterOfGravityLeft2Right") };
             try
             {
@@ -122,6 +133,7 @@ namespace SimHub2SimRig.Com
                 foreach (var pair in pending)
                 { SimAxis old = Axes[pair.Key - 1], next = pair.Value; next.Position = old.Position; next.Velocity = old.Velocity; Axes[pair.Key - 1] = next; }
                 pending.Clear();
+                publishedTargets = Axes.Select((axis, i) => axis.Target - config.Axes[i].Zero).ToArray();
             }
         }
         public void ReadActual(bool enabled)

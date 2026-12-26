@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
@@ -14,7 +14,7 @@ using SimHub2SimRig.Accelerometer;
 
 namespace AccelerometerTests
 {
-    public static class Tests
+    public static partial class Tests
     {
         static int checks;
         static void Check(bool value, string message) { checks++; if (!value) throw new Exception(message); }
@@ -427,6 +427,12 @@ namespace AccelerometerTests
             File.WriteAllText(catalog, Regex.Replace(File.ReadAllText(catalog), @"(?m)^sensor_hr\s*=.*\r?\n", "")); Check(!audit(), "Guard covers dynamic sensor key family");
             File.Copy(Path.Combine(root, "INI", "Language.ini"), catalog, true);
             File.WriteAllText(catalog, Regex.Replace(File.ReadAllText(catalog), @"(?m)^axis_z\s*=.*\r?\n", "")); Check(!audit(), "Guard covers dynamic axis key family");
+            File.Copy(Path.Combine(root, "INI", "Language.ini"), catalog, true);
+            File.WriteAllText(Path.Combine(fixture, "Accelerometer", "CSharp", "Settings.cs"), "public string AxisName(int axis) { return T(\"position_front\"); }");
+            Check(audit(), "Guard accepts the Language.AxisName helper's localized axis key");
+            File.WriteAllText(catalog, Regex.Replace(File.ReadAllText(catalog), @"(?m)^position_front\s*=.*\r?\n", ""));
+            Check(!audit(), "Guard rejects missing named COM axis keys referenced by Language.AxisName");
+            File.Copy(Path.Combine(root, "INI", "Language.ini"), catalog, true);
             var language = new Language(root);
             Check(language.Error(new IOException("External USB detail 42")).Contains("External USB detail 42"), "External error template retains raw diagnostic details");
             foreach (string file in Directory.GetFiles(Path.Combine(repository, "Accelerometer", "CSharp"), "*.cs"))
@@ -451,6 +457,8 @@ namespace AccelerometerTests
             SetLanguage(file, "acceleration", "Translated acceleration values");
             SetLanguage(file, "angles", "Translated unzeroed angle values");
             SetLanguage(file, "sensor_chart_title", "Translated chart: {sensor} ({unit})");
+            foreach (string key in new[] { "position_front", "position_center", "position_rear", "position_front_left", "position_front_right", "position_rear_right", "position_rear_left" })
+                SetLanguage(file, key, "Translated motion position with a long chart title " + key);
             SetLanguage(file, "title", "Localized acceleration measurement");
             SetLanguage(file, "menu_tools", "Translated configuration tools");
             SetLanguage(file, "menu_firmware", "Translated firmware maintenance");
@@ -483,7 +491,7 @@ namespace AccelerometerTests
             SetLanguage(file, "statistics", "Measured sensors: {sensors} | Acquisition frequency: {rate} Hz/sensor | Received samples: {samples} | Missing samples: {missing} | ESP queue losses: {dropped} | Rejected protocol frames: {rejected} | Sensor FIFO loss flags: {overruns} | Clock synchronization: {sync} (Round-trip time {rtt:F2} ms)");
             var language = new Language(root);
             var comState = new ComRecordingState();
-            using (var form = new MainForm(new Settings(root), language, port => new FakeEsp(), () => Interlocked.CompareExchange(ref comState, null, null)))
+            using (var form = new MainForm(new Settings(root), language, port => new FakeEsp(), () => Interlocked.CompareExchange(ref comState, null, null), () => null))
             {
                 Exception failure = null;
                 form.StartPosition = FormStartPosition.Manual; form.Location = new Point(-30000, -30000); form.Opacity = 0;
@@ -554,12 +562,15 @@ namespace AccelerometerTests
                         Check(!dialog.Visible && !dialog.IsDisposed, "Firmware dialog can close independently of acquisition");
                         toolsMenu.DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
                         Check(form.OwnedForms.Single(c => c.Name == "accelerometerFirmware") == dialog, "Reopening firmware reuses one window");
-                        var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 7 && c.Series.All(s => !s.Name.StartsWith("zeroing_"))), "Four separate three-axis charts with threshold lines and no offset lines");
+                        var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 14 && c.Series.All(s => !s.Name.StartsWith("zeroing_"))), "Four separate three-axis charts with threshold lines and no offset lines");
+                        var sensorGrid = Descendants(form).OfType<TableLayoutPanel>().Single(c => c.Name == "sensorCharts");
+                        Check(sensorGrid.GetControlFromPosition(0, 1).Name == "sensor3" && sensorGrid.GetControlFromPosition(1, 1).Name == "sensor2", "Rear charts place HL at bottom left and HR at bottom right");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.LabelAutoFitMinFontSize >= 8 && c.ChartAreas[0].AxisY.IntervalAutoMode == IntervalAutoMode.VariableCount), "Minimum-size charts adapt tick density while retaining readable labels");
-                        Check(charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T("sensor_vl"), "unit", language.T("acceleration_unit")) && charts[0].Series[0].LegendText == "Translated horizontal X axis", "Translated title format, sensor, units and legend update the compact header");
+                        Check(charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(new Settings(root).ChartAxes[0]), "unit", language.T("acceleration_unit")) && charts[0].Series[0].LegendText == "Translated horizontal X axis", "Translated title format, sensor, units and legend update the compact header");
+                        int[] portChartAxes = new Settings(root).ChartAxes;
                         string[] portSensorKeys = { "sensor_vl", "sensor_vr", "sensor_hr", "sensor_hl" };
-                        for (int port = 0; port < portSensorKeys.Length; port++)
-                            Check(charts[port].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T(portSensorKeys[port]), "unit", language.T("acceleration_unit")), "Localized chart title follows the C# port mapping: " + (port + 1));
+                        for (int port = 0; port < portChartAxes.Length; port++)
+                            Check(charts[port].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(portChartAxes[port]), "unit", language.T("acceleration_unit")), "Localized chart title follows its assigned COM axis: " + (port + 1));
                         var chartMode = Descendants(form).Single(c => c.Name == "chartMode");
                         var accelerationMode = Descendants(form).OfType<RadioButton>().Single(c => c.Name == "accelerationMode");
                         var angleMode = Descendants(form).OfType<RadioButton>().Single(c => c.Name == "angleMode");
@@ -572,9 +583,12 @@ namespace AccelerometerTests
                         Check(charts.All(c => c.ChartAreas[0].AxisY.Minimum > -180 && c.ChartAreas[0].AxisY.Maximum < 180), "Acceleration charts return to automatic value-axis scaling");
                         var slider = Descendants(form).OfType<TrackBar>().Single(c => c.Name == "timeWindow");
                         Check(slider.Minimum == 1 && slider.Maximum == 60 && slider.Value == 10, "Time slider contract and default");
-                        var max = Descendants(form).OfType<NumericUpDown>().Single(c => c.Name == "max");
-                        var maxmax = Descendants(form).OfType<NumericUpDown>().Single(c => c.Name == "maxmax");
-                        Check(Descendants(form).Single(c => c.Name == "maxCaption").Text == language.T("max") && Descendants(form).Single(c => c.Name == "maxmaxCaption").Text == language.T("maxmax"), "Threshold captions read edited Language.ini values");
+                        form.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "fileMenu").DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "settingsMenu").PerformClick();
+                        var settingsDialog = form.OwnedForms.Single(c => c.Name == "accelerometerSettings");
+                        Check(!Descendants(form).Any(c => c.Name == "max" || c.Name == "maxmax"), "Threshold fields moved out of the main window");
+                        var max = Descendants(settingsDialog).OfType<NumericUpDown>().Single(c => c.Name == "max");
+                        var maxmax = Descendants(settingsDialog).OfType<NumericUpDown>().Single(c => c.Name == "maxmax");
+                        Check(Descendants(settingsDialog).Single(c => c.Name == "maxCaption").Text == language.T("max") && Descendants(settingsDialog).Single(c => c.Name == "maxmaxCaption").Text == language.T("maxmax"), "Threshold captions read edited Language.ini values");
                         Check(max.Value == 10 && maxmax.Value == 20, "Threshold fields load default configuration");
                         Action checkThresholdLines = () => {
                             string[] names = { "threshold_max_positive", "threshold_max_negative", "threshold_maxmax_positive", "threshold_maxmax_negative" };
@@ -625,8 +639,10 @@ namespace AccelerometerTests
                         checkThresholdLines();
                         Check(charts[1].BackColor == Color.White && charts[2].BackColor == Color.Yellow, "Threshold edits immediately update chart colors");
                         Check(new Settings(root).Max == 15 && new Settings(root).MaxMax == 30, "UI threshold edits are persisted immediately");
-                        using (var reloaded = new MainForm(new Settings(root), language, port => new FakeEsp(), () => new ComRecordingState())) {
-                            Check(Descendants(reloaded).OfType<NumericUpDown>().Single(c => c.Name == "max").Value == 15 && Descendants(reloaded).OfType<NumericUpDown>().Single(c => c.Name == "maxmax").Value == 30, "Newly opened threshold controls load persisted edits");
+                        using (var reloaded = new MainForm(new Settings(root), language, port => new FakeEsp(), () => new ComRecordingState(), () => null)) {
+                            reloaded.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "fileMenu").DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "settingsMenu").PerformClick();
+                            var reloadedDialog = reloaded.OwnedForms.Single(c => c.Name == "accelerometerSettings");
+                            Check(Descendants(reloadedDialog).OfType<NumericUpDown>().Single(c => c.Name == "max").Value == 15 && Descendants(reloadedDialog).OfType<NumericUpDown>().Single(c => c.Name == "maxmax").Value == 30, "Newly opened threshold controls load persisted edits");
                         }
                         max.Value = 10; maxmax.Value = 20;
                         form.ShowSamples(new Sample[0]);
@@ -658,9 +674,9 @@ namespace AccelerometerTests
                         }
                         angleMode.PerformClick();
                         Check(!filteredValues.Enabled && charts.All(c => c.BackColor == Color.White && c.Series.Skip(3).All(s => s.Points.Count == 0)), "Angle view disables acceleration filtering and hides acceleration thresholds");
-                        Check(charts.All(c => c.ChartAreas[0].AxisY.Title == language.T("angle_unit_symbol")) && charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T("sensor_vl"), "unit", language.T("angle_unit")), "Angle charts show localized units on the Y axis and in the title");
-                        for (int port = 0; port < portSensorKeys.Length; port++)
-                            Check(charts[port].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.T(portSensorKeys[port]), "unit", language.T("angle_unit")), "Dynamic angle title retains the C# port mapping: " + (port + 1));
+                        Check(charts.All(c => c.ChartAreas[0].AxisY.Title == language.T("angle_unit_symbol")) && charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(new Settings(root).ChartAxes[0]), "unit", language.T("angle_unit")), "Angle charts show localized units on the Y axis and in the title");
+                        for (int port = 0; port < portChartAxes.Length; port++)
+                            Check(charts[port].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(portChartAxes[port]), "unit", language.T("angle_unit")), "Dynamic angle title follows its assigned COM axis: " + (port + 1));
                         for (int sensor = 0; sensor < 4; sensor++) for (int axis = 0; axis < 3; axis++) {
                             PlotPoint[] rawAngles = ChartData.Reduce(samples, sensor, axis, samples.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[sensor].Width), true, true);
                             Check(rawAngles.Length > 0 && charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(rawAngles.Select(p => p.Y)), "Angle chart displays raw angles without acceleration zeroing or filtering");
@@ -677,7 +693,7 @@ namespace AccelerometerTests
                         }
                         form.Size = angleRenderSize; form.PerformLayout(); Application.DoEvents(); form.ShowSamples(samples);
                         accelerationMode.PerformClick();
-                        Check(filteredValues.Enabled && charts.All(c => c.Series.Skip(3).All(s => s.Points.Count == 2)), "Returning to acceleration view restores its threshold lines and filter control");
+                        Check(filteredValues.Enabled && charts.All(c => c.Series.Skip(3).Take(4).All(s => s.Points.Count == 2)), "Returning to acceleration view restores its threshold lines and filter control");
                         var before = charts[0].Series[0].Points.Select(p => p.YValues[0]).ToArray();
                         zeroing.PerformClick();
                         Check(charts[0].Series[0].Points.Select(p => p.YValues[0]).SequenceEqual(before), "Repeated zeroing uses raw history without accumulating offsets");
@@ -704,7 +720,7 @@ namespace AccelerometerTests
                             var statistics = Descendants(form).OfType<Label>().Single(c => c.Name == "statistics");
                             var status = Descendants(form).OfType<Label>().Single(c => c.Name == "connectionStatus");
                             Check(statistics.Text.Contains(language.T("sensor_vl")) && statistics.Text.Contains("1234567") && statistics.Text.Contains(1.25.ToString("F2")), "Live statistics use localized sensor names and preserve numeric data");
-                            for (int port = 1; port < portSensorKeys.Length; port++)
+                            for (int port = 1; port < portChartAxes.Length; port++)
                                 Check(statistics.Text.IndexOf(language.T(portSensorKeys[port - 1]), StringComparison.Ordinal) < statistics.Text.IndexOf(language.T(portSensorKeys[port]), StringComparison.Ordinal), "Live sensor summary follows localized C# port order: " + (port + 1));
                             Check(status.Text == language.T("receiving") && Descendants(dialog).OfType<Button>().Single(c => c.Name == "connect").Text == language.T("disconnect"), "Live connection state uses edited language keys");
                             foreach (var label in new[] { status, statistics, recordingStatus }) {
@@ -782,7 +798,7 @@ namespace AccelerometerTests
             Check(File.ReadAllText(Path.Combine(root, "INI", "Accelerometer.ini")).Replace("port = COM998", "port =") == original, "Saving COM port preserves other configuration and comments");
             var attempts = new List<string>(); FakeEsp esp = null;
             ComRecordingState comState = new ComRecordingState();
-            using (var form = new MainForm(new Settings(root), new Language(root), port => { attempts.Add(port); esp = new FakeEsp(); return esp; }, () => Interlocked.CompareExchange(ref comState, null, null))) {
+            using (var form = new MainForm(new Settings(root), new Language(root), port => { attempts.Add(port); esp = new FakeEsp(); return esp; }, () => Interlocked.CompareExchange(ref comState, null, null), () => null)) {
                 Exception failure = null;
                 form.StartPosition = FormStartPosition.Manual; form.Location = new Point(-30000, -30000); form.Opacity = 0;
                 form.Shown += (sender, shown) => form.BeginInvoke(new Action(() => {
@@ -881,7 +897,7 @@ namespace AccelerometerTests
                     File.Copy(Path.Combine(args[0], "Accelerometer", "Firmware", resource), Path.Combine(firmware, resource));
                 File.WriteAllText(Path.Combine(root, "INI", "Accelerometer.ini"), Regex.Replace(File.ReadAllText(Path.Combine(args[0], "INI", "Accelerometer.ini")).Replace("sync_interval_s = 30", "sync_interval_s = 5"), @"(?m)^port[ \t]*=[^\r\n]*", "port ="));
                 new Settings(root).SaveThresholds(10, 20);
-                Framing(); Synchronization(); Logging(root); DualLogging(root); SessionZeroedLogging(root); Reduction(); Zeroing(); ThresholdSettings(root); EndToEnd(root); RecordingSynchronization(root); ComRecordingIpc(); ToolWorkflow(root); LanguageGuard(args[0], root); AutomaticConnection(root); Ui(root);
+                Framing(); Synchronization(); Logging(root); DualLogging(root); SessionZeroedLogging(root); Reduction(); Zeroing(); ThresholdSettings(root); EndToEnd(root); RecordingSynchronization(root); ComRecordingIpc(); ToolWorkflow(root); LanguageGuard(args[0], root); AutomaticConnection(root); Positions(root); PositionUi(root); Ui(root);
                 Console.WriteLine("PASS: " + checks + " accelerometer checks; isolated data: " + root); return 0;
             }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 
@@ -15,12 +16,15 @@ namespace SimHub2SimRig.Accelerometer
         {
             public SampleBlock Block;
             public double[][] Offsets;
+            public PositionSample Position;
         }
         readonly BlockingCollection<LogBlock> queue = new BlockingCollection<LogBlock>(256);
         readonly Thread worker;
         readonly StreamWriter writer;
+        StreamWriter positionsWriter;
         Exception failure;
         public readonly string FilePath;
+        public string PositionsFilePath { get { return Path.ChangeExtension(FilePath, ".positions.csv"); } }
         public Exception Failure { get { return Interlocked.CompareExchange(ref failure, null, null); } }
         public CsvLog(string root)
         {
@@ -56,6 +60,11 @@ namespace SimHub2SimRig.Accelerometer
             if (!queue.TryAdd(new LogBlock { Block = block, Offsets = snapshot })) throw new AcquisitionException("log_backlog");
         }
         static string Number(float value) { return value.ToString("R", CultureInfo.InvariantCulture); }
+        public void AddPositions(PositionSample sample)
+        {
+            if (Failure != null) throw new AcquisitionException("log_write_failed", Failure);
+            if (!queue.TryAdd(new LogBlock { Position = sample })) throw new AcquisitionException("log_backlog");
+        }
         static string Zeroed(Sample sample, double[] offsets, int axis)
         { return offsets == null ? "" : ((double)sample.Values[axis] - offsets[axis]).ToString("R", CultureInfo.InvariantCulture); }
         static string FilteredNumber(Sample sample, int axis) { return sample.FilteredValues[axis].ToString("R", CultureInfo.InvariantCulture); }
@@ -70,7 +79,9 @@ namespace SimHub2SimRig.Accelerometer
                 {
                     LogBlock entry;
                     if (queue.TryTake(out entry, 100)) {
+                        if (entry.Position != null) WritePositions(entry.Position);
                         SampleBlock block = entry.Block;
+                        if (block != null)
                         foreach (Sample sample in block.Samples)
                         {
                             double[] offsets = entry.Offsets == null ? null : entry.Offsets[sample.Sensor];
@@ -81,7 +92,7 @@ namespace SimHub2SimRig.Accelerometer
                         }
                     }
                     long now = ClockSync.MonotonicUs;
-                    if (now - flushed >= 1000000) { writer.Flush(); flushed = now; }
+                    if (now - flushed >= 1000000) { writer.Flush(); if (positionsWriter != null) positionsWriter.Flush(); flushed = now; }
                 }
             }
             catch (Exception error) { Interlocked.Exchange(ref failure, error); }
@@ -89,7 +100,18 @@ namespace SimHub2SimRig.Accelerometer
             {
                 try { writer.Dispose(); }
                 catch (Exception error) { Interlocked.Exchange(ref failure, error); }
+                try { if (positionsWriter != null) positionsWriter.Dispose(); }
+                catch (Exception error) { Interlocked.Exchange(ref failure, error); }
             }
+        }
+        void WritePositions(PositionSample sample)
+        {
+            if (positionsWriter == null) {
+                positionsWriter = new StreamWriter(new FileStream(PositionsFilePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true)) { NewLine = "\n" };
+                positionsWriter.WriteLine("TimestampUtc;MonotonicMicroseconds;" + string.Join(";", Enumerable.Range(1, 7).Select(a => "TargetPosition" + a)));
+            }
+            string stamp = ClockSync.Epoch.AddTicks(checked(sample.UtcUs * 10)).ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture);
+            positionsWriter.WriteLine(stamp + ";" + sample.MonotonicUs.ToString(CultureInfo.InvariantCulture) + ";" + string.Join(";", sample.Target.Select(v => v.ToString("R", CultureInfo.InvariantCulture))));
         }
         public static string SensorCode(int sensor) { return new[] { "VL", "VR", "HR", "HL" }[sensor]; }
         public void Dispose()

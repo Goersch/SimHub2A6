@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using SimHub2SimRig.Shared;
 
@@ -13,27 +14,39 @@ namespace SimHub2SimRig.Accelerometer
         public string Port { get; private set; }
         public decimal Max { get; private set; }
         public decimal MaxMax { get; private set; }
+        int[] chartAxes;
+        public int[] ChartAxes { get { return (int[])chartAxes.Clone(); } }
         public const decimal ThresholdLimit = 1000000;
         public readonly int Baud, SyncSeconds, MaxRoundTripMs, WindowSeconds, RefreshMs;
         public void SaveThresholds(decimal max, decimal maxmax)
         {
             if (max < 0 || max > ThresholdLimit || maxmax < 0 || maxmax > ThresholdLimit)
                 throw new AcquisitionException("settings_invalid");
+            SaveUi(new[] { "max", "maxmax" }, new[] { max.ToString(CultureInfo.InvariantCulture), maxmax.ToString(CultureInfo.InvariantCulture) });
+            Max = max; MaxMax = maxmax;
+        }
+        public void SaveChartAxes(int[] axes)
+        {
+            if (axes == null || axes.Length != 4 || axes.Any(a => a < 1 || a > 7) || axes.Distinct().Count() != 4)
+                throw new AcquisitionException("settings_invalid");
+            SaveUi(Enumerable.Range(0, 4).Select(i => "chart_" + CsvLog.SensorCode(i).ToLowerInvariant() + "_axes").ToArray(), axes.Select(a => a.ToString(CultureInfo.InvariantCulture)).ToArray());
+            chartAxes = (int[])axes.Clone();
+        }
+        void SaveUi(string[] keys, string[] values)
+        {
             string path = Path.Combine(Root, "INI", "Accelerometer.ini");
             var lines = new List<string>(File.ReadAllLines(path));
             int start = lines.FindIndex(line => line.Trim().Equals("[ui]", StringComparison.OrdinalIgnoreCase));
             if (start < 0) throw new AcquisitionException("settings_invalid");
             int end = start + 1;
             while (end < lines.Count && !lines[end].TrimStart().StartsWith("[")) end++;
-            string[] keys = { "max", "maxmax" }; decimal[] values = { max, maxmax };
             for (int k = 0; k < keys.Length; k++) {
                 int at = lines.FindIndex(start + 1, end - start - 1, line => Regex.IsMatch(line, @"^\s*" + keys[k] + @"\s*=", RegexOptions.IgnoreCase));
-                string entry = keys[k] + " = " + values[k].ToString(CultureInfo.InvariantCulture);
+                string entry = keys[k] + " = " + values[k];
                 if (at >= 0) lines[at] = entry;
                 else { lines.Insert(end, entry); end++; }
             }
             File.WriteAllLines(path, lines);
-            Max = max; MaxMax = maxmax;
         }
         public void SavePort(string portName)
         {
@@ -67,6 +80,23 @@ namespace SimHub2SimRig.Accelerometer
                 max < 0 || max > ThresholdLimit || maxmax < 0 || maxmax > ThresholdLimit)
                 throw new AcquisitionException("settings_invalid");
             Max = max; MaxMax = maxmax;
+            int[] defaults = { 4, 5, 7, 6 };
+            chartAxes = new int[4];
+            for (int sensor = 0; sensor < 4; sensor++) {
+                string key = "chart_" + CsvLog.SensorCode(sensor).ToLowerInvariant() + "_axes";
+                string value = ini.Has("ui", key) ? ini.Get("ui", key) : defaults[sensor].ToString(CultureInfo.InvariantCulture);
+                var selected = new List<int>();
+                foreach (string part in value.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) {
+                    int axis;
+                    if (!int.TryParse(part.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out axis) || axis < 1 || axis > 7 || selected.Contains(axis))
+                        throw new AcquisitionException("settings_invalid");
+                    selected.Add(axis);
+                }
+                // Accept previous list settings, retaining one unused axis per chart.
+                chartAxes[sensor] = selected.FirstOrDefault(a => !chartAxes.Contains(a));
+                if (chartAxes[sensor] == 0)
+                    chartAxes[sensor] = !chartAxes.Contains(defaults[sensor]) ? defaults[sensor] : Enumerable.Range(1, 7).First(a => !chartAxes.Contains(a));
+            }
             if (Baud < 115200 || Baud > 2000000 || SyncSeconds < 5 || SyncSeconds > 300 || MaxRoundTripMs < 1 || MaxRoundTripMs > 1000 || WindowSeconds < 1 || WindowSeconds > 60 || RefreshMs < 50 || RefreshMs > 1000)
                 throw new AcquisitionException("settings_invalid");
         }
@@ -76,6 +106,19 @@ namespace SimHub2SimRig.Accelerometer
         readonly Ini ini;
         public Language(string root) { ini = new Ini(Path.Combine(root, "INI", "Language.ini")); }
         public string T(string key) { return ini.Get("Accelerometer", key); }
+        public string AxisName(int axis)
+        {
+            switch (axis) {
+                case 1: return T("position_front");
+                case 2: return T("position_center");
+                case 3: return T("position_rear");
+                case 4: return T("position_front_left");
+                case 5: return T("position_front_right");
+                case 6: return T("position_rear_right");
+                case 7: return T("position_rear_left");
+                default: throw new ArgumentOutOfRangeException("axis");
+            }
+        }
         public string F(string key, params object[] pairs)
         {
             return Regex.Replace(T(key), @"\{(?<key>\w+)(?::(?<format>[^}]+))?\}", match => {

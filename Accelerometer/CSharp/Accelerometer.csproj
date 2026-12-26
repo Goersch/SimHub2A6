@@ -20,6 +20,7 @@
     <Compile Include="ClockSync.cs" /><Compile Include="CsvLog.cs" />
     <Compile Include="Session.cs" /><Compile Include="ChartData.cs" />
     <Compile Include="RecordingControl.cs" />
+    <Compile Include="Positions.cs" /><Compile Include="MainForm.Settings.cs" />
     <Compile Include="Transport.cs" />
     <Compile Include="FirmwareTool.cs" />
   </ItemGroup>

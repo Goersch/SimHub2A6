@@ -101,6 +101,8 @@ namespace SimHub2SimRig.Com
         public Reply Handle(Request request)
         {
             // Read-only acquisition observer: never registers as an HMI or takes motion locks.
+            if (request != null && request.Operation == "positions.snapshot")
+                return new Reply { Ok = true, Positions = Recorder.TargetPositions() };
             if (request != null && request.Operation == "recording.status")
                 return new Reply { Ok = true, Status = Recorder.RecordingStatus() };
             if (request != null && request.Operation != "hmi.detach") TouchHmi(request.HmiSession);

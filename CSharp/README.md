@@ -408,6 +408,20 @@ Bewegungszustände. Die Aufzeichnungssynchronisierung erfolgt durch Abfragen
 im Hintergrund, nicht taktsynchron. Einzelheiten stehen in
 [`Accelerometer/README.md`](../Accelerometer/README.md).
 
+`positions.snapshot` liefert zusätzlich `Positions.UtcUs` (UTC-Abfragezeit in
+Mikrosekunden seit Unix-Epoche) und `Positions.Target` (sieben Soll-Positionen in
+mm relativ zum jeweiligen konfigurierten Nullpunkt). Der Accelerometer fragt
+diese schreibgeschützte Operation alle 50 ms auf einem separaten Thread ab.
+Der Endpunkt benötigt weder INIT noch eine HMI-Sitzung und liest einen atomar
+veröffentlichten Speichersnapshot ohne Bewegungs-, Recorder- oder Modbus-Sperre.
+Die sieben Werte stammen aus dem letzten gemeinsam ausgelösten Sollwertstand.
+
+Das Positionsmodell verwendet intern absolute Antriebskoordinaten und startet
+für Sollwert und berechnete Position am jeweiligen `zero_offset_mm`.
+HMI, Positions-Telemetrie und CSV ziehen diesen Offset für die Ausgabe ab.
+Dadurch zeigen sie bereits vor dem ersten Sollwert 0 mm relativ zum Nullpunkt;
+ein Hub-Offset von 70 mm erzeugt beim Start keinen künstlichen Wert von −70 mm.
+
 Ein Bus-Worker serialisiert jeden COM-Port. Unicast-Schreibaufträge verschiedener Busse können parallel laufen. Vor einem Broadcast werden alle bereits eingereihten Transfers abgeschlossen und deren Fehler geprüft. Erst danach werden beide Triggerflanken auf alle Busse verteilt. Wortreihenfolge wird wie zuvor einmal pro Verbindungssitzung über `0x0A06` ermittelt. CRC-Wiederholungen und die bestehende Toleranz für fehlende Schreibantworten bleiben erhalten.
 
 Das Leveling portiert den aktiven Python-Ablauf `leveling4`/`level2`: Medianmessung, feste Referenzachse, dreistufige Korrektur, Filter, Integralanteil, Offsetbegrenzung, unabhängige Verifikation sowie Rücknahme schlechterer Korrekturen. Die früheren, im Programm nicht aufgerufenen alternativen Leveling-Experimente verbleiben in der Python-Referenz.
