@@ -30,7 +30,6 @@ namespace SimHub2SimRig.Accelerometer
         readonly SessionView view = new SessionView();
         volatile bool stopping;
         CsvLog log;
-        double[][] zeroingMeans = new double[4][];
         readonly ConcurrentQueue<bool> recordingCommands = new ConcurrentQueue<bool>();
         uint outgoing, lastIndex, ackNonce;
         readonly ulong[] lastSensorUs = new ulong[4];
@@ -45,10 +44,6 @@ namespace SimHub2SimRig.Accelerometer
             worker = new Thread(ReadLoop) { IsBackground = true, Name = "AccelerometerSerial" };
         }
         public void Start() { lock (gate) view.Running = true; worker.Start(); }
-        public void SetZeroing(double[][] means)
-        {
-            lock (gate) zeroingMeans = means.Select(row => row == null ? null : (double[])row.Clone()).ToArray();
-        }
         public void RecordPositions(PositionSample sample)
         {
             lock (gate) {
@@ -165,7 +160,6 @@ namespace SimHub2SimRig.Accelerometer
                 if (block.BootId != view.Device.BootId) throw new AcquisitionException("device_restarted");
                 if (!streaming || block.Rate != view.Device.Rate || block.Samples.Length > view.Device.BlockSize)
                     throw new AcquisitionException("samples_invalid");
-                double[][] offsets;
                 lock (gate)
                 {
                     foreach (Sample sample in block.Samples)
@@ -185,9 +179,8 @@ namespace SimHub2SimRig.Accelerometer
                     // Four sensors, at most 1000 Hz each; one extra second for UI jitter.
                     while (history.Count > view.Device.Rate * 4 * 61) history.Dequeue();
                     view.DeviceDropped = block.Dropped; view.Streaming = true;
-                    offsets = zeroingMeans;
                 }
-                if (log != null) log.Add(block, offsets);
+                if (log != null) log.Add(block);
                 lastSample = lastPacket = now;
             }
         }

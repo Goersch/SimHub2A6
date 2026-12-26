@@ -42,8 +42,7 @@ raw X/Y/Z and filtered X/Y/Z in m/s², plus X/Y/Z inclination angles in degrees.
 Angles are calculated from each current acceleration vector:
 `atan2(axis, sqrt(other_axis_1² + other_axis_2²))`. They describe the angle
 between each sensor axis and the measured acceleration direction; they are not
-Euler angles and do not provide absolute yaw. Angles are always reported as
-measured and are never zeroed. `channels = 36`,
+Euler angles and do not provide absolute yaw. `channels = 36`,
 `configurationId = 0xAD340003`. The filter is a 2nd-order Butterworth
 low-pass with 10 Hz cutoff at 200 Hz per sensor axis.
 `sensorMask` bit N indicates a detected sensor N. Firmware announces every

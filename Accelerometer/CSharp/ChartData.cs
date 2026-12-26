@@ -11,35 +11,6 @@ namespace SimHub2SimRig.Accelerometer
     }
     public static class ChartData
     {
-        // Raw samples remain untouched so repeated zeroing never accumulates offsets.
-        // Wait for two seconds of history for every sensor present in the snapshot.
-        public static double[][] ZeroingMeans(Sample[] samples, bool filtered = false, bool initialWindow = false)
-        {
-            if (samples.Length == 0) return null;
-            ulong newest = samples.Max(s => s.EspUs);
-            if (newest < 2000000) return null;
-            ulong start = newest - 2000000;
-            var means = new double[4][];
-            foreach (var sensor in samples.GroupBy(s => s.Sensor))
-            {
-                Sample[] recent;
-                if (initialWindow)
-                {
-                    ulong first = sensor.Min(s => s.EspUs);
-                    if (!sensor.Any(s => s.EspUs - first >= 2000000)) return null;
-                    recent = sensor.Where(s => s.EspUs - first < 2000000).ToArray();
-                }
-                else
-                {
-                    if (!sensor.Any(s => s.EspUs <= start)) return null;
-                    recent = sensor.Where(s => s.EspUs >= start).ToArray();
-                }
-                if (recent.Length == 0) return null;
-                means[sensor.Key] = Enumerable.Range(0, 3).Select(axis => recent.Average(s => (double)(filtered ? s.FilteredValues[axis] : s.Values[axis]))).ToArray();
-            }
-            return means;
-        }
-
         // Keep both extrema per time bucket, in chronological order, so a
         // long window does not erase short acceleration peaks.
         public static PlotPoint[] Reduce(Sample[] samples, int sensor, int axis, ulong newest, int seconds, int pixels, bool filtered = false, bool angles = false)

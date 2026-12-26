@@ -37,9 +37,6 @@ export async function testWebLanguage(root) {
     deleting_files:'Localized deleting',delete_summary:'Localized deleted {deleted}, failed {failed}',
     download_archive:'Localized preparing archive',archive_error:'Localized archive failure',
     file_folder:'Localized folder',recordings_folder:'Localized measurements',logs_folder:'Localized runtime logs',
-    zero_collecting:'Localized collecting the first two seconds',
-    record_zeroing:'Localized recording calibration',
-    zero_no_sensors:'Localized no sensors for zeroing',
     axis_x:'Localized X', unit:'Localized acceleration unit', angle_unit:'Localized degree unit', now:'Localized current time label',
     chart_type:'Localized chart values',acceleration:'Localized acceleration',angles:'Localized angles',
     limit_acceleration:'Localized acceleration limit',limit_angle:'Localized angle limit',
@@ -85,7 +82,7 @@ export async function testWebLanguage(root) {
   const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
   const staticLabels=[...html.matchAll(/data-i18n="([^"]+)"/g)].map(m=>{const e=new Element();e.dataset.i18n=m[1];return e});
   let status={sd:'sd_ready',state:'recording',recording:true,path:'/recordings/test.csv',total:1000000,used:1000,lost:3,fifo:4,sensors:15,sensor_detection:false,synced:false,unix_ms:1700000000000};
-  let live={boot_id:1,next:0,gap:false,samples:[],zero_collecting:false,zero_ready:0,zero_offsets:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]};
+  let live={boot_id:1,next:0,gap:false,samples:[]};
   const sandbox={document:{title:'',documentElement:{},getElementById:id=>ids.get(id),querySelectorAll:()=>staticLabels,createElement:tag=>new Element(tag)},
     window:{devicePixelRatio:1,location:{pathname:'/'}},Option:function(text,value){this.text=text;this.value=value},ResizeObserver:class{observe(){}},
     performance:{now:()=>performanceNow},setTimeout:(fn,delay)=>{if(delay===300){settingsTimers.push(fn);return settingsTimers.length}},clearTimeout(){},setInterval:fn=>intervals.push(fn),
@@ -110,7 +107,7 @@ export async function testWebLanguage(root) {
     }};
   const context=vm.createContext(sandbox);vm.runInContext(script,context);
   for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
-  assert(Number.isNaN(vm.runInContext('valueForPlot([0,0,100,9.81,0,0,0,0,0,0],0)',context)));
+  assert.equal(vm.runInContext('valueForPlot([0,0,100,9.81,0,0,0,0,0,0],0)',context),9.81);
   assert(requests.includes('/api/settings'));
   assert(!requests.some(url=>url.startsWith('/api/wifi')));
   assert.equal(ids.get('window').value,'10');
@@ -157,9 +154,9 @@ export async function testWebLanguage(root) {
   assert.match(measurements,/id="axisZ"[^>]*type="checkbox"[^>]*checked/);
   assert.match(measurements,/id="accelerationMode"[^>]*name="chartMode"[^>]*type="radio"/);
   assert.match(measurements,/id="angleMode"[^>]*name="chartMode"[^>]*type="radio"/);
-  assert(!measurements.includes('show_zeroed')&&!measurements.includes('id="zeroed"'));
+  assert(!measurements.includes('zero'));
   assert.match(measurements,/id="pause"[^>]*disabled/);
-  assert.match(measurements,/id="zeroing"[^>]*disabled/);
+  assert(!measurements.includes('id="zeroing"'));
   assert.match(html, /<form id="downloadSelectionForm" action="\/api\/download" method="post" enctype="text\/plain" target="downloadFrame">/);
   for(let i=0;i<4;i++)assert.equal(ids.get('charts').children[i].children[0].textContent,replacement.port_title.replace('{number}',String(i+1)));
   assert.equal(ids.get('state').textContent,'State Recording active /recordings/test.csv 1111');
@@ -179,13 +176,8 @@ export async function testWebLanguage(root) {
   assert.equal(detectButton.textContent,replacement.detect_accelerometers);
   assert.equal(ids.get('loss').textContent,'Loss 3 4 0');
   assert.equal(ids.get('start').disabled,false);
-  await ids.get('zeroing').onclick();
-  assert(commands.some(url=>url==='/api/command?do=zero'));
-  live={...live,zero_collecting:true};await vm.runInContext('pollLive()',context);
-  assert.equal(ids.get('zeroing').disabled,true);
-  live={...live,next:1,samples:[[0,0,10000000,11*0.038245935,0,0,0,12.5,-45,90]],zero_collecting:false,zero_ready:1,zero_offsets:[[10.5,0,0],[0,0,0],[0,0,0],[0,0,0]]};
+  live={...live,next:1,samples:[[0,0,10000000,11*0.038245935,0,0,0,12.5,-45,90]]};
   await vm.runInContext('pollLive()',context);
-  assert.equal(ids.get('zeroing').disabled,false);
   ids.get('angleMode').checked=true;ids.get('angleMode').onchange();
   assert.equal(vm.runInContext('valueForPlot(histories[0][0],0)',context),12.5);
   assert.equal(vm.runInContext('valueForPlot(histories[0][0],1)',context),-45);
@@ -193,18 +185,9 @@ export async function testWebLanguage(root) {
   assert.equal(ids.get('limitLabel').textContent,replacement.limit_angle);
   assert(drawLabels.includes(replacement.angle_unit));
   ids.get('accelerationMode').checked=true;ids.get('accelerationMode').onchange();
-  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-0.5*0.038245935)<1e-12);
-  const calibratedLive=live;
-  live={...live,boot_id:2,next:1,zero_ready:0,zero_collecting:true,samples:[[0,0,100,9.81,0,0,0,0,0,0]]};
-  await vm.runInContext('pollLive()',context);
-  assert.equal(vm.runInContext('histories[0].length',context),1);
-  assert.equal(vm.runInContext('latest',context),100);
-  assert(Number.isNaN(vm.runInContext('valueForPlot(histories[0][0],0)',context)));
-  live={...calibratedLive,boot_id:2};await vm.runInContext('pollLive()',context);
+  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-11*0.038245935)<1e-12);
   assert.equal(ids.get('limitLabel').textContent,replacement.limit_acceleration);
   assert.equal(ids.get('error').textContent,'');
-  status={...readyStatus,state:'record_zeroing'};await vm.runInContext('pollStatus()',context);
-  status={...readyStatus,state:'record_zero_incomplete',recording:false};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('start').disabled,false);
   status={mounting:true};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('sd').textContent,replacement.sd_mounting);
@@ -219,23 +202,16 @@ export async function testWebLanguage(root) {
     status={...readyStatus,recording:false,sensors};await vm.runInContext('pollStatus()',context);
     assert.equal(ids.get('start').disabled,sensors===0);
     assert.equal(ids.get('pause').disabled,sensors===0);
-    assert.equal(ids.get('zeroing').disabled,sensors===0);
     await vm.runInContext('pollLive()',context);
     assert.equal(ids.get('pause').disabled,sensors===0);
-    assert.equal(ids.get('zeroing').disabled,sensors===0);
   }
-  live={...live,zero_collecting:true};await vm.runInContext('pollLive()',context);
-  assert.equal(ids.get('zeroing').disabled,true);
   assert.equal(ids.get('pause').disabled,false);
-  live={...live,zero_collecting:false};await vm.runInContext('pollLive()',context);
-  assert.equal(ids.get('zeroing').disabled,false);
   ids.get('pause').onclick();
   status={...readyStatus,sensors:0};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('pause').disabled,true);
   assert.equal(ids.get('pause').textContent,replacement.resume);
   status={...readyStatus,sensors:4};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('pause').disabled,false);
-  assert.equal(ids.get('zeroing').disabled,false);
   assert.equal(ids.get('pause').textContent,replacement.resume);
   ids.get('pause').onclick();
   status={...readyStatus,recording:false,sd:'sd_missing'};await vm.runInContext('pollStatus()',context);

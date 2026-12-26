@@ -43,16 +43,11 @@ namespace SimHub2SimRig.Accelerometer
     // Manual commands override the current COM segment until the next COM transition.
     public sealed class RecordingControl
     {
-        readonly Func<Sample[], bool> zeroBeforeComStart;
         string remote;
         Session current;
         bool pending, owned;
         public bool WaitingForComStart { get { return pending; } }
-        public RecordingControl(Func<Sample[], bool> zeroBeforeComStart)
-        {
-            if (zeroBeforeComStart == null) throw new ArgumentNullException("zeroBeforeComStart");
-            this.zeroBeforeComStart = zeroBeforeComStart;
-        }
+        public RecordingControl() { }
         public void Toggle(Session session)
         {
             pending = owned = false;
@@ -79,7 +74,7 @@ namespace SimHub2SimRig.Accelerometer
             if (current != session) { current = session; owned = false; pending = state.Recording; }
             if (pending && session != null) {
                 SessionView view = session.Snapshot();
-                if (view.Running && view.Streaming && zeroBeforeComStart(view.Samples) && session.SetRecording(true)) {
+                if (view.Running && view.Streaming && session.SetRecording(true)) {
                     pending = false; owned = true;
                 }
             }

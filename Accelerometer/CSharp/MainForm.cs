@@ -19,7 +19,6 @@ namespace SimHub2SimRig.Accelerometer
         readonly Button connect = new Button { Name = "connect", AutoSize = true };
         readonly Button refresh = new Button { Name = "refreshPorts", AutoSize = true };
         readonly Button firmware = new Button { Name = "uploadFirmware", AutoSize = true };
-        readonly Button zeroing = new Button { Name = "zeroing", AutoSize = true };
         readonly Button recording = new Button { Name = "recording", AutoSize = true };
         readonly Label recordingStatus = new Label { Name = "recordingStatus", AutoSize = true, MaximumSize = new Size(1600, 0) };
         readonly RecordingControl recordingControl;
@@ -27,13 +26,12 @@ namespace SimHub2SimRig.Accelerometer
         readonly PositionMonitor positionMonitor;
         readonly RadioButton positionMode = new RadioButton { Name = "positionMode", AutoSize = true, Visible = false };
         readonly CheckBox[] visibleAxes = new CheckBox[3];
-        readonly NumericUpDown max = new NumericUpDown { Name = "max", Width = 100, DecimalPlaces = 3, Maximum = Settings.ThresholdLimit };
-        readonly NumericUpDown maxmax = new NumericUpDown { Name = "maxmax", Width = 100, DecimalPlaces = 3, Maximum = Settings.ThresholdLimit };
+        readonly NumericUpDown max = new NumericUpDown { Name = "max", Width = 100, DecimalPlaces = 0, Maximum = Settings.ThresholdLimit };
+        readonly NumericUpDown maxmax = new NumericUpDown { Name = "maxmax", Width = 100, DecimalPlaces = 0, Maximum = Settings.ThresholdLimit };
         readonly CheckBox filtered = new CheckBox { Name = "useFilteredValues", AutoSize = true };
         readonly RadioButton accelerationMode = new RadioButton { Name = "accelerationMode", AutoSize = true, Checked = true };
         readonly RadioButton angleMode = new RadioButton { Name = "angleMode", AutoSize = true };
         bool updatingThresholds;
-        double[][] zeroingMeans = new double[4][];
         Sample[] displayedSamples = new Sample[0];
         readonly TextBox cli = new TextBox { Name = "arduinoCli", Width = 310 };
         readonly TextBox board = new TextBox { Name = "boardFqbn", Width = 420 };
@@ -68,7 +66,7 @@ namespace SimHub2SimRig.Accelerometer
             accelerationMode.Text = language.T("acceleration");
             angleMode.Text = language.T("angles");
             positionMode.Text = language.T("positions");
-            recordingControl = new RecordingControl(TryZeroSamples);
+            recordingControl = new RecordingControl();
             Name = "accelerometerMain"; Text = language.T("title"); Font = new Font("Segoe UI", 9);
             Size = new Size(1360, 960); MinimumSize = new Size(960, 760); StartPosition = FormStartPosition.CenterScreen;
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
@@ -94,7 +92,6 @@ namespace SimHub2SimRig.Accelerometer
             MainMenuStrip = menu; Controls.Add(menu);
             var time = Flow(); window.Value = settings.WindowSeconds;
             time.Controls.Add(LabelFor("window", window)); time.Controls.Add(window); time.Controls.Add(windowText); layout.Controls.Add(time, 0, 0);
-            zeroing.Text = language.T("zeroing"); time.Controls.Add(zeroing);
             time.Controls.Add(recording);
             recording.Click += (s, e) => { recordingControl.Toggle(session); RefreshView(); };
             time.Controls.Add(filtered);
@@ -108,10 +105,6 @@ namespace SimHub2SimRig.Accelerometer
                 visibleAxes[axis] = selection; time.Controls.Add(selection);
                 selection.CheckedChanged += (s, e) => ShowSamples(displayedSamples);
             }
-            zeroing.Click += (s, e) => {
-                Sample[] samples = session == null ? displayedSamples : session.Snapshot().Samples;
-                if (TryZeroSamples(samples)) ShowSamples(samples);
-            };
             layout.Controls.Add(status, 0, 1); layout.Controls.Add(statistics, 0, 2);
             layout.Controls.Add(recordingStatus, 0, 3);
             var grid = new TableLayoutPanel { Name = "sensorCharts", Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
@@ -129,8 +122,7 @@ namespace SimHub2SimRig.Accelerometer
             angleMode.CheckedChanged += (s, e) => { if (angleMode.Checked) UpdateChartMode(); };
             positionMode.CheckedChanged += (s, e) => { if (positionMode.Checked) UpdateChartMode(); };
             filtered.CheckedChanged += (s, e) => {
-                if (TryZeroSamples(displayedSamples)) ShowSamples(displayedSamples);
-                else RefreshView();
+                ShowSamples(displayedSamples);
             };
             timer.Interval = settings.RefreshMs; timer.Tick += (s, e) => RefreshView();
             reconnectTimer.Tick += (s, e) => TryReconnect();
@@ -144,13 +136,6 @@ namespace SimHub2SimRig.Accelerometer
             RefreshPorts(); RefreshView(); timer.Start();
         }
         FlowLayoutPanel Flow() { return new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 0, 0, 4) }; }
-        bool TryZeroSamples(Sample[] samples)
-        {
-            double[][] means = ChartData.ZeroingMeans(samples, filtered.Checked);
-            if (means == null) return false;
-            if (session != null) session.SetZeroing(means);
-            zeroingMeans = means; return true;
-        }
         Label LabelFor(string key, Control control) { return new Label { Name = control.Name + "Caption", Text = language.T(key), AutoSize = true, Padding = new Padding(0, 7, 0, 0) }; }
         void SaveThresholds()
         {
@@ -247,7 +232,6 @@ namespace SimHub2SimRig.Accelerometer
         void StartConnection(string portName)
         {
             if (session != null) { session.Dispose(); session = null; }
-            zeroingMeans = new double[4][];
             session = new Session(settings, transportFactory(portName)); operationStatus = null; session.Start();
             // Every attempt, including a manual connection, starts a fresh retry interval.
             reconnectTimer.Stop(); reconnectTimer.Start();
@@ -288,21 +272,12 @@ namespace SimHub2SimRig.Accelerometer
         public void ShowSamples(Sample[] samples)
         {
             displayedSamples = samples;
-            if (positionMode.Checked) { zeroing.Enabled = false; ShowPositionCharts(); return; }
-            if (samples.Any(sample => zeroingMeans[sample.Sensor] == null))
-            {
-                double[][] means = ChartData.ZeroingMeans(samples, filtered.Checked, true);
-                if (means != null)
-                {
-                    for (int sensor = 0; sensor < 4; sensor++)
-                        if (zeroingMeans[sensor] == null) zeroingMeans[sensor] = means[sensor];
-                    if (session != null) session.SetZeroing(zeroingMeans);
-                }
-            }
-            zeroing.Enabled = !busy && !disconnecting && ChartData.ZeroingMeans(samples, filtered.Checked) != null;
+            if (positionMode.Checked) { ShowPositionCharts(); return; }
             bool angles = angleMode.Checked;
             ulong newest = samples.Length == 0 ? 0 : samples.Max(s => s.EspUs);
-            double[] thresholds = { (double)max.Value, -(double)max.Value, (double)maxmax.Value, -(double)maxmax.Value };
+            // Samples and chart axes remain in m/s²; settings are whole mm/s².
+            double warning = (double)max.Value / 1000.0, alarm = (double)maxmax.Value / 1000.0;
+            double[] thresholds = { warning, -warning, alarm, -alarm };
             for (int sensor = 0; sensor < 4; sensor++)
             {
                 Chart chart = charts[sensor]; chart.ChartAreas[0].AxisX.Minimum = -window.Value; chart.ChartAreas[0].AxisX.Maximum = 0; chart.ChartAreas[0].AxisX.Interval = Math.Max(0.2, window.Value / 5.0);
@@ -321,23 +296,21 @@ namespace SimHub2SimRig.Accelerometer
                 chart.Titles["sensorTitle"].Text = language.F("sensor_chart_title", "sensor", language.AxisName(settings.ChartAxes[sensor]), "unit", language.T(angles ? "angle_unit" : "acceleration_unit"));
                 chart.ChartAreas[0].AxisY.Title = language.T(angles ? "angle_unit_symbol" : "acceleration_unit_symbol");
                 LayoutChartHeader(chart);
-                bool ready = angles || zeroingMeans[sensor] != null;
+                bool ready = samples.Any(sample => sample.Sensor == sensor);
                 Sample latest = ready ? samples.Where(s => s.Sensor == sensor).OrderByDescending(s => s.EspUs).FirstOrDefault() : null;
                 double peak = latest == null ? 0 : Enumerable.Range(0, 3).Max(axis =>
                     angles
                         ? Math.Abs(latest.Angles[axis])
-                        : Math.Abs((filtered.Checked ? latest.FilteredValues[axis] : latest.Values[axis]) -
-                            (zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis])));
-                Color background = !angles && peak > (double)maxmax.Value ? Color.Orange : !angles && peak > (double)max.Value ? Color.Yellow : Color.White;
+                        : Math.Abs(filtered.Checked ? latest.FilteredValues[axis] : latest.Values[axis]));
+                Color background = !angles && peak > alarm ? Color.Orange : !angles && peak > warning ? Color.Yellow : Color.White;
                 chart.BackColor = chart.ChartAreas[0].BackColor = chart.Legends[0].BackColor = background;
                 for (int axis = 0; axis < 3; axis++)
                 {
                     Series series = chart.Series[axis]; series.Points.Clear();
                     series.Enabled = series.IsVisibleInLegend = visibleAxes[axis].Checked;
-                    double mean = zeroingMeans[sensor] == null ? 0 : zeroingMeans[sensor][axis];
                     if (ready)
                         foreach (PlotPoint point in ChartData.Reduce(samples, sensor, axis, newest, window.Value, Math.Max(100, chart.Width), filtered.Checked, angles))
-                            series.Points.Add(new DataPoint(point.X, angles ? point.Y : point.Y - mean) { IsEmpty = point.Gap });
+                            series.Points.Add(new DataPoint(point.X, point.Y) { IsEmpty = point.Gap });
                 }
                 for (int axis = 1; axis <= 7; axis++) {
                     Series series = chart.Series["position_" + axis]; series.Points.Clear(); series.Enabled = series.IsVisibleInLegend = false;
@@ -403,7 +376,7 @@ namespace SimHub2SimRig.Accelerometer
             bool requested = view != null && view.RecordingRequested;
             recording.Text = language.T(requested ? "recording_stop" : "recording_start");
             recording.Enabled = running && view.Streaming && !busy && !disconnecting;
-            recordingStatus.Text = language.F("recording_summary", "state", language.T(recordingControl.WaitingForComStart ? "recording_zeroing" : view != null && view.Recording ? "recording_active" : requested ? "recording_starting" : "recording_idle"), "sync", language.T(comRecording.State.Available ? "com_available" : "com_unavailable"), "file", view == null || view.FilePath == null ? language.T("no_recording_file") : view.FilePath);
+            recordingStatus.Text = language.F("recording_summary", "state", language.T(recordingControl.WaitingForComStart ? "recording_waiting" : view != null && view.Recording ? "recording_active" : requested ? "recording_starting" : "recording_idle"), "sync", language.T(comRecording.State.Available ? "com_available" : "com_unavailable"), "file", view == null || view.FilePath == null ? language.T("no_recording_file") : view.FilePath);
             connect.Text = language.T(running ? "disconnect" : "connect");
             ports.Enabled = refresh.Enabled = !running && !busy && !disconnecting;
             connect.Enabled = !busy && !disconnecting; firmware.Enabled = !busy && !disconnecting;

@@ -1,3 +1,9 @@
+#include <time.h>
+#if defined(_MSC_VER)
+static tm* gmtime_r(const time_t* value, tm* result) {
+  return gmtime_s(result, value) == 0 ? result : nullptr;
+}
+#endif
 #include "../Accelerometer/LoggerFormat.h"
 #include <assert.h>
 #include <limits.h>
@@ -23,11 +29,11 @@ int main() {
   assert(n && text[n - 1] == '\n');
   std::string expected = ",,1000,-32768,32767,0,-32768,32767,-1,-32768,32767,-2,-32768,32767,-3";
   for (unsigned i = 0; i < 4; ++i) expected += ",0.000000000,0.000000000,0.000000000";
-  expected += ",1000,0,1125,2,1250,4,1375,6,123,32" + std::string(24, ',');
+  expected += ",1000,0,1125,2,1250,4,1375,6,123,32";
   for (unsigned i = 0; i < 4; ++i) expected += ",0.000000000,0.000000000,0.000000000";
   expected += "\n";
   assert(std::string(text, n) == expected);
-  n = row(text, sizeof(text), samples, 9999000, 123, 32, 15, nullptr, 1767323045123000LL);
+  n = row(text, sizeof(text), samples, 9999000, 123, 32, 15, 1767323045123000LL);
   assert(std::string(text, n).find("02.01.2026,03:04:05:124,1000,") == 0);
   char tiny[12]; assert(!row(tiny, sizeof(tiny), samples, 9999000, 0, 0));
   // Large monotonic timestamps retain their integer microseconds exactly.
@@ -79,7 +85,7 @@ int main() {
           expectedRow += mask & (1 << port) ? ",0.000000000,0.000000000,0.000000000" : ",,,";
         for (unsigned port = 0; port < 4; ++port)
           expectedRow += mask & (1 << port) ? "," + std::to_string(1000 + tick * 5000) + ",2" : ",,";
-        expectedRow += ",7,8" + std::string(24, ',');
+        expectedRow += ",7,8";
         for (unsigned port = 0; port < 4; ++port)
           expectedRow += mask & (1 << port) ? ",0.000000000,0.000000000,0.000000000" : ",,,";
         expectedRow += "\n";
@@ -97,14 +103,13 @@ int main() {
   assembler.configure(8); sample.sensor = 3;
   assert(assembler.push(sample, frame, discarded));
   assert(assembler.clear() == 0);
-  Zeroing::Snapshot zero;
-  zero.readyMask = 15;
   for (unsigned s = 0; s < 4; ++s) {
     samples[s] = {}; samples[s].sensor = uint8_t(s); samples[s].us = 10000000 + 125 * s;
     samples[s].raw[0] = 11; samples[s].raw[1] = INT16_MAX; samples[s].raw[2] = INT16_MIN;
-    zero.offsets[s][0] = 10.5; zero.offsets[s][1] = INT16_MIN; zero.offsets[s][2] = INT16_MAX;
+    samples[s].filtered[0] = 1.5f; samples[s].filtered[1] = -2.5f; samples[s].filtered[2] = 9.80665f;
+    samples[s].angles[0] = 12.5f; samples[s].angles[1] = -45.0f; samples[s].angles[2] = 90.0f;
   }
-  n = row(text, sizeof(text), samples, 9999000, 0, 0, 15, &zero);
+  n = row(text, sizeof(text), samples, 9999000, 0, 0);
   assert(n && samples[0].raw[0] == 11);
   auto fields = [](const std::string& line) {
     std::vector<std::string> result;
@@ -113,20 +118,8 @@ int main() {
     return result;
   };
   auto values = fields(std::string(text, n));
-  assert(values.size() == 73 && values[3] == "11" && values[4] == "32767");
-  for (unsigned s = 0; s < 4; ++s) {
-    assert(std::abs(std::stod(values[37 + 3 * s]) - 0.5 * Zeroing::Scale) < 1e-9);
-    assert(std::abs(std::stod(values[38 + 3 * s]) - 65535 * Zeroing::Scale) < 1e-9);
-    assert(std::abs(std::stod(values[39 + 3 * s]) + 65535 * Zeroing::Scale) < 1e-9);
-  }
-  n = row(text, sizeof(text), samples, 9999000, 0, 0, 8, &zero);
-  values = fields(std::string(text, n));
-  assert(values.size() == 73 && values[37].empty() && !values[46].empty());
-  zero.readyMask = 0;
-  n = row(text, sizeof(text), samples, 9999000, 0, 0, 8, &zero);
-  values = fields(std::string(text, n));
-  for (unsigned i = 37; i < 61; ++i) assert(values[i].empty());
-  for (unsigned i = 61; i < 70; ++i) assert(values[i].empty());
-  assert(values[70] == "0.000000000" && values[72] == "0.000000000");
+  assert(values.size() == 49 && values[3] == "11" && values[4] == "32767");
+  assert(values[15] == "1.500000000" && values[16] == "-2.500000000" && values[17] == "9.806650162");
+  assert(values[37] == "12.500000000" && values[38] == "-45.000000000" && values[39] == "90.000000000");
   puts("Logger format tests passed");
 }

@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
-#include "Zeroing.h"
 
 namespace LoggerFormat {
 constexpr uint64_t SplitBytes = 2ULL * 1024 * 1024 * 1024;
@@ -73,7 +72,7 @@ inline bool validArchiveName(const char* name) {
   return true;
 }
 inline bool validRecordingName(const char* name) { return validName(name) || validArchiveName(name); }
-inline size_t row(char* out, size_t capacity, const Sample samples[4], uint64_t origin, uint32_t lost, uint32_t overruns, uint8_t activeMask = 15, const Zeroing::Snapshot* zero = nullptr, int64_t startUnixUs = 0) {
+inline size_t row(char* out, size_t capacity, const Sample samples[4], uint64_t origin, uint32_t lost, uint32_t overruns, uint8_t activeMask = 15, int64_t startUnixUs = 0) {
   activeMask &= 15;
   if (!activeMask) return 0;
   unsigned first = 0; while (!(activeMask & (1 << first))) ++first;
@@ -115,26 +114,6 @@ inline size_t row(char* out, size_t capacity, const Sample samples[4], uint64_t 
   int n = snprintf(out + used, capacity - used, ",%lu,%lu", (unsigned long)lost, (unsigned long)overruns);
   if (n < 0) return 0;
   used += n;
-  for (int s = 0; s < 4 && used >= 0 && size_t(used) < capacity; ++s) {
-    n = zero && (activeMask & zero->readyMask & (1 << s))
-      ? snprintf(out + used, capacity - used, ",%.9f,%.9f,%.9f",
-          (samples[s].raw[0] - zero->offsets[s][0]) * Zeroing::Scale,
-          (samples[s].raw[1] - zero->offsets[s][1]) * Zeroing::Scale,
-          (samples[s].raw[2] - zero->offsets[s][2]) * Zeroing::Scale)
-      : snprintf(out + used, capacity - used, ",,,");
-    if (n < 0) return 0;
-    used += n;
-  }
-  for (int s = 0; s < 4 && used >= 0 && size_t(used) < capacity; ++s) {
-    n = zero && (activeMask & zero->readyMask & (1 << s))
-      ? snprintf(out + used, capacity - used, ",%.9f,%.9f,%.9f",
-          double(samples[s].filtered[0]) - zero->offsets[s][0] * Zeroing::Scale,
-          double(samples[s].filtered[1]) - zero->offsets[s][1] * Zeroing::Scale,
-          double(samples[s].filtered[2]) - zero->offsets[s][2] * Zeroing::Scale)
-      : snprintf(out + used, capacity - used, ",,,");
-    if (n < 0) return 0;
-    used += n;
-  }
   for (int s = 0; s < 4 && used >= 0 && size_t(used) < capacity; ++s) {
     n = activeMask & (1 << s)
       ? snprintf(out + used, capacity - used, ",%.9f,%.9f,%.9f",

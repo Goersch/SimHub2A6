@@ -35,8 +35,6 @@ namespace Autonomous {
 namespace {
 using LoggerFormat::Sample;
 constexpr size_t HistorySize = 512, QueueSize = 2048, BlockSize = 8192;
-static_assert(QueueSize >= 4 * SAMPLE_RATE_HZ * Zeroing::WindowUs / 1000000 + 4 * 32,
-              "Recording queue must hold two seconds plus one FIFO burst per sensor.");
 SPIClass sdSpi(HSPI);
 SemaphoreHandle_t disk;
 QueueHandle_t queue;
@@ -47,9 +45,6 @@ uint32_t sequence = 0, bootId;
 uint8_t sensorMask = 0;
 uint64_t hostUntil = 0;
 bool synchronized = false;
-Zeroing::Session zeroing;
-Zeroing::Snapshot recordZero;
-std::atomic<bool> displayZeroRequested(false);
 std::atomic<bool> accepting(false), startRequested(false), stopRequested(false), remountRequested(false);
 std::atomic<bool> sensorDetectionRequested(false), sensorDetectionActive(false);
 std::atomic<bool> mounting(true);
@@ -425,17 +420,6 @@ bool closeRecording() {
   }
   return closed;
 }
-bool writeZeroMetadata() {
-  if (!recordZero.readyMask) return true;
-  char line[256];
-  for (unsigned s = 0; s < 4; ++s) if (recordZero.readyMask & (1 << s)) {
-    int n = snprintf(line, sizeof(line), "# zero_mean_lsb_port_%u=%.12f,%.12f,%.12f\n", s + 1,
-      recordZero.offsets[s][0], recordZero.offsets[s][1], recordZero.offsets[s][2]);
-    if (n <= 0 || size_t(n) >= sizeof(line) || fwrite(line, 1, n, recording) != size_t(n)) { fail(); return false; }
-    recordingBytes += n;
-  }
-  return true;
-}
 bool openPart() {
   // Never append to an existing file, even after reset or a clock adjustment.
   do {
@@ -443,16 +427,15 @@ bool openPart() {
   } while (SD.exists(currentPath));
   recording = fopen(("/sd" + currentPath).c_str(), "wb"); recordingBytes = 0;
   if (!recording) { fail(); return false; }
-  char header[2560];
+  char header[1600];
   int n = snprintf(header, sizeof(header),
-    "# magic=ACC4_RAW_CSV_V4\n# start_unix_us=%lld\n# clock_synchronized=%u\n"
+    "# magic=ACC4_RAW_CSV_V5\n# start_unix_us=%lld\n# clock_synchronized=%u\n"
     "# boot_id=%08lx\n# part=%u\n# sensors=4\n# axes=3\n# sensor_order=Port1,Port2,Port3,Port4\n"
     "# active_sensor_mask=%u\n# missing_sensor_values=empty\n"
     "# sample_rate_hz=%u\n# range_g=16\n# scale_g_per_lsb=0.0039\n# scale_m_s2_per_lsb=%.9f\n"
     "# unit=int16_lsb\n# filtered_unit=m_s2\n# filtered_definition=2nd_order_Butterworth_low_pass_10Hz_200Hz\n"
-    "# angle_unit=degrees\n# angle_definition=atan2(axis,sqrt(other_axes_squared_sum))_from_raw_acceleration\n# angle_zeroing=none\n"
+    "# angle_unit=degrees\n# angle_definition=atan2(axis,sqrt(other_axes_squared_sum))_from_raw_acceleration\n"
     "# relative_origin_esp_us=%llu\n"
-    "# zeroed_unit=m_s2\n# zeroing_window_us=2000000\n# zeroing_reference=recording_start_per_sensor\n# unavailable_zeroed_values=empty\n"
     "# flags=bit1:fifo_overrun;bit2:timestamp_estimated\n"
     "# grouping=independent_sensor_fifos;see_per_sensor_timestamps\n"
     "# calendar_time=UTC;date=DD.MM.YYYY;time=HH:MM:SS:fff;unsynchronized=empty\n"
@@ -460,19 +443,13 @@ bool openPart() {
     "Port1_X_filtered_m_s2,Port1_Y_filtered_m_s2,Port1_Z_filtered_m_s2,Port2_X_filtered_m_s2,Port2_Y_filtered_m_s2,Port2_Z_filtered_m_s2,"
     "Port3_X_filtered_m_s2,Port3_Y_filtered_m_s2,Port3_Z_filtered_m_s2,Port4_X_filtered_m_s2,Port4_Y_filtered_m_s2,Port4_Z_filtered_m_s2,"
     "Port1_us,Port1_flags,Port2_us,Port2_flags,Port3_us,Port3_flags,Port4_us,Port4_flags,lost_samples,fifo_flagged_samples,"
-    "Port1_X_zeroed_m_s2,Port1_Y_zeroed_m_s2,Port1_Z_zeroed_m_s2,Port2_X_zeroed_m_s2,Port2_Y_zeroed_m_s2,Port2_Z_zeroed_m_s2,"
-    "Port3_X_zeroed_m_s2,Port3_Y_zeroed_m_s2,Port3_Z_zeroed_m_s2,Port4_X_zeroed_m_s2,Port4_Y_zeroed_m_s2,Port4_Z_zeroed_m_s2,"
-    "Port1_X_filtered_zeroed_m_s2,Port1_Y_filtered_zeroed_m_s2,Port1_Z_filtered_zeroed_m_s2,"
-    "Port2_X_filtered_zeroed_m_s2,Port2_Y_filtered_zeroed_m_s2,Port2_Z_filtered_zeroed_m_s2,"
-    "Port3_X_filtered_zeroed_m_s2,Port3_Y_filtered_zeroed_m_s2,Port3_Z_filtered_zeroed_m_s2,"
-    "Port4_X_filtered_zeroed_m_s2,Port4_Y_filtered_zeroed_m_s2,Port4_Z_filtered_zeroed_m_s2,"
     "Port1_X_angle_deg,Port1_Y_angle_deg,Port1_Z_angle_deg,Port2_X_angle_deg,Port2_Y_angle_deg,Port2_Z_angle_deg,"
     "Port3_X_angle_deg,Port3_Y_angle_deg,Port3_Z_angle_deg,Port4_X_angle_deg,Port4_Y_angle_deg,Port4_Z_angle_deg\n",
     (long long)startUtc, startUtc != 0, (unsigned long)bootId, part - 1, unsigned(assembler.activeMask), SAMPLE_RATE_HZ,
     double(ACCELERATION_SCALE), (unsigned long long)origin);
   if (n <= 0 || size_t(n) >= sizeof(header) || fwrite(header, 1, n, recording) != size_t(n)) { fail(); return false; }
   recordingBytes += n;
-  return writeZeroMetadata() && flushRecording();
+  return flushRecording();
 }
 void start() {
   if (recording || hostPresent()) return;
@@ -480,7 +457,6 @@ void start() {
   if (strcmp(sdState, "sd_ready") || !active) { recordState = !active ? "sensors_missing" : "record_error"; return; }
   xQueueReset(queue); buffered = 0;
   assembler.configure(active); lost = 0; fifoFlagged = 0;
-  recordZero = {};
   origin = esp_timer_get_time(); startUtc = clockReady() ? utcNow() : 0;
   char name[96];
   if (startUtc) {
@@ -489,10 +465,7 @@ void start() {
   } else snprintf(name, sizeof(name), "unsynced_%08lx_%llu", (unsigned long)bootId, (unsigned long long)origin);
   baseName = String(name) + "_s" + String(++sessionNumber); part = 0;
   if (openPart()) {
-    portENTER_CRITICAL(&mux);
-    zeroing.startRecording(active, origin); accepting = true;
-    portEXIT_CRITICAL(&mux);
-    recordState = "record_zeroing";
+    accepting = true; recordState = "recording";
     runtimeLogRecord("event=record_start path=%s sensors=%02x unix_us=%lld\n",
       currentPath.c_str(), active, (long long)startUtc);
   }
@@ -502,7 +475,7 @@ void consume(const Sample& s) {
   Sample row[4]; uint32_t discarded = 0;
   bool complete = assembler.push(s, row, discarded); lost += discarded;
   if (!complete) return;
-  char line[1536]; size_t n = LoggerFormat::row(line, sizeof(line), row, origin, lost, fifoFlagged, assembler.activeMask, &recordZero, startUtc);
+  char line[1536]; size_t n = LoggerFormat::row(line, sizeof(line), row, origin, lost, fifoFlagged, assembler.activeMask, startUtc);
   if (!n) { lost += assembler.sensorCount(); return; }
   if (LoggerFormat::needsSplit(recordingBytes, buffered, n)) {
     if (!writeBuffered()) return;
@@ -513,23 +486,11 @@ void consume(const Sample& s) {
   if (buffered + n > BlockSize && !writeBuffered()) return;
   memcpy(writeBlock + buffered, line, n); buffered += n;
 }
-void completeZeroing() {
-  if (!recording || strcmp(recordState, "record_zeroing")) return;
-  portENTER_CRITICAL(&mux); Zeroing::Snapshot current = zeroing.calibration.snapshot(); portEXIT_CRITICAL(&mux);
-  if ((current.readyMask & assembler.activeMask) != assembler.activeMask) return;
-  recordZero = current;
-  if (!writeZeroMetadata()) return;
-  portENTER_CRITICAL(&mux); zeroing.publish(current); portEXIT_CRITICAL(&mux);
-  recordState = "recording";
-}
 void finish() {
   accepting = false;
-  portENTER_CRITICAL(&mux); zeroing.stop(); portEXIT_CRITICAL(&mux);
-  completeZeroing();
-  bool incomplete = !strcmp(recordState, "record_zeroing");
   // Producer never waits for this drain. Samples arriving after stop are live-only.
   Sample s;
-  while (recording && (!strcmp(recordState, "recording") || !strcmp(recordState, "record_zeroing")) && xQueueReceive(queue, &s, 0) == pdTRUE) consume(s);
+  while (recording && !strcmp(recordState, "recording") && xQueueReceive(queue, &s, 0) == pdTRUE) consume(s);
   lost += uxQueueMessagesWaiting(queue); xQueueReset(queue);
   lost += assembler.clear();
   if (recording) {
@@ -539,10 +500,10 @@ void finish() {
     if (fwrite(footer, 1, n, recording) != size_t(n)) fail();
     flushRecording(); closeRecording();
   }
-  runtimeLogRecord("event=record_stop incomplete=%u lost=%lu fifo=%lu\n",
-    incomplete ? 1U : 0U, (unsigned long)lost.load(), (unsigned long)fifoFlagged.load());
+  runtimeLogRecord("event=record_stop lost=%lu fifo=%lu\n",
+    (unsigned long)lost.load(), (unsigned long)fifoFlagged.load());
   buffered = 0; currentPath = "";
-  if (!strcmp(recordState, "recording") || !strcmp(recordState, "record_zeroing")) recordState = incomplete ? "record_zero_incomplete" : "idle";
+  if (!strcmp(recordState, "recording")) recordState = "idle";
   space();
 }
 void writer(void*) {
@@ -560,24 +521,7 @@ void writer(void*) {
       mounting = true; mount(); mounting = false;
     }
     if (startRequested.exchange(false)) start();
-    if (displayZeroRequested.exchange(false) && !recording) {
-      portENTER_CRITICAL(&mux); zeroing.requestDisplay(sensorMask, esp_timer_get_time()); portEXIT_CRITICAL(&mux);
-    }
-    if (!recording) {
-      portENTER_CRITICAL(&mux);
-      zeroing.ensureDisplay(sensorMask, esp_timer_get_time());
-      if (zeroing.collecting) {
-        if ((sensorMask & zeroing.targetMask) != zeroing.targetMask) zeroing.stop();
-        else {
-          Zeroing::Snapshot current = zeroing.calibration.snapshot();
-          if (zeroing.ready(current)) zeroing.publish(current);
-        }
-      }
-      portEXIT_CRITICAL(&mux);
-    }
-    if (recording && accepting) completeZeroing();
     Sample s;
-    // Keep the first two seconds queued until their fixed means are available.
     for (int i = 0; i < 128 && recording && accepting && !strcmp(recordState, "recording") && xQueueReceive(queue, &s, 0) == pdTRUE; ++i) consume(s);
     uint64_t now = esp_timer_get_time();
     if (!recording && !downloads && (!lastArchive || now - lastArchive >= 60000000)) {
@@ -658,18 +602,8 @@ esp_err_t liveHandler(httpd_req_t* r) {
   bool gap = distance > HistorySize;
   if (gap) after = end - HistorySize;
   httpd_resp_set_type(r, "application/json"); httpd_resp_set_hdr(r, "Cache-Control", "no-store");
-  portENTER_CRITICAL(&mux);
-  Zeroing::Snapshot zero = zeroing.published; bool collecting = zeroing.collecting;
-  portEXIT_CRITICAL(&mux);
   String intro = "{\"boot_id\":" + String(bootId) + ",\"next\":" + String(end) + ",\"gap\":" + (gap ? "true" : "false") +
-    ",\"zero_collecting\":" + (collecting ? "true" : "false") + ",\"zero_ready\":" + String(zero.readyMask) +
-    ",\"zero_offsets\":[";
-  for (unsigned s = 0; s < 4; ++s) {
-    if (s) intro += ','; intro += '[';
-    for (unsigned a = 0; a < 3; ++a) { if (a) intro += ','; intro += String(zero.offsets[s][a], 12); }
-    intro += ']';
-  }
-  intro += "],\"samples\":[";
+    ",\"samples\":[";
   if (httpd_resp_send_chunk(r, intro.c_str(), intro.length()) != ESP_OK) return ESP_FAIL;
   char batch[2048]; size_t used = 0; bool first = true;
   for (uint32_t pos = after; pos != end; ++pos) {
@@ -950,9 +884,6 @@ esp_err_t commandHandler(httpd_req_t* r) {
     int64_t ms = strtoll(value.c_str(), nullptr, 10);
     if (ms < 946684800000LL || ms > 253402300799999LL) return error(r, "400 Bad Request", "invalid_time");
     if (query(r, "if_unsynced") != "1" || !clockReady()) setUtc(ms * 1000);
-  } else if (command == "zero") {
-    if (!mask()) return error(r, "409 Conflict", "zero_no_sensors");
-    displayZeroRequested = true;
   } else if (command == "start") {
     if (!diskLock(r)) return ESP_OK;
     if (sensorDetectionInProgress()) { xSemaphoreGive(disk); return error(r, "409 Conflict", "busy"); }
@@ -1128,7 +1059,6 @@ void begin(uint32_t boot) {
 void sensors(uint8_t value) {
   portENTER_CRITICAL(&mux);
   sensorMask = value;
-  zeroing.ensureDisplay(value, esp_timer_get_time());
   portEXIT_CRITICAL(&mux);
   runtimeLogRecord("event=sensors mask=%02x\n", value);
 }
@@ -1152,7 +1082,6 @@ void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], const float filte
   memcpy(s.filtered, filtered, sizeof(s.filtered));
   memcpy(s.angles, angles, sizeof(s.angles));
   portENTER_CRITICAL(&mux);
-  zeroing.add(sensor, us, raw);
   s.sequence = sequence; history[sequence++ % HistorySize] = s;
   portEXIT_CRITICAL(&mux);
   if (accepting) {

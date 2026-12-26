@@ -107,51 +107,26 @@ namespace AccelerometerTests
             Check(path != other, "Unique log paths for simultaneous sessions");
             Check(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path), @"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:_\d+)?\.csv$"), "SimHub filename convention");
             string[] lines = File.ReadAllLines(path); Check(lines.Length == 3, "All queued rows flushed on close");
-            string[] row = lines[1].Split(';'); Check(row.Length == 26 && row[5] == "VL" && row[6] == "1.234567" && row[9] == "1" && row[11] == "1" && row[12] == "3" && row[23] == "1.234567" && row[25] == "90", "CSV includes invariant acceleration and unzeroed angles alongside timestamp and loss metadata");
-            Check(row.Skip(17).Take(6).All(value => value == ""), "Zeroed CSV columns stay empty before zeroing");
+            string[] row = lines[1].Split(';'); Check(row.Length == 20 && row[5] == "VL" && row[6] == "1.234567" && row[9] == "1" && row[11] == "1" && row[12] == "3" && row[17] == "1.234567" && row[19] == "90", "CSV records raw acceleration, filtered acceleration and angles without calibration fields");
             row = lines[2].Split(';'); Check(row[0] == "" && row[1] == "" && row[5] == "HL" && row[9] == "0" && row[10] == "1", "Unsynchronized timestamps remain empty; FIFO loss retained");
         }
-        static void DualLogging(string root)
+        static void MultiSensorLogging(string root)
         {
             var block = new SampleBlock { BootId = 99, Samples = Enumerable.Range(0, 4).Select(i => MakeSample(i, (uint)i, 2000001, i + 1)).ToArray() };
-            double[][] offsets = { new[] { 0.25, -0.5, 9.0 }, new[] { 2.0, -2.0, 9.80665 }, null, new[] { 1.0, -3.0, 10.0 } };
-            double[][] original = offsets.Select(row => row == null ? null : (double[])row.Clone()).ToArray();
             string path;
             using (var log = new CsvLog(root)) {
-                path = log.FilePath; log.Add(block); log.Add(block, offsets);
-                foreach (double[] row in offsets.Where(row => row != null)) for (int axis = 0; axis < 3; axis++) row[axis] += 10;
-                log.Add(block, offsets);
+                path = log.FilePath; log.Add(block);
             }
             string[] lines = File.ReadAllLines(path);
-            Check(lines.Length == 13 && lines[0].Split(';').Skip(14).Take(3).SequenceEqual(new[] { "X_filtered_m_s2", "Y_filtered_m_s2", "Z_filtered_m_s2" }) && lines[0].Split(';').Skip(23).SequenceEqual(new[] { "X_angle_deg", "Y_angle_deg", "Z_angle_deg" }), "CSV appends named filtered and angle channels");
-            for (int pass = 0; pass < 3; pass++) for (int sensor = 0; sensor < 4; sensor++) {
-                string[] row = lines[1 + pass * 4 + sensor].Split(';');
+            Check(lines.Length == 5 && lines[0].Split(';').SequenceEqual(new[] { "Timestamp", "TimestampUtc", "EspMicroseconds", "SampleIndex", "BootId", "Sensor", "X_m_s2", "Y_m_s2", "Z_m_s2", "ClockSynchronized", "FifoOverrun", "TimestampEstimated", "DroppedSamples", "BlockSequence", "X_filtered_m_s2", "Y_filtered_m_s2", "Z_filtered_m_s2", "X_angle_deg", "Y_angle_deg", "Z_angle_deg" }), "CSV contains only raw, filtered and angle columns");
+            for (int sensor = 0; sensor < 4; sensor++) {
+                string[] row = lines[1 + sensor].Split(';');
                 for (int axis = 0; axis < 3; axis++) {
-                    Check(row[6 + axis] == block.Samples[sensor].Values[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Raw CSV data remains unchanged across zeroing");
-                    Check(row[23 + axis] == block.Samples[sensor].Angles[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "CSV angles remain unzeroed across acceleration zeroing");
-                    if (pass == 0 || original[sensor] == null) Check(row[17 + axis] == "", "No invented zeroed values for a sensor without zeroing");
-                    else Check(Math.Abs(double.Parse(row[17 + axis], System.Globalization.CultureInfo.InvariantCulture) - (block.Samples[sensor].Values[axis] - original[sensor][axis] - (pass == 2 ? 10 : 0))) < 0.000000001, "Queued CSV samples retain their own per-sensor per-axis offset snapshot");
+                    Check(row[6 + axis] == block.Samples[sensor].Values[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Raw CSV axis retained");
+                    Check(row[14 + axis] == block.Samples[sensor].FilteredValues[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Filtered CSV axis retained");
+                    Check(row[17 + axis] == block.Samples[sensor].Angles[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Angle CSV axis retained");
                 }
             }
-        }
-        static void SessionZeroedLogging(string root)
-        {
-            string path;
-            using (var session = new Session(new Settings(root), new FakeEsp())) {
-                session.Start(); Wait(() => session.Snapshot().Streaming);
-                session.SetRecording(true); Wait(() => session.Snapshot().Recording && session.Snapshot().Received >= 12);
-                path = session.Snapshot().FilePath;
-                double[][] offsets = Enumerable.Range(0, 4).Select(sensor => new[] { 1.25 + sensor, -2.5, (double)9.80665f }).ToArray();
-                session.SetZeroing(offsets);
-                foreach (double[] row in offsets) row[0] = 1000;
-                long received = session.Snapshot().Received;
-                Wait(() => session.Snapshot().Received > received + 8);
-                session.SetRecording(false); Wait(() => !session.Snapshot().Recording);
-                Check(session.Snapshot().Samples.All(sample => sample.Values[0] == 1.25f + sample.Sensor), "CSV correction preserves the raw history used for future zeroing");
-            }
-            string[][] rows = File.ReadAllLines(path).Skip(1).Select(line => line.Split(';')).ToArray();
-            Check(rows.Any(row => row[17] == "") && rows.Any(row => row[17] == "0"), "Zeroing during recording affects subsequent CSV rows without rewriting earlier rows");
-            Check(rows.Where(row => row[17] != "").All(row => row.Skip(17).Take(3).All(value => double.Parse(value, System.Globalization.CultureInfo.InvariantCulture) == 0)), "Session records zeroed XYZ alongside raw values using a copied offset");
         }
         static void Reduction()
         {
@@ -165,41 +140,63 @@ namespace AccelerometerTests
             samples[7123].Flags |= 2;
             Check(ChartData.Reduce(samples, 0, 0, 60000000, 60, 400).Any(p => p.Gap), "FIFO overrun introduces visible chart gap");
         }
-        static void Zeroing()
-        {
-            Check(ChartData.ZeroingMeans(new Sample[0]) == null, "Empty history cannot be zeroed");
-            var samples = Enumerable.Range(0, 4).SelectMany(sensor => Enumerable.Range(0, 601)
-                .Select(i => MakeSample(sensor, (uint)i, (ulong)i * 10000 + 1, i < 400 ? 999 : sensor * 10 + i - 400))).ToArray();
-            double[][] means = ChartData.ZeroingMeans(samples);
-            for (int sensor = 0; sensor < 4; sensor++) {
-                Check(means[sensor][0] == sensor * 10 + 100 && means[sensor][1] == -means[sensor][0] && Math.Abs(means[sensor][2] - 9.80665) < 0.00001, "Independent two-second mean for all sensor axes");
-            }
-            Check(ChartData.ZeroingMeans(samples.Where(s => s.EspUs > 5000000).ToArray()) == null, "Zeroing waits for two seconds of history");
-            Check(ChartData.ZeroingMeans(samples.Where(s => s.Sensor != 1).ToArray())[1] == null, "Missing sensor has no invented offset");
-            Check(samples[0].Values[0] == 999, "Zeroing does not modify recorded raw samples");
-            double[][] initial = ChartData.ZeroingMeans(samples, false, true);
-            Check(initial.All(row => row[0] == 999), "Startup zeroing uses the first two seconds even when the first UI refresh arrives later");
-            var boundary = new[] { MakeSample(0, 0, 0, 7), MakeSample(0, 1, 2000000, 999) };
-            Check(ChartData.ZeroingMeans(boundary, false, true)[0][0] == 7, "The sample at the startup window boundary is excluded from the mean");
-        }
         static void ThresholdSettings(string root)
         {
             string path = Path.Combine(root, "INI", "Accelerometer.ini"), original = File.ReadAllText(path);
+            Func<string, string> withoutThresholds = text => Regex.Replace(text, @"(?m)^(?:max|maxmax|threshold_unit)\s*=[^\r\n]*\r?\n?", "");
+            string otherConfiguration = withoutThresholds(original);
+            Func<string, string> fixture = entries => Regex.Replace(otherConfiguration, @"(?m)^\[ui\]\r?\n", match => match.Value + entries);
             try {
-                File.WriteAllText(path, Regex.Replace(original, @"(?m)^max(?:max)?\s*=[^\r\n]*\r?\n?", ""));
+                File.WriteAllText(path, otherConfiguration);
+                var defaults = new Settings(root);
+                Check(defaults.Max == 10000 && defaults.MaxMax == 10000, "Absent legacy thresholds migrate to whole mm/s2 values capped at 10000");
+                Check(withoutThresholds(File.ReadAllText(path)) == otherConfiguration, "Threshold migration preserves every other setting and comment");
+
+                File.WriteAllText(path, fixture("max = 1.2345\nmaxmax = 2.3455\nthreshold_unit = m/s2\n"));
+                var legacy = new Settings(root);
+                Check(legacy.Max == 1235 && legacy.MaxMax == 2346, "Explicit metre thresholds convert to millimetres and round midpoint values away from zero");
+                string migrated = File.ReadAllText(path);
+                Check(Regex.IsMatch(migrated, @"(?m)^threshold_unit\s*=\s*mm/s2\s*$"), "Migration records the new threshold unit");
+                var reloaded = new Settings(root);
+                Check(reloaded.Max == 1235 && reloaded.MaxMax == 2346 && File.ReadAllText(path) == migrated, "Reloading migrated thresholds never scales or rewrites them again");
+
+                File.WriteAllText(path, fixture("max = 1.25\nmaxmax = 2.5\n"));
+                legacy = new Settings(root);
+                Check(legacy.Max == 1250 && legacy.MaxMax == 2500, "An absent unit marker preserves the physical legacy limits after conversion");
+                File.WriteAllText(path, fixture("max = 12.345\nmaxmax = 1000000\nthreshold_unit = m/s2\n"));
+                legacy = new Settings(root);
+                Check(legacy.Max == 10000 && legacy.MaxMax == 10000, "Legacy thresholds above ten m/s2 cap at the new integer maximum");
+
+                File.WriteAllText(path, fixture("max = 1250\nmaxmax = 2500\nthreshold_unit = mm/s2\n"));
                 var settings = new Settings(root);
-                Check(settings.Max == 10 && settings.MaxMax == 20, "Legacy configuration defaults to thresholds 10 and 20");
-                settings.SaveThresholds(12.345m, 23.456m);
+                Check(settings.Max == 1250 && settings.MaxMax == 2500, "New millimetre thresholds load without scaling");
+                settings.SaveThresholds(0, 10000);
                 var loaded = new Settings(root);
-                Check(loaded.Max == 12.345m && loaded.MaxMax == 23.456m, "Fractional thresholds survive configuration reload");
+                Check(loaded.Max == 0 && loaded.MaxMax == 10000, "Both integer threshold boundaries persist");
+                settings.SaveThresholds(1, 9999);
+                loaded = new Settings(root);
+                Check(loaded.Max == 1 && loaded.MaxMax == 9999 && Regex.IsMatch(File.ReadAllText(path), @"(?m)^max\s*=\s*1\s*$"), "Whole thresholds persist without decimal places");
                 Check(loaded.Port == settings.Port && loaded.Baud == settings.Baud && loaded.Fqbn == settings.Fqbn, "Saving thresholds preserves serial and firmware configuration");
                 settings.SavePort("COM999");
-                Check(new Settings(root).MaxMax == 23.456m, "Saving COM port preserves thresholds");
-                settings.SaveThresholds(5, 6);
-                Check(Regex.Matches(File.ReadAllText(path), @"(?m)^max\s*=").Count == 1 && new Settings(root).Max == 5, "Threshold edits replace existing entries");
-                Throws(() => settings.SaveThresholds(-1, 20), "settings_invalid");
-                File.WriteAllText(path, Regex.Replace(File.ReadAllText(path), @"(?m)^max\s*=.*$", "max = NaN"));
+                Check(new Settings(root).MaxMax == 9999, "Saving COM port preserves millimetre thresholds");
+                settings.SaveThresholds(1250, 2500);
+                Check(new[] { "max", "maxmax", "threshold_unit" }.All(key => Regex.Matches(File.ReadAllText(path), @"(?m)^" + key + @"\s*=").Count == 1), "Threshold edits replace entries without duplicating the unit marker");
+                string beforeInvalidSave = File.ReadAllText(path);
+                Throws(() => settings.SaveThresholds(-1, 2500), "settings_invalid");
+                Throws(() => settings.SaveThresholds(1250, 10001), "settings_invalid");
+                Throws(() => settings.SaveThresholds(1.5m, 2500), "settings_invalid");
+                Throws(() => settings.SaveThresholds(1250, 2.5m), "settings_invalid");
+                Check(File.ReadAllText(path) == beforeInvalidSave, "Rejected threshold edits leave the saved configuration intact");
+                foreach (string value in new[] { "10001", "1.5", "NaN", "-1" }) {
+                    File.WriteAllText(path, fixture("max = " + value + "\nmaxmax = 2500\nthreshold_unit = mm/s2\n"));
+                    Throws(() => new Settings(root), "settings_invalid");
+                }
+                File.WriteAllText(path, fixture("max = 1\nmaxmax = 2\nthreshold_unit = unknown\n"));
                 Throws(() => new Settings(root), "settings_invalid");
+                string invalidOtherSetting = Regex.Replace(fixture("max = 1\nmaxmax = 2\n"), @"(?m)^baud\s*=.*$", "baud = 1");
+                File.WriteAllText(path, invalidOtherSetting);
+                Throws(() => new Settings(root), "settings_invalid");
+                Check(File.ReadAllText(path) == invalidOtherSetting, "Invalid unrelated settings prevent migration from writing any changes");
             }
             finally { File.WriteAllText(path, original); }
         }
@@ -284,11 +281,7 @@ namespace AccelerometerTests
         }
         static void RecordingSynchronization(string root)
         {
-            int zeroings = 0;
-            var control = new RecordingControl(samples => {
-                if (ChartData.ZeroingMeans(samples) == null) return false;
-                zeroings++; return true;
-            });
+            var control = new RecordingControl();
             var idle = new ComRecordingState(true, false);
             var first = new ComRecordingState(true, true, "pid:first.csv");
             using (var session = new Session(new Settings(root), new FakeEsp())) {
@@ -297,7 +290,6 @@ namespace AccelerometerTests
                 control.Update(session, idle);
                 Check(!session.Snapshot().RecordingRequested, "An idle COM does not trigger a recording");
                 control.Toggle(session); Wait(() => session.Snapshot().Recording);
-                Check(zeroings == 0, "Manual recording start does not run automatic zeroing");
                 string manual = session.Snapshot().FilePath;
                 Wait(() => session.Snapshot().Received >= 12);
                 control.Update(session, idle);
@@ -309,11 +301,9 @@ namespace AccelerometerTests
                 Check(File.ReadAllLines(manual).Length == rows && rows > 1, "Stop drains CSV without stopping live acquisition or appending idle data");
                 control.Update(session, first);
                 Wait(() => { control.Update(session, first); return session.Snapshot().Recording; });
-                Check(zeroings == 1, "COM start zeroes before beginning its recording");
                 string linked = session.Snapshot().FilePath;
                 Check(linked != manual, "COM start opens a separate recording");
                 control.Update(session, first);
-                Check(zeroings == 1, "Repeated active COM status does not zero again");
                 Check(session.Snapshot().FilePath == linked, "Repeated COM state is idempotent");
                 control.Toggle(session); Wait(() => !session.Snapshot().Recording);
                 control.Update(session, first);
@@ -322,10 +312,8 @@ namespace AccelerometerTests
                 Wait(() => session.Snapshot().Recording);
                 string second = session.Snapshot().FilePath;
                 Check(second != linked, "COM resume creates a new file");
-                Check(zeroings == 2, "COM resume performs fresh zeroing");
                 control.Update(session, new ComRecordingState(true, true, "pid:third.csv"));
                 Wait(() => session.Snapshot().Recording && session.Snapshot().FilePath != second);
-                Check(zeroings == 3, "New COM file zeroes even when the previous COM recording was active");
                 control.Update(session, new ComRecordingState()); Wait(() => !session.Snapshot().Recording);
                 Check(session.Snapshot().Running, "Losing COM stops linked recording while preserving acquisition");
                 control.Toggle(session); Wait(() => session.Snapshot().Recording);
@@ -335,19 +323,16 @@ namespace AccelerometerTests
                 Wait(() => !session.Snapshot().Recording);
                 Check(!session.Snapshot().RecordingRequested, "COM stop closes the parallel recording");
             }
+            control.Update(null, first);
+            Check(control.WaitingForComStart, "A COM recording waits while no ESP session exists");
+            control.Update(null, idle);
+            Check(!control.WaitingForComStart, "COM stop cancels a start waiting for an ESP session");
             using (var session = new Session(new Settings(root), new FakeEsp())) {
-                int previous = zeroings;
-                control.Update(session, first);
+                control.Update(null, first);
                 session.Start(); Wait(() => session.Snapshot().Streaming);
                 control.Update(session, first);
-                Check(control.WaitingForComStart && !session.Snapshot().RecordingRequested && zeroings == previous, "COM start waits for full two-second zeroing history after reconnect");
-                control.Update(session, idle);
-                Check(!control.WaitingForComStart && !session.Snapshot().RecordingRequested, "COM stop cancels pending automatic zeroing/start");
-                control.Update(session, first); control.Toggle(session);
-                Check(!control.WaitingForComStart && session.Snapshot().RecordingRequested && zeroings == previous, "Manual start cancels pending COM start without automatic zeroing");
-                control.Toggle(session); control.Update(session, idle);
-                Wait(() => { control.Update(session, first); return session.Snapshot().Recording && zeroings > previous; });
-                Check(zeroings == previous + 1, "Reconnected COM recording zeroes exactly once");
+                Check(!control.WaitingForComStart && session.Snapshot().RecordingRequested, "COM recording starts as soon as the live stream is available");
+                Wait(() => session.Snapshot().Recording);
                 Check(session.Snapshot().RecordingRequested, "An active COM recording is followed after ESP reconnects");
             }
         }
@@ -455,17 +440,16 @@ namespace AccelerometerTests
             SetLanguage(file, "angle_unit_symbol", "Translated degrees");
             SetLanguage(file, "chart_type", "Translated chart display values");
             SetLanguage(file, "acceleration", "Translated acceleration values");
-            SetLanguage(file, "angles", "Translated unzeroed angle values");
+            SetLanguage(file, "angles", "Translated current inclination angles");
             SetLanguage(file, "sensor_chart_title", "Translated chart: {sensor} ({unit})");
             foreach (string key in new[] { "position_front", "position_center", "position_rear", "position_front_left", "position_front_right", "position_rear_right", "position_rear_left" })
                 SetLanguage(file, key, "Translated motion position with a long chart title " + key);
             SetLanguage(file, "title", "Localized acceleration measurement");
             SetLanguage(file, "menu_tools", "Translated configuration tools");
             SetLanguage(file, "menu_firmware", "Translated firmware maintenance");
-            SetLanguage(file, "zeroing", "Translated zero all sensor axes using two seconds of measurements");
             SetLanguage(file, "use_filtered", "Translated use low-pass filtered acceleration values");
-            SetLanguage(file, "max", "Translated warning limit [metres per second squared]");
-            SetLanguage(file, "maxmax", "Translated upper warning limit [metres per second squared]");
+            SetLanguage(file, "max", "Translated warning limit [millimetres per second squared]");
+            SetLanguage(file, "maxmax", "Translated upper warning limit [millimetres per second squared]");
             SetLanguage(file, "port", "Translated ESP32 serial communication port");
             SetLanguage(file, "refresh_ports", "Translated refresh available serial ports");
             SetLanguage(file, "connect", "Translated open serial connection");
@@ -478,7 +462,7 @@ namespace AccelerometerTests
             SetLanguage(file, "recording_stop", "Translated stop recording all acceleration sensor samples");
             SetLanguage(file, "recording_active", "Translated CSV recording is active");
             SetLanguage(file, "recording_starting", "Translated CSV recording is starting");
-            SetLanguage(file, "recording_zeroing", "Translated automatic zeroing is waiting for two complete seconds of acceleration measurements before starting the COM synchronized CSV recording");
+            SetLanguage(file, "recording_waiting", "Translated COM recording is waiting for the ESP live sensor stream to become available");
             SetLanguage(file, "recording_idle", "Translated CSV recording is stopped");
             SetLanguage(file, "com_available", "Translated COM recording synchronization connected");
             SetLanguage(file, "com_unavailable", "Translated COM synchronization unavailable, manual recording available");
@@ -515,14 +499,14 @@ namespace AccelerometerTests
                         Wait(() => { form.ShowSession(recordingView); return recordingStatus.Text.Contains(language.T("com_available")); });
                         Check(recordingStatus.Text.Contains(language.T("recording_active")), "COM availability changes retain translated active recording state");
                         Interlocked.Exchange(ref comState, new ComRecordingState(true, true, "translated-pending.csv"));
-                        Wait(() => { Application.DoEvents(); return recordingStatus.Text.Contains(language.T("recording_zeroing")); });
-                        Check(recording.Text == language.T("recording_start") && !recording.Enabled, "Waiting for COM zeroing keeps recording stopped before an ESP session is ready");
+                        Wait(() => { Application.DoEvents(); return recordingStatus.Text.Contains(language.T("recording_waiting")); });
+                        Check(recording.Text == language.T("recording_start") && !recording.Enabled, "Waiting for a live sensor stream keeps COM recording stopped");
                         form.Size = form.MinimumSize; form.PerformLayout();
-                        Check(recordingStatus.Height >= recordingStatus.GetPreferredSize(new Size(recordingStatus.MaximumSize.Width, 0)).Height && recordingStatus.Right < form.ClientSize.Width, "Long translated automatic-zeroing state wraps without clipping at minimum window size");
+                        Check(recordingStatus.Height >= recordingStatus.GetPreferredSize(new Size(recordingStatus.MaximumSize.Width, 0)).Height && recordingStatus.Right < form.ClientSize.Width, "Long translated recording-wait state wraps without clipping at minimum window size");
                         using (var bitmap = new Bitmap(form.Width, form.Height)) {
                             form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
                             string directory = Path.Combine(root, "screenshots"); Directory.CreateDirectory(directory);
-                            bitmap.Save(Path.Combine(directory, "accelerometer-pending-zeroing-" + form.Width + ".png"));
+                            bitmap.Save(Path.Combine(directory, "accelerometer-pending-recording-" + form.Width + ".png"));
                         }
                         Interlocked.Exchange(ref comState, new ComRecordingState(true, false));
                         Wait(() => { Application.DoEvents(); return recordingStatus.Text.Contains(language.T("recording_idle")); });
@@ -562,7 +546,7 @@ namespace AccelerometerTests
                         Check(!dialog.Visible && !dialog.IsDisposed, "Firmware dialog can close independently of acquisition");
                         toolsMenu.DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
                         Check(form.OwnedForms.Single(c => c.Name == "accelerometerFirmware") == dialog, "Reopening firmware reuses one window");
-                        var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 14 && c.Series.All(s => !s.Name.StartsWith("zeroing_"))), "Four separate three-axis charts with threshold lines and no offset lines");
+                        var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 14), "Four separate three-axis charts with threshold lines");
                         var sensorGrid = Descendants(form).OfType<TableLayoutPanel>().Single(c => c.Name == "sensorCharts");
                         Check(sensorGrid.GetControlFromPosition(0, 1).Name == "sensor3" && sensorGrid.GetControlFromPosition(1, 1).Name == "sensor2", "Rear charts place HL at bottom left and HR at bottom right");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.LabelAutoFitMinFontSize >= 8 && c.ChartAreas[0].AxisY.IntervalAutoMode == IntervalAutoMode.VariableCount), "Minimum-size charts adapt tick density while retaining readable labels");
@@ -589,10 +573,11 @@ namespace AccelerometerTests
                         var max = Descendants(settingsDialog).OfType<NumericUpDown>().Single(c => c.Name == "max");
                         var maxmax = Descendants(settingsDialog).OfType<NumericUpDown>().Single(c => c.Name == "maxmax");
                         Check(Descendants(settingsDialog).Single(c => c.Name == "maxCaption").Text == language.T("max") && Descendants(settingsDialog).Single(c => c.Name == "maxmaxCaption").Text == language.T("maxmax"), "Threshold captions read edited Language.ini values");
-                        Check(max.Value == 10 && maxmax.Value == 20, "Threshold fields load default configuration");
+                        Check(max.Value == 1250 && maxmax.Value == 2500, "Threshold fields load whole millimetre configuration");
+                        Check(max.DecimalPlaces == 0 && maxmax.DecimalPlaces == 0 && max.Minimum == 0 && maxmax.Minimum == 0 && max.Maximum == 10000 && maxmax.Maximum == 10000, "Threshold inputs allow integers from 0 to 10000 mm/s2");
                         Action checkThresholdLines = () => {
                             string[] names = { "threshold_max_positive", "threshold_max_negative", "threshold_maxmax_positive", "threshold_maxmax_negative" };
-                            double[] levels = { (double)max.Value, -(double)max.Value, (double)maxmax.Value, -(double)maxmax.Value };
+                            double[] levels = { (double)max.Value / 1000.0, -(double)max.Value / 1000.0, (double)maxmax.Value / 1000.0, -(double)maxmax.Value / 1000.0 };
                             foreach (Chart chart in charts) for (int i = 0; i < names.Length; i++) {
                                 Series line = chart.Series[names[i]];
                                 Check(line.Color == (i < 2 ? Color.Yellow : Color.Red) && !line.IsVisibleInLegend && line.BorderDashStyle == ChartDashStyle.Dash && line.BorderWidth == 1, "Positive and negative thresholds share the required color and thin dashed style");
@@ -600,18 +585,25 @@ namespace AccelerometerTests
                             }
                         };
                         checkThresholdLines();
+                        max.Value = 1; maxmax.Value = 2;
+                        checkThresholdLines();
+                        Check(charts.All(c => c.Series["threshold_max_positive"].Points.All(point => point.YValues[0] == 0.001) && c.Series["threshold_maxmax_positive"].Points.All(point => point.YValues[0] == 0.002)), "One mm/s2 plots at 0.001 m/s2 without changing acceleration chart units");
+                        max.Value = 1250; maxmax.Value = 2500;
                         var baseline = Enumerable.Range(0, 4).SelectMany(sensor => new[] {
                             MakeSample(sensor, (uint)sensor, 0, 0), MakeSample(sensor, (uint)sensor + 4, 2000000, 0)
                         }).ToArray();
                         form.ShowSamples(baseline.Where(sample => sample.EspUs == 0).ToArray());
-                        Check(charts.All(c => c.Series.Take(3).All(s => s.Points.Count == 0)), "Startup hides acceleration until a zero point is available");
+                        Check(charts.All(c => c.Series.Take(3).All(s => s.Points.Any(p => !p.IsEmpty))), "Acceleration charts display sensor readings immediately");
                         form.ShowSamples(baseline);
-                        Check(charts.All(c => c.Series.Take(3).All(s => s.Points.Any(p => !p.IsEmpty) && s.Points.All(p => p.IsEmpty || Math.Abs(p.YValues[0]) < 0.000001))), "Startup automatically zeroes every acceleration axis without clicking Zeroing");
+                        Check(charts.SelectMany((chart, sensor) => chart.Series.Take(3).Select((series, axis) =>
+                            Math.Abs(series.Points.Last(p => !p.IsEmpty).YValues[0] - baseline.Last(sample => sample.Sensor == sensor).Values[axis]) < 0.000001)).All(matches => matches),
+                            "Acceleration charts display current raw sensor readings without calibration");
                         var thresholdSamples = Enumerable.Range(0, 4).Select(i => MakeSample(i, (uint)i, 3000001, 0)).ToArray();
-                        thresholdSamples[0].Values[0] = 10;
-                        thresholdSamples[1].Values[1] = -11;
-                        thresholdSamples[2].Values[2] = 21 + 9.80665f;
-                        thresholdSamples[3].Values[0] = -20;
+                        foreach (Sample sample in thresholdSamples) sample.Values[2] = 0;
+                        thresholdSamples[0].Values[0] = 1.25f;
+                        thresholdSamples[1].Values[1] = -1.375f;
+                        thresholdSamples[2].Values[2] = 2.625f;
+                        thresholdSamples[3].Values[0] = -2.5f;
                         form.ShowSamples(thresholdSamples);
                         Color[] expected = { Color.White, Color.Yellow, Color.Orange, Color.Yellow };
                         Check(charts.Select(c => c.BackColor).SequenceEqual(expected), "Independent chart alerts use absolute X/Y/Z values, strict thresholds and orange priority");
@@ -626,25 +618,27 @@ namespace AccelerometerTests
                                 Color rendered = bitmap.GetPixel(pixel.X - form.Left, pixel.Y - form.Top);
                                 Check(rendered.ToArgb() == chart.BackColor.ToArgb(), "Chart alert background renders in its assigned color");
                                 if (chart.BackColor == Color.Yellow) {
-                                    Point edge = chart.PointToScreen(new Point((int)chart.ChartAreas[0].AxisX.ValueToPixelPosition(-slider.Value * 0.37), (int)chart.ChartAreas[0].AxisY.ValueToPixelPosition((double)max.Value)));
+                                    Point edge = chart.PointToScreen(new Point((int)chart.ChartAreas[0].AxisX.ValueToPixelPosition(-slider.Value * 0.37), (int)chart.ChartAreas[0].AxisY.ValueToPixelPosition((double)max.Value / 1000.0)));
                                     bool contrast = Enumerable.Range(-8, 17).SelectMany(dx => Enumerable.Range(-3, 7).Select(dy => bitmap.GetPixel(edge.X - form.Left + dx, edge.Y - form.Top + dy))).Any(color => color.R < 230 && color.G < 230);
                                     Check(contrast, "Yellow threshold retains a visible dark edge against yellow chart alerts");
                                 }
                             }
                         }
-                        form.ShowSamples(thresholdSamples.Concat(Enumerable.Range(0, 4).Select(i => MakeSample(i, (uint)i + 4, 4000001, 0))).ToArray());
+                        form.ShowSamples(thresholdSamples.Concat(Enumerable.Range(0, 4).Select(i => {
+                            Sample sample = MakeSample(i, (uint)i + 4, 4000001, 0); sample.Values[2] = 0; return sample;
+                        })).ToArray());
                         Check(charts.All(c => c.BackColor == Color.White), "Newest sample clears alerts while older exceedances remain in chart history");
                         form.ShowSamples(thresholdSamples);
-                        maxmax.Value = 30; max.Value = 15;
+                        maxmax.Value = 3750; max.Value = 1875;
                         checkThresholdLines();
                         Check(charts[1].BackColor == Color.White && charts[2].BackColor == Color.Yellow, "Threshold edits immediately update chart colors");
-                        Check(new Settings(root).Max == 15 && new Settings(root).MaxMax == 30, "UI threshold edits are persisted immediately");
+                        Check(new Settings(root).Max == 1875 && new Settings(root).MaxMax == 3750, "UI threshold edits are persisted immediately");
                         using (var reloaded = new MainForm(new Settings(root), language, port => new FakeEsp(), () => new ComRecordingState(), () => null)) {
                             reloaded.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "fileMenu").DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "settingsMenu").PerformClick();
                             var reloadedDialog = reloaded.OwnedForms.Single(c => c.Name == "accelerometerSettings");
-                            Check(Descendants(reloadedDialog).OfType<NumericUpDown>().Single(c => c.Name == "max").Value == 15 && Descendants(reloadedDialog).OfType<NumericUpDown>().Single(c => c.Name == "maxmax").Value == 30, "Newly opened threshold controls load persisted edits");
+                            Check(Descendants(reloadedDialog).OfType<NumericUpDown>().Single(c => c.Name == "max").Value == 1875 && Descendants(reloadedDialog).OfType<NumericUpDown>().Single(c => c.Name == "maxmax").Value == 3750, "Newly opened threshold controls load persisted edits");
                         }
-                        max.Value = 10; maxmax.Value = 20;
+                        max.Value = 10000; maxmax.Value = 10000;
                         form.ShowSamples(new Sample[0]);
                         Check(charts.All(c => c.BackColor == Color.White), "Empty charts reset alert backgrounds");
                         Sample[] samples = Enumerable.Range(0, 1000).Select(i => MakeSample(i % 4, (uint)i, (ulong)i * 5000 + 1, (float)Math.Sin(i / 10.0))).ToArray();
@@ -658,19 +652,14 @@ namespace AccelerometerTests
                             checkThresholdLines();
                             Check(charts.All(c => c.ChartAreas[0].AxisX.Minimum == -seconds && c.ChartAreas[0].AxisX.Maximum == 0), "Slider changes all charts");
                         }
-                        var zeroing = Descendants(form).OfType<Button>().Single(c => c.Name == "zeroing");
                         var filteredValues = Descendants(form).OfType<CheckBox>().Single(c => c.Name == "useFilteredValues");
-                        Check(zeroing.Text == language.T("zeroing"), "Zeroing button reads edited Language.ini value");
+                        Check(!Descendants(form).Any(c => c.Name == "zeroing"), "Main application has no zeroing control");
                         Check(filteredValues.Text == language.T("use_filtered"), "Filtered-values checkbox reads edited Language.ini value");
                         slider.Value = 1; form.ShowSamples(samples);
-                        Check(zeroing.Enabled, "Zeroing available after two seconds even with a one-second chart window");
-                        double[][] means = ChartData.ZeroingMeans(samples);
-                        zeroing.PerformClick();
                         checkThresholdLines();
-                        Check(charts.All(c => c.BackColor == Color.White), "Thresholds use zeroed actual values rather than raw gravity or mean references");
                         for (int sensor = 0; sensor < 4; sensor++) for (int axis = 0; axis < 3; axis++) {
                             PlotPoint[] raw = ChartData.Reduce(samples, sensor, axis, samples.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[sensor].Width));
-                            Check(charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(raw.Select(p => p.Y - means[sensor][axis])), "Chart subtracts offset from each actual axis value");
+                            Check(charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(raw.Select(p => p.Y)), "Chart displays measured acceleration without applying an offset");
                         }
                         angleMode.PerformClick();
                         Check(!filteredValues.Enabled && charts.All(c => c.BackColor == Color.White && c.Series.Skip(3).All(s => s.Points.Count == 0)), "Angle view disables acceleration filtering and hides acceleration thresholds");
@@ -679,7 +668,7 @@ namespace AccelerometerTests
                             Check(charts[port].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(portChartAxes[port]), "unit", language.T("angle_unit")), "Dynamic angle title follows its assigned COM axis: " + (port + 1));
                         for (int sensor = 0; sensor < 4; sensor++) for (int axis = 0; axis < 3; axis++) {
                             PlotPoint[] rawAngles = ChartData.Reduce(samples, sensor, axis, samples.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[sensor].Width), true, true);
-                            Check(rawAngles.Length > 0 && charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(rawAngles.Select(p => p.Y)), "Angle chart displays raw angles without acceleration zeroing or filtering");
+                            Check(rawAngles.Length > 0 && charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(rawAngles.Select(p => p.Y)), "Angle chart displays measured inclination angles without filtering");
                         }
                         Size angleRenderSize = form.Size;
                         foreach (Size size in new[] { new Size(1360, 960), form.MinimumSize }) {
@@ -694,15 +683,10 @@ namespace AccelerometerTests
                         form.Size = angleRenderSize; form.PerformLayout(); Application.DoEvents(); form.ShowSamples(samples);
                         accelerationMode.PerformClick();
                         Check(filteredValues.Enabled && charts.All(c => c.Series.Skip(3).Take(4).All(s => s.Points.Count == 2)), "Returning to acceleration view restores its threshold lines and filter control");
-                        var before = charts[0].Series[0].Points.Select(p => p.YValues[0]).ToArray();
-                        zeroing.PerformClick();
-                        Check(charts[0].Series[0].Points.Select(p => p.YValues[0]).SequenceEqual(before), "Repeated zeroing uses raw history without accumulating offsets");
                         Sample[] shifted = samples.Select(s => MakeSample(s.Sensor, s.Index, s.EspUs, s.Values[0] + 5)).ToArray();
                         form.ShowSamples(shifted);
-                        Check(charts[0].Series[0].Points.Select(p => p.YValues[0]).Zip(before, (actual, previous) => Math.Abs(actual - previous - 5) < 0.000001).All(equal => equal), "Stored offset persists when new samples arrive");
-                        zeroing.PerformClick();
-                        Check(charts[0].Series[0].Points.Select(p => p.YValues[0]).Zip(before, (actual, previous) => Math.Abs(actual - previous) < 0.000001).All(equal => equal), "Zeroing again replaces offset with mean of changed raw samples");
-                        form.ShowSamples(samples); zeroing.PerformClick();
+                        PlotPoint[] shiftedRaw = ChartData.Reduce(shifted, 0, 0, shifted.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[0].Width));
+                        Check(charts[0].Series[0].Points.Select(p => p.YValues[0]).SequenceEqual(shiftedRaw.Select(p => p.Y)), "Chart updates directly to changed sensor readings");
                         foreach (Size size in new[] { new Size(1360, 960), form.MinimumSize }) {
                             form.Size = size; Application.DoEvents(); form.ShowSamples(samples);
                             var view = new SessionView { Device = new DeviceInfo { SensorMask = 15, Rate = 200 }, Samples = samples, Running = true, Streaming = true, Synchronized = true, Received = 1234567, Missing = 42, DeviceDropped = 17, Rejected = 3, Overruns = 2, RoundTripMs = 1.25, RecordingRequested = true, Recording = true, FilePath = recordingView.FilePath };
@@ -712,9 +696,6 @@ namespace AccelerometerTests
                                 Point position = form.PointToClient(control.PointToScreen(Point.Empty));
                                 Check(position.X + control.Width <= form.ClientSize.Width && position.Y + control.Height <= form.ClientSize.Height, "Threshold label and field stay inside main window: " + control.Name);
                             }
-                            Check(zeroing.Width >= zeroing.PreferredSize.Width && zeroing.Right <= zeroing.Parent.ClientSize.Width && zeroing.Bottom <= zeroing.Parent.ClientSize.Height, "Long translated zeroing button fits the wrapping toolbar");
-                            Point zeroingPosition = form.PointToClient(zeroing.PointToScreen(Point.Empty));
-                            Check(zeroingPosition.X + zeroing.Width <= form.ClientSize.Width && zeroingPosition.Y + zeroing.Height <= form.ClientSize.Height, "Translated zeroing button remains inside the main window");
                             Point recordingPosition = form.PointToClient(recording.PointToScreen(Point.Empty));
                             Check(recording.Width >= recording.PreferredSize.Width && recording.Right <= recording.Parent.ClientSize.Width && recording.Bottom <= recording.Parent.ClientSize.Height && recordingPosition.X + recording.Width <= form.ClientSize.Width && recordingPosition.Y + recording.Height <= form.ClientSize.Height, "Long translated recording button fits the wrapping toolbar");
                             var statistics = Descendants(form).OfType<Label>().Single(c => c.Name == "statistics");
@@ -823,7 +804,7 @@ namespace AccelerometerTests
                         Check(!((Session)sessionField.GetValue(form)).Snapshot().RecordingRequested, "Startup connection leaves recording stopped");
                         Wait(() => { Application.DoEvents(); return Descendants(form).OfType<Chart>().Single(c => c.Name == "sensor0").Series[0].Points.Any(p => !p.IsEmpty); });
                         recording.PerformClick(); Wait(() => { Application.DoEvents(); return ((Session)sessionField.GetValue(form)).Snapshot().Recording; });
-                        Check(Math.Abs(Descendants(form).OfType<Chart>().Single(c => c.Name == "sensor0").Series[0].Points.Where(p => !p.IsEmpty).Last().YValues[0]) < 0.000001, "Manual UI recording preserves the automatically established zero point");
+                        Check(Math.Abs(Descendants(form).OfType<Chart>().Single(c => c.Name == "sensor0").Series[0].Points.Where(p => !p.IsEmpty).Last().YValues[0] - 1.25) < 0.000001, "Manual recording leaves measured acceleration unchanged");
                         Check(recording.Text == new Language(root).T("recording_stop"), "Recording button offers stop while recording");
                         recording.PerformClick(); Wait(() => { Application.DoEvents(); return !((Session)sessionField.GetValue(form)).Snapshot().Recording; });
                         Check(attempts.SequenceEqual(new[] { "COM998" }), "Startup automatically connects to saved port through simulated transport");
@@ -831,34 +812,29 @@ namespace AccelerometerTests
                         Check(timer.Enabled && timer.Interval == 10000, "Automatic retry timer runs every ten seconds");
                         Action tick = () => typeof(System.Windows.Forms.Timer).GetMethod("OnTick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(timer, new object[] { EventArgs.Empty });
                         tick(); Check(attempts.Count == 1, "Retry leaves a running connection intact");
-                        var zeroing = Descendants(form).OfType<Button>().Single(c => c.Name == "zeroing");
-                        Wait(() => { Application.DoEvents(); return zeroing.Enabled; });
-                        zeroing.PerformClick();
                         var chart = Descendants(form).OfType<Chart>().Single(c => c.Name == "sensor0");
-                        Check(chart.Series[0].Points.All(p => p.IsEmpty || Math.Abs(p.YValues[0]) < 0.000001), "Live fake sensor values are zeroed");
+                        Check(Math.Abs(chart.Series[0].Points.Last(p => !p.IsEmpty).YValues[0] - 1.25) < 0.000001, "Live fake sensor readings remain unmodified");
                         esp.Boot++; esp.Hello();
                         Wait(() => !((Session)sessionField.GetValue(form)).Snapshot().Running);
                         tick(); Wait(() => { Application.DoEvents(); return esp.Starts == 1; });
                         Check(attempts.SequenceEqual(new[] { "COM998", "COM998" }), "Retry reconnects saved port after simulated device restart");
                         Wait(() => { Application.DoEvents(); return chart.Series[0].Points.Any(p => !p.IsEmpty); });
-                        Check(chart.Series[0].Points.Where(p => !p.IsEmpty).All(p => Math.Abs(p.YValues[0]) < 0.000001), "Reconnect automatically establishes a fresh zero point after device restart");
+                        Check(chart.Series[0].Points.Where(p => !p.IsEmpty).All(p => Math.Abs(p.YValues[0] - 1.25) < 0.000001), "Reconnect displays the new live sensor readings unchanged");
                         Interlocked.Exchange(ref comState, new ComRecordingState(true, true, "ui:first.csv"));
                         Wait(() => { Application.DoEvents(); return ((Session)sessionField.GetValue(form)).Snapshot().Recording; });
-                        Check(Descendants(form).OfType<Chart>().All(c => c.Series.Take(3).All(s => Math.Abs(s.Points.Last(p => !p.IsEmpty).YValues[0]) < 0.000001)), "COM UI start automatically zeroes every axis of every sensor");
+                        Check(Descendants(form).OfType<Chart>().All(c => c.Series.Take(3).All(s => s.Points.Any(p => !p.IsEmpty))), "COM recording does not alter live acceleration charts");
                         string firstAutoFile = ((Session)sessionField.GetValue(form)).Snapshot().FilePath;
                         esp.ValueOffset = 5;
-                        Wait(() => { Application.DoEvents(); Sample[] data = ((Session)sessionField.GetValue(form)).Snapshot().Samples; return ChartData.ZeroingMeans(data)[0][0] == 6.25; });
+                        Wait(() => { Application.DoEvents(); return Math.Abs(chart.Series[0].Points.Last(p => !p.IsEmpty).YValues[0] - 6.25) < 0.000001; });
                         Interlocked.Exchange(ref comState, new ComRecordingState(true, true, "ui:second.csv"));
-                        Wait(() => { Application.DoEvents(); return Math.Abs(chart.Series[0].Points.Last(p => !p.IsEmpty).YValues[0]) < 0.000001; });
-                        Check(chart.Series[0].Points.Last(p => !p.IsEmpty).YValues[0] == 0, "Next COM file replaces the previous offset using changed raw measurements");
                         Wait(() => { Application.DoEvents(); SessionView active = ((Session)sessionField.GetValue(form)).Snapshot(); return active.Recording && active.FilePath != firstAutoFile; });
+                        Check(Math.Abs(chart.Series[0].Points.Last(p => !p.IsEmpty).YValues[0] - 6.25) < 0.000001, "Starting another COM recording leaves live acceleration unchanged");
                         SessionView secondAuto = ((Session)sessionField.GetValue(form)).Snapshot();
                         Wait(() => { Application.DoEvents(); return ((Session)sessionField.GetValue(form)).Snapshot().Received > secondAuto.Received + 8; });
                         Interlocked.Exchange(ref comState, new ComRecordingState(true, false));
                         Wait(() => { Application.DoEvents(); return !((Session)sessionField.GetValue(form)).Snapshot().Recording; });
-                        string[][] correctedRows = File.ReadAllLines(secondAuto.FilePath).Skip(1).Select(line => line.Split(';')).ToArray();
-                        Check(correctedRows.Length > 0 && correctedRows.All(row => row.Skip(17).Take(6).All(value => value != "" && Math.Abs(double.Parse(value, System.Globalization.CultureInfo.InvariantCulture)) < 0.000001)), "COM auto-zeroed recordings contain corrected XYZ from the first row");
-                        Check(correctedRows.All(row => double.Parse(row[6], System.Globalization.CultureInfo.InvariantCulture) >= 6.25), "COM recording preserves raw measurements alongside zeroed values");
+                        string[][] recordedRows = File.ReadAllLines(secondAuto.FilePath).Skip(1).Select(line => line.Split(';')).ToArray();
+                        Check(recordedRows.Length > 0 && recordedRows.All(row => row.Length == 20 && double.Parse(row[6], System.Globalization.CultureInfo.InvariantCulture) >= 6.25), "COM recordings store unmodified raw acceleration in the reduced CSV format");
                         form.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "toolsMenu").DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
                         var dialog = form.OwnedForms.Single(c => c.Name == "accelerometerFirmware");
                         var connect = Descendants(dialog).OfType<Button>().Single(c => c.Name == "connect");
@@ -896,8 +872,8 @@ namespace AccelerometerTests
                 foreach (string resource in new[] { "Prepare-Firmware.ps1", "WebUi.html" })
                     File.Copy(Path.Combine(args[0], "Accelerometer", "Firmware", resource), Path.Combine(firmware, resource));
                 File.WriteAllText(Path.Combine(root, "INI", "Accelerometer.ini"), Regex.Replace(File.ReadAllText(Path.Combine(args[0], "INI", "Accelerometer.ini")).Replace("sync_interval_s = 30", "sync_interval_s = 5"), @"(?m)^port[ \t]*=[^\r\n]*", "port ="));
-                new Settings(root).SaveThresholds(10, 20);
-                Framing(); Synchronization(); Logging(root); DualLogging(root); SessionZeroedLogging(root); Reduction(); Zeroing(); ThresholdSettings(root); EndToEnd(root); RecordingSynchronization(root); ComRecordingIpc(); ToolWorkflow(root); LanguageGuard(args[0], root); AutomaticConnection(root); Positions(root); PositionUi(root); Ui(root);
+                new Settings(root).SaveThresholds(1250, 2500);
+                Framing(); Synchronization(); Logging(root); MultiSensorLogging(root); Reduction(); ThresholdSettings(root); EndToEnd(root); RecordingSynchronization(root); ComRecordingIpc(); ToolWorkflow(root); LanguageGuard(args[0], root); AutomaticConnection(root); Positions(root); PositionUi(root); Ui(root);
                 Console.WriteLine("PASS: " + checks + " accelerometer checks; isolated data: " + root); return 0;
             }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }

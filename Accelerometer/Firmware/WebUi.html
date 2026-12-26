@@ -26,7 +26,6 @@
 <div class="toolbar">
 <button id="start" data-i18n="start" disabled></button><button id="stop" data-i18n="stop" disabled></button>
 <button id="pause" data-i18n="pause" disabled></button>
-<button id="zeroing" data-i18n="zeroing" disabled></button>
 <button id="manage" data-i18n="files"></button>
 <a id="statusLink" href="/status" data-i18n="status_link"></a>
 </div>
@@ -73,8 +72,7 @@ document.title=t(isFilesPage?'files':'title'); document.documentElement.lang=t('
 document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
 for(const seconds of [1,5,10,30,60]){const o=new Option(t('seconds',{seconds}),String(seconds));$('window').add(o)}$('window').value='10';
 const histories=[[],[],[],[]],charts=[],colors=['#ff8c83','#79e0a1','#7fbaff'];
-let sensorMask=0,zeroReady=0,zeroOffsets=Array.from({length:4},()=>[0,0,0]),zeroCollecting=false,showAngles=false;
-let zeroRequestPending=false;
+let sensorMask=0,showAngles=false;
 for(let i=0;isMeasurementPage&&i<4;i++){
  const name=t('port_title',{number:i+1});
  const box=document.createElement('section');box.className='chart';const title=document.createElement('h2');title.textContent=name;box.append(title);
@@ -184,7 +182,6 @@ async function loadWebSettings(){
 function clearErrors(){$('error').textContent='';$('filesError').textContent=''}
 function updateSensorControls(){
  $('pause').disabled=!sensorMask;
- $('zeroing').disabled=!sensorMask||zeroRequestPending||zeroCollecting;
 }
 function action(id,fn){$(id).onclick=async()=>{try{clearErrors();await fn()}catch(e){showError(e)}}}
 function confirmDelete(message){
@@ -236,11 +233,6 @@ $('filesBack').onclick=()=>{window.location.href='/'};
 action('refresh',()=>{if(!fileBusy&&!fileLoading)return loadFiles(offset)});action('previous',()=>{if(!fileBusy&&!fileLoading)return loadFiles(Math.max(0,offset-32))});action('next',()=>{if(!fileBusy&&!fileLoading)return loadFiles(nextOffset)});
 $('fileFolder').onchange=()=>{if(fileBusy||fileLoading)return;fileFolder=$('fileFolder').value;loadFiles(0).catch(showError)};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=t(paused?'resume':'pause');if(!paused)draw()};
-$('zeroing').onclick=async()=>{
- if(zeroRequestPending||zeroCollecting)return;
- zeroRequestPending=true;clearErrors();
- try{await command('zero')}catch(e){showError(e)}finally{zeroRequestPending=false}
-};
 $('auto').onchange=()=>{$('limit').disabled=$('auto').checked;draw();queueSettingsSave()};
 $('accelerationMode').onchange=()=>{showAngles=false;$('limitLabel').textContent=t('limit_acceleration');draw();queueSettingsSave()};
 $('angleMode').onchange=()=>{showAngles=true;$('limitLabel').textContent=t('limit_angle');draw();queueSettingsSave()};
@@ -250,8 +242,7 @@ $('axisX').onchange=()=>{draw();queueSettingsSave()};
 $('axisY').onchange=()=>{draw();queueSettingsSave()};
 $('axisZ').onchange=()=>{draw();queueSettingsSave()};
 function valueForPlot(point,axis){
- const value=point[axis+(showAngles?7:3)];
- return showAngles?value:(zeroReady&(1<<point[1]))?value-zeroOffsets[point[1]][axis]*0.038245935:NaN;
+ return point[axis+(showAngles?7:3)];
 }
 function draw(){
  if(paused||!isMeasurementPage)return;
@@ -260,7 +251,7 @@ function draw(){
   const ratio=window.devicePixelRatio||1,w=canvas.clientWidth,h=230;canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
   const c=canvas.getContext('2d');c.scale(ratio,ratio);const left=56,right=w-12,top=16,bottom=h-28;
   let bound=Number($('limit').value);if(!Number.isFinite(bound)||bound<=0)bound=20;
-  const data=showAngles||(zeroReady&(1<<s))?histories[s]:[];const selectedAxes=[$('axisX').checked, $('axisY').checked, $('axisZ').checked];if($('auto').checked){bound=1;for(const p of data)if(p[2]>=start)for(let a=0;a<3;a++)if(selectedAxes[a])bound=Math.max(bound,Math.abs(valueForPlot(p,a)));bound*=1.1}
+  const data=histories[s];const selectedAxes=[$('axisX').checked, $('axisY').checked, $('axisZ').checked];if($('auto').checked){bound=1;for(const p of data)if(p[2]>=start)for(let a=0;a<3;a++)if(selectedAxes[a])bound=Math.max(bound,Math.abs(valueForPlot(p,a)));bound*=1.1}
   c.font='12px system-ui';c.fillStyle='#b4c6d9';c.strokeStyle='#405267';
   for(let i=0;i<5;i++){const y=top+(bottom-top)*i/4;c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.fillText((bound*(1-i/2)).toFixed(1),0,y+4)}
   c.textAlign='right';c.fillText(t(showAngles?'angle_unit':'unit'),right,10);c.textAlign='left';c.fillText(t('seconds_ago',{seconds:$('window').value}),left,h-8);c.textAlign='right';c.fillText(t('now'),right,h-8);c.textAlign='left';
@@ -279,7 +270,6 @@ async function pollLive(){
   const data=await api('/api/live?after='+after);
   if(liveBoot!==null&&data.boot_id!==liveBoot){histories.forEach(h=>h.length=0);latest=0;liveGaps=0;clockAt=null;attemptedSync=false}
   liveBoot=data.boot_id;after=data.next;if(data.gap)++liveGaps;
-  zeroReady=data.zero_ready||0;zeroOffsets=data.zero_offsets||zeroOffsets;zeroCollecting=!!data.zero_collecting;
   updateSensorControls();
   for(const p of data.samples){histories[p[1]].push(p);latest=Math.max(latest,p[2])}
   for(const data of histories){let n=0;while(n<data.length&&data[n][2]<latest-60e6)++n;if(n)data.splice(0,n);if(data.length>12500)data.splice(0,data.length-12500)}draw();

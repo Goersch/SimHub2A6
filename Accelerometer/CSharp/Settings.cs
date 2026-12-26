@@ -16,15 +16,17 @@ namespace SimHub2SimRig.Accelerometer
         public decimal MaxMax { get; private set; }
         int[] chartAxes;
         public int[] ChartAxes { get { return (int[])chartAxes.Clone(); } }
-        public const decimal ThresholdLimit = 1000000;
+        public const decimal ThresholdLimit = 10000;
         public readonly int Baud, SyncSeconds, MaxRoundTripMs, WindowSeconds, RefreshMs;
         public void SaveThresholds(decimal max, decimal maxmax)
         {
-            if (max < 0 || max > ThresholdLimit || maxmax < 0 || maxmax > ThresholdLimit)
+            if (!ValidThreshold(max) || !ValidThreshold(maxmax))
                 throw new AcquisitionException("settings_invalid");
-            SaveUi(new[] { "max", "maxmax" }, new[] { max.ToString(CultureInfo.InvariantCulture), maxmax.ToString(CultureInfo.InvariantCulture) });
+            SaveUi(new[] { "max", "maxmax", "threshold_unit" }, new[] { max.ToString("0", CultureInfo.InvariantCulture), maxmax.ToString("0", CultureInfo.InvariantCulture), "mm/s2" });
             Max = max; MaxMax = maxmax;
         }
+        static bool ValidThreshold(decimal value) { return value >= 0 && value <= ThresholdLimit && value == decimal.Truncate(value); }
+        static decimal LegacyThreshold(decimal value) { return decimal.Round(Math.Min(value, ThresholdLimit / 1000m) * 1000m, 0, MidpointRounding.AwayFromZero); }
         public void SaveChartAxes(int[] axes)
         {
             if (axes == null || axes.Length != 4 || axes.Any(a => a < 1 || a > 7) || axes.Distinct().Count() != 4)
@@ -74,11 +76,16 @@ namespace SimHub2SimRig.Accelerometer
             SyncSeconds = ini.Int("clock", "sync_interval_s"); MaxRoundTripMs = ini.Int("clock", "max_round_trip_ms");
             Cli = ini.Get("firmware", "arduino_cli"); Fqbn = ini.Get("firmware", "fqbn");
             WindowSeconds = ini.Int("ui", "window_s"); RefreshMs = ini.Int("ui", "refresh_ms");
+            string thresholdUnit = ini.Has("ui", "threshold_unit") ? ini.Get("ui", "threshold_unit") : "m/s2";
+            bool legacyThresholds = thresholdUnit == "m/s2";
+            if (!legacyThresholds && thresholdUnit != "mm/s2") throw new AcquisitionException("settings_invalid");
             decimal max, maxmax;
-            if (!decimal.TryParse(ini.Has("ui", "max") ? ini.Get("ui", "max") : "10", NumberStyles.Float, CultureInfo.InvariantCulture, out max) ||
-                !decimal.TryParse(ini.Has("ui", "maxmax") ? ini.Get("ui", "maxmax") : "20", NumberStyles.Float, CultureInfo.InvariantCulture, out maxmax) ||
-                max < 0 || max > ThresholdLimit || maxmax < 0 || maxmax > ThresholdLimit)
+            if (!decimal.TryParse(ini.Has("ui", "max") ? ini.Get("ui", "max") : legacyThresholds ? "10" : "10000", NumberStyles.Float, CultureInfo.InvariantCulture, out max) ||
+                !decimal.TryParse(ini.Has("ui", "maxmax") ? ini.Get("ui", "maxmax") : legacyThresholds ? "20" : "10000", NumberStyles.Float, CultureInfo.InvariantCulture, out maxmax) ||
+                max < 0 || maxmax < 0)
                 throw new AcquisitionException("settings_invalid");
+            if (legacyThresholds) { max = LegacyThreshold(max); maxmax = LegacyThreshold(maxmax); }
+            if (!ValidThreshold(max) || !ValidThreshold(maxmax)) throw new AcquisitionException("settings_invalid");
             Max = max; MaxMax = maxmax;
             int[] defaults = { 4, 5, 7, 6 };
             chartAxes = new int[4];
@@ -99,6 +106,7 @@ namespace SimHub2SimRig.Accelerometer
             }
             if (Baud < 115200 || Baud > 2000000 || SyncSeconds < 5 || SyncSeconds > 300 || MaxRoundTripMs < 1 || MaxRoundTripMs > 1000 || WindowSeconds < 1 || WindowSeconds > 60 || RefreshMs < 50 || RefreshMs > 1000)
                 throw new AcquisitionException("settings_invalid");
+            if (legacyThresholds) SaveThresholds(Max, MaxMax);
         }
     }
     public sealed class Language

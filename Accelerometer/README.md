@@ -174,30 +174,20 @@ danach `upload --input-dir` mit demselben Buildverzeichnis.
 ## Aufzeichnung
 
 Die Eingabefelder **max** und **maxmax** speichern ihre Werte automatisch in
-`INI/Accelerometer.ini` und laden sie beim nächsten Start wieder (Vorgaben:
-**10 / 20 m/s²**). Überschreitet der Betrag des neuesten X-, Y- oder Z-Werts
+`INI/Accelerometer.ini` und laden sie beim nächsten Start wieder. Die Einheit ist
+**mm/s²**, der Eingabebereich **0 bis 10000**, ohne Nachkommastellen.
+`[ui] threshold_unit = mm/s2` kennzeichnet die gespeicherten Werte. Ältere
+Konfigurationen ohne Kennung werden einmalig von m/s² umgerechnet, auf ganze
+mm/s² gerundet und auf 10000 begrenzt. Ohne gesetzte Grenzwerte gelten jeweils
+10000 mm/s². Charts und Messdateien bleiben in m/s²; die Grenzwerte werden dafür
+durch 1000 geteilt. Überschreitet der Betrag des neuesten X-, Y- oder Z-Werts
 eines Sensors **max**, wird dessen Chart gelb; oberhalb von **maxmax** orange.
-Orange hat Vorrang. Maßgeblich sind die durch Zeroing korrigierten Ist-Werte.
+Orange hat Vorrang. Maßgeblich sind die angezeigten Messwerte (gefiltert oder
+ungefiltert, je nach Einstellung).
 Sobald keine Grenze mehr überschritten wird, ist das Chart wieder weiß;
 ältere Überschreitungen im sichtbaren Fenster halten die Warnfarbe nicht fest.
 In jedem Chart markieren gelbe gestrichelte Linien **+max / −max** und rote gestrichelte Linien
 **+maxmax / −maxmax**. Sie folgen den Eingabewerten und dem sichtbaren Zeitfenster.
-
-Nach jeder Verbindung, auch nach einem Neustart, wird automatisch ein Nullpunkt
-aus zwei Sekunden Messwerten bestimmt. Währenddessen bleiben die
-Beschleunigungskurven leer; anschließend zeigen sie immer genullte Werte.
-Die Sensoren während dieser zwei Sekunden ruhig halten.
-
-**Zeroing** berechnet je Sensor und Achse den arithmetischen Mittelwert der
-letzten zwei Sekunden. Der Button wird aktiv, sobald genug Messhistorie
-vorliegt, auch bei einem sichtbaren Chartfenster von nur einer Sekunde.
-Die Charts ziehen den gespeicherten Mittelwert von den Rohwerten ab.
-Die Offsets werden nicht als eigene Linien angezeigt. Ein erneuter Klick ersetzt die Offsets anhand
-der aktuellen Rohwert-Historie. Bei einer neuen Verbindung werden sie
-automatisch neu bestimmt. Die CSV-Dateien enthalten Rohwerte und, ab einem Zeroing,
-zusätzlich die genullten Werte in eigenen Spalten. Vor dem ersten Zeroing
-bleiben die genullten Spalten leer. Ein erneutes Zeroing gilt für nachfolgende
-Messblöcke; bereits aufgezeichnete oder zum Schreiben gepufferte Zeilen ändern sich nicht.
 
 Nach dem Verbinden laufen die Live-Charts ohne automatische CSV-Aufzeichnung.
 Unter **File / Settings** werden die Grenzwerte **max / maxmax** und die
@@ -262,15 +252,6 @@ aktuellen COM-Aufnahmeabschnitt bis zum nächsten COM-Start/Stopp. Nach einer
 ESP-Wiederverbindung wird eine weiterhin aktive COM-Aufzeichnung wieder
 übernommen. Der Button steuert ausschließlich die Accelerometer-Aufnahme.
 
-Vor jedem durch COM ausgelösten Aufnahmestart führt der Accelerometer automatisch
-ein Zeroing aller Sensorachsen mit den letzten zwei Sekunden Rohdaten durch.
-Das gilt auch bei COM-Fortsetzung, einer neuen COM-Datei und beim Übernehmen
-einer laufenden COM-Aufnahme nach ESP-Wiederverbindung. Fehlt noch die nötige
-Messhistorie, wartet die Accelerometer-Aufnahme auf das vollständige Zeroing;
-COM-Stopp oder manuelle Bedienung hebt den wartenden Start auf. Ein manueller
-Aufnahmestart führt kein automatisches Zeroing aus. Rohwerte und genullte Werte
-werden gemeinsam aufgezeichnet, sobald ein Zeroing vorliegt.
-
 Die Dateinamen entsprechen dem Schema der SimHub-Daten:
 `yyyy-MM-dd_HH-mm-ss.csv`, bei Kollisionen `_01`, `_02` usw. Die Namenszeit und
 `Timestamp` verwenden die lokale PC-Zeitzone, `TimestampUtc` ist explizit UTC.
@@ -285,13 +266,12 @@ Die Dateinamen entsprechen dem Schema der SimHub-Daten:
 | `Sensor` | `VL`, `VR`, `HR`, `HL` (Port 1 bis 4, nur C#-App) |
 | `X_m_s2`, `Y_m_s2`, `Z_m_s2` | Unveränderte Rohbeschleunigung mit kulturunabhängigem Dezimalpunkt |
 | `X_filtered_m_s2`, `Y_filtered_m_s2`, `Z_filtered_m_s2` | Gefilterte Beschleunigung: Butterworth-Tiefpass 2. Ordnung, 10 Hz bei 200 Hz |
-| `X_angle_deg`, `Y_angle_deg`, `Z_angle_deg` | Aktuelle, ungenullte Achsen-Neigungswinkel in Grad |
+| `X_angle_deg`, `Y_angle_deg`, `Z_angle_deg` | Aktuelle Achsen-Neigungswinkel in Grad |
 | `ClockSynchronized` | `1`, wenn der ESP-Zeitanker beim Erfassen gültig war |
 | `FifoOverrun` | `1` bei erkanntem Sensor-FIFO-Datenverlust |
 | `TimestampEstimated` | `1` bei rekonstruiertem/ersetztem Data-Ready-Zeitpunkt |
 | `DroppedSamples` | kumulative Verluste des ESP-Ausgabepuffers |
 | `BlockSequence` | Sequenznummer des übertragenen Pakets |
-| `X_zeroed_m_s2`, `Y_zeroed_m_s2`, `Z_zeroed_m_s2` | Rohwert minus gültigem Zeroing-Offset je Sensor/Achse; vor Zeroing leer |
 
 Ohne gültigen UTC-Zeitanker bleiben die beiden Kalenderzeitspalten leer.
 Ein eigener Schreibthread puffert Blöcke und flusht spätestens nach einer
@@ -313,7 +293,8 @@ Alle Fenster-, Bedien-, Status- und Charttexte stehen in der Sektion
 | `firmware.fqbn` | vollständiges ESP32-S3-Boardprofil |
 | `ui.window_s` | 1–60; 10 |
 | `ui.refresh_ms` | 50–1000; 100 |
-| `ui.max`, `ui.maxmax` | 0–1000000 m/s²; 10 / 20 |
+| `ui.max`, `ui.maxmax` | Ganze mm/s², 0–10000; jeweils 10000 |
+| `ui.threshold_unit` | `mm/s2`; ältere Werte ohne Kennung werden einmalig umgerechnet |
 
 ## Validierung
 

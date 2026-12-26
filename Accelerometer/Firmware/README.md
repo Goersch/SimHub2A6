@@ -179,8 +179,8 @@ resources are stored in flash.
 The four charts are named Port 1 through Port 4 and show X/Y/Z in m/s².
 Automatic or symmetric manual Y-axis scaling and windows of
 1/5/10/30/60 seconds can be selected. Pausing freezes the display; acquisition
-and recording continue. The live-display pause and zeroing buttons are
-disabled when no sensor is detected. Live transmission has its own ring
+and recording continue. The live-display pause button is disabled when no
+sensor is detected. Live transmission has its own ring
 buffer of 512 sensor samples; a slow browser may miss live points. These
 transmission gaps are shown separately and do not affect SD recording. Up to
 two downloads can run in parallel. The file list is limited to 32 entries per
@@ -281,9 +281,8 @@ if a day's CSVs exceed it, they remain as individual files.
 Web settings for the time range, automatic/manual Y-axis, chart type
 (acceleration or inclination angles), and X/Y/Z channels are stored in
 `/settings.ini` on the SD card in the `[Web]` section. The angle view shows
-the current, unzeroed axis inclinations in degrees; it does not apply the
-acceleration zeroing offsets. Changes are saved and loaded again the next time
-the measurement page opens.
+the current axis inclinations in degrees. Changes are saved and loaded again
+the next time the measurement page opens.
 The firmware web interface is entirely in English, including status, errors,
 and confirmations. “Detect Accelerometer” and “Detect SD card again” are on the status page.
 “Take Over Browser Time” is also on the status page. The measurement page
@@ -315,7 +314,7 @@ Files are stored under `/recordings/`, for example
 files are never appended to or overwritten. A new file with its own header
 is started before reaching 2 GiB.
 
-The CSV comment header contains the magic value `ACC4_RAW_CSV_V4`, Unix start
+The CSV comment header contains the magic value `ACC4_RAW_CSV_V5`, Unix start
 time in microseconds (0 if not synchronized), synchronization status, boot
 identifier, part number, sensor and axis counts, ordering, active sensor mask
 (`active_sensor_mask`, bits 0 through 3 correspond to Ports 1 through 4),
@@ -329,43 +328,18 @@ the UTC start-time anchor and the timestamp of the first active port; they
 remain empty without synchronization. They are followed by `relative_us`,
 twelve original signed 16-bit raw values in Port1/Port2/Port3/Port4 and
 X/Y/Z order, then `*_us` and `*_flags` for each sensor, and cumulative loss
-counters. Raw values are not rounded, zeroed, or reconstructed from USB
+counters. Raw values are not rounded or reconstructed from USB
 floats. Columns for all four ports are retained; values, timestamps, and
 flags for missing sensors remain empty (`missing_sensor_values=empty`)
 rather than containing fabricated zeroes.
 Conversion: `raw × 0.0039 g` or `raw × 0.0039 × 9.80665 m/s²`.
 The final twelve `*_angle_deg` columns contain the three current inclination
 angles for each port, calculated from the raw acceleration vector in degrees.
-They are not zeroed; they describe angles relative to the measured acceleration
-direction and are not Euler angles.
+They describe angles relative to the measured acceleration
+direction and are not Euler angles. The CSV has 49 columns.
 
-After every firmware restart or sensor detection, the live display automatically
-determines a zero point from two seconds of measurements. Keep the sensors still
-during this interval. Acceleration curves remain empty until their zero point is
-available; they always display corrected values afterwards. Reopening the browser
-reuses the current device baseline. The Zeroing button can establish a new one.
-An open browser clears its old history when the device restarts.
-
-Each new recording determines a separate fixed zero point for each active
-sensor and axis from the arithmetic mean of the first two seconds. The
-window starts with the first sensor sample in that recording; the sample
-exactly at the two-second boundary is excluded from the mean. Initial data
-are buffered in the existing recording queue. After calibration, these RAW
-data are written along with their corrected values.
-
-The twelve additional `*_zeroed_m_s2` columns contain
-`(raw − mean) × 0.0039 × 9.80665`. The original RAW columns remain unchanged.
-Comment lines `zero_mean_lsb_port_1` through `zero_mean_lsb_port_4` document
-the means before the data rows and in each new part file.
-The CSV therefore has 73 columns. If recording is stopped before calibration
-is complete, RAW data are saved and the corrected fields remain explicitly
-empty; the interface reports that calibration was incomplete. Buffer
-overflows are counted in the loss counter as before.
-
-The web page switches its charts between acceleration in m/s² and the current
-inclination angles in degrees. The separate Zeroing button applies its
-calibration to acceleration charts and recording fields. The angle columns
-and angle chart always use unzeroed values.
+The web page switches its charts between measured acceleration in m/s² and
+the current inclination angles in degrees.
 
 The sensors run independently: each row combines the next sample from every
 active sensor FIFO; it does **not** claim that the measurements are
@@ -426,8 +400,8 @@ also checks file selection, path validation, TAR headers, size limits, and
 block boundaries. An optional argument is the path to a test archive with
 file sizes 0, 1, 511, 512, and 513 bytes (each containing ASCII `A`), which
 can be opened with an independent TAR utility.
-The logger tests cover Int16 limits, RAW and zeroed columns, missing sensors
-and incomplete calibration, individual timestamps, large monotonic time
+The logger tests cover Int16 limits, raw and filtered acceleration, inclination
+angles, missing sensors, individual timestamps, large monotonic time
 jumps, buffer limits, loss-bearing sensor FIFO grouping, the 2 GiB limit,
 and path validation.
 `Test-WifiControl.ps1` uses Visual Studio C++ Build Tools to run the production
@@ -436,8 +410,6 @@ timing, AP handover and recovery, persistence/reload, unavailable storage,
 credential validation, scan results, and debounced BOOT recovery while the
 radio is off. It does not validate real Wi-Fi, flash power-loss behavior or AES;
 the firmware build links the ESP32's mbedTLS implementation.
-`Firmware/Tests/ZeroingTests.cpp` checks the two-second window, independent
-sensors, large timestamps, fractional means, and extreme values.
 The optional language test requires Node.js and uses the actual generated
 JavaScript with replacement language values:
 

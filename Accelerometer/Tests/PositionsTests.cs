@@ -81,8 +81,8 @@ namespace AccelerometerTests
             SetLanguage(catalog, "axis_x", "Translated X channel");
             SetLanguage(catalog, "axis_y", "Translated Y channel");
             SetLanguage(catalog, "axis_z", "Translated Z channel");
-            SetLanguage(catalog, "max", "Translated acceleration warning limit [metres per second squared]");
-            SetLanguage(catalog, "maxmax", "Translated acceleration alarm limit [metres per second squared]");
+            SetLanguage(catalog, "max", "Translated acceleration warning limit [millimetres per second squared]");
+            SetLanguage(catalog, "maxmax", "Translated acceleration alarm limit [millimetres per second squared]");
             SetLanguage(catalog, "sensor_vl", "Translated front left accelerometer with a long title");
             SetLanguage(catalog, "sensor_vr", "Translated front right accelerometer with a long title");
             SetLanguage(catalog, "sensor_hl", "Translated rear left accelerometer with a long title");
