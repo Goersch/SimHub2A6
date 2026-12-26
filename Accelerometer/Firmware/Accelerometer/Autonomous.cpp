@@ -49,6 +49,7 @@ std::atomic<bool> accepting(false), startRequested(false), stopRequested(false),
 std::atomic<bool> sensorDetectionRequested(false), sensorDetectionActive(false);
 std::atomic<bool> mounting(true);
 std::atomic<uint32_t> lost(0), fifoFlagged(0);
+std::atomic<uint16_t> activeFilterCutoffHz(10);
 // Below: file state is owned by the writer; disk also protects snapshots in HTTP.
 FILE* recording = nullptr;
 FILE* runtimeLog = nullptr;
@@ -94,9 +95,12 @@ struct WebSettings {
   uint32_t yLimitMilli;
   bool showAngles;
   uint8_t axesMask;
+  uint16_t filterCutoffHz;
+  uint16_t recordIntervalSamples;
 };
-constexpr WebSettings DefaultWebSettings = {10, true, 20000, false, 7};
+constexpr WebSettings DefaultWebSettings = {10, true, 20000, false, 7, 10, 1};
 WebSettings webSettings = DefaultWebSettings;
+LoggerFormat::SampleDecimator recordingDecimator;
 bool flushRuntimeLog() {
   if (!runtimeLog) return false;
   if (!fflush(runtimeLog) && !fsync(fileno(runtimeLog))) return true;
@@ -211,6 +215,10 @@ bool readWebSettingsFile(const char* path, WebSettings& settings) {
       settings.axesMask = uint8_t((settings.axesMask & ~2) | (value ? 2 : 0));
     else if (readSettingNumber(line, "axis_z", value) && (value == 0 || value == 1))
       settings.axesMask = uint8_t((settings.axesMask & ~4) | (value ? 4 : 0));
+    else if (readSettingNumber(line, "filter_hz", value) && value >= 0 && value <= 1000)
+      settings.filterCutoffHz = uint16_t(value);
+    else if (readSettingNumber(line, "record_interval_samples", value) && value >= 1 && value <= 1000)
+      settings.recordIntervalSamples = uint16_t(value);
   }
   bool ok = !ferror(file);
   fclose(file);
@@ -221,11 +229,12 @@ bool writeWebSettingsFile(const WebSettings& settings) {
   if (!file) return false;
   bool ok = fprintf(file,
     "[Web]\nwindow_seconds=%u\nauto_y_axis=%u\ny_limit_milli=%lu\nchart_mode=%u\n"
-    "axis_x=%u\naxis_y=%u\naxis_z=%u\n",
+    "axis_x=%u\naxis_y=%u\naxis_z=%u\nfilter_hz=%u\nrecord_interval_samples=%u\n",
     settings.windowSeconds, settings.autoYAxis ? 1U : 0U,
     (unsigned long)settings.yLimitMilli, settings.showAngles ? 1U : 0U,
     settings.axesMask & 1 ? 1U : 0U, settings.axesMask & 2 ? 1U : 0U,
-    settings.axesMask & 4 ? 1U : 0U) > 0;
+    settings.axesMask & 4 ? 1U : 0U, unsigned(settings.filterCutoffHz),
+    unsigned(settings.recordIntervalSamples)) > 0;
   if (fflush(file) || fsync(fileno(file))) ok = false;
   if (fclose(file)) ok = false;
   if (!ok) { SD.remove("/settings.ini.tmp"); return false; }
@@ -248,9 +257,11 @@ void loadWebSettings() {
   if (readWebSettingsFile("/sd/settings.ini", loaded) ||
       readWebSettingsFile("/sd/settings.ini.bak", loaded)) {
     webSettings = loaded;
+    activeFilterCutoffHz = loaded.filterCutoffHz;
     return;
   }
   webSettings = loaded;
+  activeFilterCutoffHz = loaded.filterCutoffHz;
   if (!writeWebSettingsFile(webSettings))
     runtimeLogRecord("event=settings_ini_create_failed\n");
 }
@@ -373,6 +384,7 @@ void archiveClosedFiles() {
 void mount() {
   if (runtimeLog) { fflush(runtimeLog); fclose(runtimeLog); runtimeLog = nullptr; }
   webSettings = DefaultWebSettings;
+  activeFilterCutoffHz = DefaultWebSettings.filterCutoffHz;
   lastLogCleanupDay = -1;
   SD.end(); totalBytes = usedBytes = 0;
   if (!SD.begin(SD_CS, sdSpi, SD_HZ, "/sd", 8, false) || SD.cardType() == CARD_NONE) { sdState = "sd_missing"; return; }
@@ -433,7 +445,9 @@ bool openPart() {
     "# boot_id=%08lx\n# part=%u\n# sensors=4\n# axes=3\n# sensor_order=Port1,Port2,Port3,Port4\n"
     "# active_sensor_mask=%u\n# missing_sensor_values=empty\n"
     "# sample_rate_hz=%u\n# range_g=16\n# scale_g_per_lsb=0.0039\n# scale_m_s2_per_lsb=%.9f\n"
-    "# unit=int16_lsb\n# filtered_unit=m_s2\n# filtered_definition=2nd_order_Butterworth_low_pass_10Hz_200Hz\n"
+    "# recording_interval_samples=%u\n# recording_sample_rate_hz=%.6f\n"
+    "# unit=int16_lsb\n# filtered_unit=m_s2\n# filtered_definition=2nd_order_Butterworth_low_pass\n"
+    "# filter_cutoff_hz=%u\n"
     "# angle_unit=degrees\n# angle_definition=atan2(axis,sqrt(other_axes_squared_sum))_from_raw_acceleration\n"
     "# relative_origin_esp_us=%llu\n"
     "# flags=bit1:fifo_overrun;bit2:timestamp_estimated\n"
@@ -445,8 +459,10 @@ bool openPart() {
     "Port1_us,Port1_flags,Port2_us,Port2_flags,Port3_us,Port3_flags,Port4_us,Port4_flags,lost_samples,fifo_flagged_samples,"
     "Port1_X_angle_deg,Port1_Y_angle_deg,Port1_Z_angle_deg,Port2_X_angle_deg,Port2_Y_angle_deg,Port2_Z_angle_deg,"
     "Port3_X_angle_deg,Port3_Y_angle_deg,Port3_Z_angle_deg,Port4_X_angle_deg,Port4_Y_angle_deg,Port4_Z_angle_deg\n",
-    (long long)startUtc, startUtc != 0, (unsigned long)bootId, part - 1, unsigned(assembler.activeMask), SAMPLE_RATE_HZ,
-    double(ACCELERATION_SCALE), (unsigned long long)origin);
+    (long long)startUtc, startUtc != 0, (unsigned long)bootId, part - 1, unsigned(assembler.activeMask), unsigned(SAMPLE_RATE_HZ),
+    double(ACCELERATION_SCALE), unsigned(webSettings.recordIntervalSamples),
+    double(SAMPLE_RATE_HZ) / webSettings.recordIntervalSamples,
+    unsigned(webSettings.filterCutoffHz), (unsigned long long)origin);
   if (n <= 0 || size_t(n) >= sizeof(header) || fwrite(header, 1, n, recording) != size_t(n)) { fail(); return false; }
   recordingBytes += n;
   return flushRecording();
@@ -457,6 +473,7 @@ void start() {
   if (strcmp(sdState, "sd_ready") || !active) { recordState = !active ? "sensors_missing" : "record_error"; return; }
   xQueueReset(queue); buffered = 0;
   assembler.configure(active); lost = 0; fifoFlagged = 0;
+  recordingDecimator.configure(webSettings.recordIntervalSamples);
   origin = esp_timer_get_time(); startUtc = clockReady() ? utcNow() : 0;
   char name[96];
   if (startUtc) {
@@ -472,6 +489,7 @@ void start() {
 }
 void consume(const Sample& s) {
   if (s.us < origin) return;
+  if (!recordingDecimator.keep(s.sensor, s.sensorSampleIndex)) return;
   Sample row[4]; uint32_t discarded = 0;
   bool complete = assembler.push(s, row, discarded); lost += discarded;
   if (!complete) return;
@@ -583,16 +601,20 @@ bool diskLock(httpd_req_t* r) {
 esp_err_t statusHandler(httpd_req_t* r) {
   // Card detection can take seconds with a missing/miswired card. Polling
   // during that operation must not turn a successful mount request into busy.
-  if (mounting || remountRequested) return json(r, "{\"mounting\":true}");
+  if (mounting || remountRequested)
+    return json(r, "{\"mounting\":true,\"sample_rate_hz\":" + String(unsigned(SAMPLE_RATE_HZ)) + "}");
   if (xSemaphoreTake(disk, pdMS_TO_TICKS(100)) != pdTRUE) {
-    if (mounting || remountRequested) return json(r, "{\"mounting\":true}");
+    if (mounting || remountRequested)
+      return json(r, "{\"mounting\":true,\"sample_rate_hz\":" + String(unsigned(SAMPLE_RATE_HZ)) + "}");
     return error(r, "503 Service Unavailable", "busy");
   }
   String out = "{\"sd\":\"" + String(sdState) + "\",\"state\":\"" + recordState + "\",\"recording\":" + (accepting ? "true" : "false") +
     ",\"path\":\"" + currentPath + "\",\"total\":" + String((unsigned long long)totalBytes) + ",\"used\":" + String((unsigned long long)usedBytes) +
     ",\"lost\":" + String(lost.load()) + ",\"fifo\":" + String(fifoFlagged.load()) + ",\"sensors\":" + String(mask()) +
     ",\"sensor_detection\":" + (sensorDetectionInProgress() ? "true" : "false") +
-    ",\"synced\":" + (clockReady() ? "true" : "false") + ",\"unix_ms\":" + String((long long)(utcNow() / 1000)) + "}";
+    ",\"synced\":" + (clockReady() ? "true" : "false") +
+    ",\"sample_rate_hz\":" + String(unsigned(SAMPLE_RATE_HZ)) +
+    ",\"unix_ms\":" + String((long long)(utcNow() / 1000)) + "}";
   xSemaphoreGive(disk); return json(r, out);
 }
 esp_err_t liveHandler(httpd_req_t* r) {
@@ -682,6 +704,8 @@ esp_err_t settingsHandler(httpd_req_t* r) {
     ",\"auto_y_axis\":" + (webSettings.autoYAxis ? "true" : "false") +
     ",\"y_limit_milli\":" + String(webSettings.yLimitMilli) +
     ",\"chart_mode\":" + (webSettings.showAngles ? "1" : "0") +
+    ",\"filter_hz\":" + String(unsigned(webSettings.filterCutoffHz)) +
+    ",\"record_interval_samples\":" + String(unsigned(webSettings.recordIntervalSamples)) +
     ",\"axis_x\":" + (webSettings.axesMask & 1 ? "true" : "false") +
     ",\"axis_y\":" + (webSettings.axesMask & 2 ? "true" : "false") +
     ",\"axis_z\":" + (webSettings.axesMask & 4 ? "true" : "false") + "}";
@@ -868,7 +892,8 @@ esp_err_t commandHandler(httpd_req_t* r) {
       return error(r, "503 Service Unavailable", failure);
     }
     WebSettings updated = {unsigned(window), autoYAxis != 0, uint32_t(limitMilli), chartMode != 0,
-      uint8_t((axisX ? 1 : 0) | (axisY ? 2 : 0) | (axisZ ? 4 : 0))};
+      uint8_t((axisX ? 1 : 0) | (axisY ? 2 : 0) | (axisZ ? 4 : 0)),
+      webSettings.filterCutoffHz, webSettings.recordIntervalSamples};
     if (!writeWebSettingsFile(updated)) {
       xSemaphoreGive(disk);
       runtimeLogRecord("event=settings_ini_write_failed\n");
@@ -877,6 +902,55 @@ esp_err_t commandHandler(httpd_req_t* r) {
     webSettings = updated;
     xSemaphoreGive(disk);
     runtimeLogRecord("event=settings_saved\n");
+  } else if (command == "filter") {
+    long cutoff;
+    if (!parseInteger(query(r, "filter_hz"), cutoff) || cutoff < 0 || cutoff > 1000)
+      return error(r, "400 Bad Request", "invalid_request");
+    if (!diskLock(r)) return ESP_OK;
+    if (strcmp(sdState, "sd_ready")) {
+      const char* failure = sdState;
+      xSemaphoreGive(disk);
+      return error(r, "503 Service Unavailable", failure);
+    }
+    if (recording || accepting || startRequested || mounting || remountRequested) {
+      xSemaphoreGive(disk);
+      return error(r, "409 Conflict", "busy");
+    }
+    WebSettings updated = webSettings;
+    updated.filterCutoffHz = uint16_t(cutoff);
+    if (!writeWebSettingsFile(updated)) {
+      xSemaphoreGive(disk);
+      runtimeLogRecord("event=settings_ini_write_failed\n");
+      return error(r, "500 Internal Server Error", "sd_error");
+    }
+    webSettings = updated;
+    activeFilterCutoffHz = updated.filterCutoffHz;
+    xSemaphoreGive(disk);
+    runtimeLogRecord("event=filter_saved cutoff_hz=%u\n", unsigned(cutoff));
+  } else if (command == "record_interval") {
+    long interval;
+    if (!parseInteger(query(r, "interval_samples"), interval) || interval < 1 || interval > 1000)
+      return error(r, "400 Bad Request", "invalid_request");
+    if (!diskLock(r)) return ESP_OK;
+    if (strcmp(sdState, "sd_ready")) {
+      const char* failure = sdState;
+      xSemaphoreGive(disk);
+      return error(r, "503 Service Unavailable", failure);
+    }
+    if (recording || accepting || startRequested || mounting || remountRequested) {
+      xSemaphoreGive(disk);
+      return error(r, "409 Conflict", "busy");
+    }
+    WebSettings updated = webSettings;
+    updated.recordIntervalSamples = uint16_t(interval);
+    if (!writeWebSettingsFile(updated)) {
+      xSemaphoreGive(disk);
+      runtimeLogRecord("event=settings_ini_write_failed\n");
+      return error(r, "500 Internal Server Error", "sd_error");
+    }
+    webSettings = updated;
+    xSemaphoreGive(disk);
+    runtimeLogRecord("event=record_interval_saved samples=%u\n", unsigned(interval));
   } else if (command == "time") {
     String value = query(r, "ms");
     if (value.length() < 12 || value.length() > 15) return error(r, "400 Bad Request", "invalid_time");
@@ -1056,6 +1130,7 @@ void begin(uint32_t boot) {
   if (xTaskCreatePinnedToCore(writer, "SD-writer", 8192, nullptr, 1, nullptr, 0) != pdPASS) return;
   xTaskCreatePinnedToCore(network, "WiFi", 6144, nullptr, 1, nullptr, 0);
 }
+uint16_t filterCutoffHz() { return activeFilterCutoffHz.load(); }
 void sensors(uint8_t value) {
   portENTER_CRITICAL(&mux);
   sensorMask = value;
@@ -1076,8 +1151,8 @@ void completeSensorDetection(uint8_t value) {
   runtimeLogRecord("event=sensor_detection_complete mask=%02x\n", value);
   sensorDetectionActive = false;
 }
-void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], const float filtered[3], const float angles[3], uint8_t flags) {
-  Sample s = {}; s.sensor = sensor; s.us = us; s.flags = flags;
+void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], const float filtered[3], const float angles[3], uint8_t flags, uint64_t sensorSampleIndex) {
+  Sample s = {}; s.sensor = sensor; s.us = us; s.flags = flags; s.sensorSampleIndex = sensorSampleIndex;
   memcpy(s.raw, raw, sizeof(s.raw));
   memcpy(s.filtered, filtered, sizeof(s.filtered));
   memcpy(s.angles, angles, sizeof(s.angles));

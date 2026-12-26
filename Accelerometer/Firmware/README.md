@@ -2,7 +2,7 @@
 
 The firmware extends the existing **ESP32-S3 DevKitC-1 N16R8** profile
 (16 MB Quad Flash, 8 MB Octal PSRAM). All four ADXL345 sensors, their
-registers, 200 Hz per sensor, ±16 g range, interrupts, and the USB protocol
+registers, 800 Hz per sensor, ±16 g range, interrupts, and the USB protocol
 version are retained. The existing OR-gate circuit is unchanged.
 
 ## Connecting the microSD card
@@ -279,10 +279,18 @@ sources are removed. Write errors leave the source CSVs available for retry.
 FAT32's single-file limit (less than 4 GiB) also applies to daily archives;
 if a day's CSVs exceed it, they remain as individual files.
 Web settings for the time range, automatic/manual Y-axis, chart type
-(acceleration or inclination angles), and X/Y/Z channels are stored in
-`/settings.ini` on the SD card in the `[Web]` section. The angle view shows
-the current axis inclinations in degrees. Changes are saved and loaded again
-the next time the measurement page opens.
+(acceleration or inclination angles), X/Y/Z channels, accelerometer filter
+cutoff, and recording interval are stored in `/settings.ini` on the SD card in
+the `[Web]` section.
+The Status and Information page accepts a filter cutoff of 0–1000 Hz; 0
+disables the filter. With the fixed 800 Hz sample rate, Nyquist is 400 Hz, so
+cutoffs from 400–1000 Hz are accepted but bypass filtering. The page displays
+the 1.25 ms sensor period and allows recording every 1–1000th sample. This only
+decimates firmware SD recordings; live and USB data remain at 800 Hz. Filter
+and interval settings cannot be changed during a recording. Each CSV header
+records the selected cutoff and interval. The angle view shows the current axis
+inclinations in degrees. Chart settings are loaded when the measurement page
+opens.
 The firmware web interface is entirely in English, including status, errors,
 and confirmations. “Detect Accelerometer” and “Detect SD card again” are on the status page.
 “Take Over Browser Time” is also on the status page. The measurement page
@@ -390,18 +398,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/build.ps1 -Tes
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Prepare-Firmware.ps1 -Check
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Tests/Test-WifiControl.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Tests/Test-SensorClock.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/Tests/Test-Filter.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File Accelerometer/Firmware/build.ps1
 ```
 
 In a Visual Studio Developer Command Prompt, compile and run the native tests
-with `/EHsc /std:c++14 /W4 /WX`: `Firmware/Tests/WireProtocolTests.cpp` and
-`Firmware/Tests/LoggerFormatTests.cpp`. `Firmware/Tests/ArchiveFormatTests.cpp`
+with `/EHsc /std:c++14 /W4 /WX`: `Firmware/Tests/WireProtocolTests.cpp`,
+`Firmware/Tests/LoggerFormatTests.cpp`, and `Firmware/Tests/FilterTests.cpp`.
+`Firmware/Tests/ArchiveFormatTests.cpp`
 also checks file selection, path validation, TAR headers, size limits, and
 block boundaries. An optional argument is the path to a test archive with
 file sizes 0, 1, 511, 512, and 513 bytes (each containing ASCII `A`), which
 can be opened with an independent TAR utility.
 The logger tests cover Int16 limits, raw and filtered acceleration, inclination
-angles, missing sensors, individual timestamps, large monotonic time
+angles, configurable sample decimation, missing sensors, individual timestamps, large monotonic time
 jumps, buffer limits, loss-bearing sensor FIFO grouping, the 2 GiB limit,
 and path validation.
 `Test-WifiControl.ps1` uses Visual Studio C++ Build Tools to run the production
@@ -454,7 +464,8 @@ timing and strapping behavior require this hardware check.
    faulty cards as well as exFAT; the web interface and USB must remain
    usable.
 6. Run a recording for an extended period and compare CSV row count with
-   200 Hz. For a file-splitting test, temporarily reduce `SplitBytes` in a
+   800 Hz divided by the selected recording interval. For a file-splitting
+   test, temporarily reduce `SplitBytes` in a
    test copy; verify all part headers and complete rows. Keep production at
    2 GiB.
 7. Connect using C#: the AP should disappear, the SD file should close, and

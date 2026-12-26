@@ -44,9 +44,9 @@ Angles are calculated from each current acceleration vector:
 between each sensor axis and the measured acceleration direction; they are not
 Euler angles and do not provide absolute yaw. `channels = 36`,
 `configurationId = 0xAD340003`. The filter is a 2nd-order Butterworth
-low-pass with 10 Hz cutoff at 200 Hz per sensor axis.
+low-pass with a configurable cutoff at 800 Hz per sensor axis.
 `sensorMask` bit N indicates a detected sensor N. Firmware announces every
-second and responds to explicit requests. Current configuration: 200 Hz per
+second and responds to explicit requests. Current configuration: 800 Hz per
 sensor, blockSize 32. The host rejects unsupported profiles and rates above
 1000 Hz/sensor. Hardware pin definitions are in `BoardConfig.h`.
 The target board is ESP32-S3 DevKitC-1 N16R8 (16 MB Quad flash, 8 MB Octal PSRAM).
@@ -118,7 +118,7 @@ clock replies and device announcements, so it is not itself a sample-loss count.
 Global sample index order follows acquisition-task enqueue order. Acquisition
 timestamps are strictly increasing **per sensor**, but need not be globally
 sorted across sensors. Backlogged FIFO timestamps after the first sample are
-reconstructed with the nominal 5000 µs interval, marked estimated; charts use
+reconstructed with the nominal 1250 µs interval, marked estimated; charts use
 the timestamps rather than block arrival times. No simultaneous four-sensor
 sample is implied. FIFO-overrun indications and long per-sensor gaps break chart
 lines; raw values remain in the CSV.

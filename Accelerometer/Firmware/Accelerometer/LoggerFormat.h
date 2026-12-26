@@ -9,11 +9,29 @@ namespace LoggerFormat {
 constexpr uint64_t SplitBytes = 2ULL * 1024 * 1024 * 1024;
 struct Sample {
   uint64_t us;
+  uint64_t sensorSampleIndex;
   uint32_t sequence;
   int16_t raw[3];
   float filtered[3];
   float angles[3];
   uint8_t sensor, flags;
+};
+struct SampleDecimator {
+  unsigned interval = 1;
+  uint64_t anchors[4] = {};
+  bool initialized[4] = {};
+  void configure(unsigned value) {
+    interval = value ? value : 1;
+    for (unsigned sensor = 0; sensor < 4; ++sensor) initialized[sensor] = false;
+  }
+  bool keep(uint8_t sensor, uint64_t sampleIndex) {
+    if (sensor >= 4) return false;
+    if (!initialized[sensor]) {
+      anchors[sensor] = sampleIndex;
+      initialized[sensor] = true;
+    }
+    return (sampleIndex - anchors[sensor]) % interval == 0;
+  }
 };
 struct Assembler {
   Sample pending[4][64] = {};

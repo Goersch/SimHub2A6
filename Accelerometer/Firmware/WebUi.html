@@ -17,6 +17,18 @@
 <p id="wifiError" role="alert" style="color:#ffb7a9;white-space:pre-wrap"></p>
 <p class="hint" data-i18n="wifi_hint"></p>
 </section>
+<section>
+<div class="toolbar"><label><span data-i18n="filter_cutoff"></span><input id="filterCutoff" type="number" min="0" max="1000" step="1" value="10"></label>
+<button id="saveFilter" data-i18n="filter_save" disabled></button></div>
+<p class="hint" data-i18n="filter_hint"></p>
+<p id="filterStatus" class="hint" role="status"></p>
+<p id="samplePeriod" class="status" role="status"></p>
+<div class="toolbar"><label><span data-i18n="record_interval"></span><input id="recordInterval" type="number" min="1" max="1000" step="1" value="1"></label>
+<button id="saveRecordInterval" data-i18n="record_interval_save" disabled></button></div>
+<p id="recordIntervalPeriod" class="status" role="status"></p>
+<p class="hint" data-i18n="record_interval_hint"></p>
+<p id="recordIntervalStatus" class="hint" role="status"></p>
+</section>
 <div class="toolbar"><button id="detectAccelerometers" data-i18n="detect_accelerometers" disabled></button>
 <button id="mount" data-i18n="mount" disabled></button><button id="time" data-i18n="sync"></button></div>
 <p><a id="measurementsLink" href="/" data-i18n="measurements_link"></a></p>
@@ -81,6 +93,9 @@ for(let i=0;isMeasurementPage&&i<4;i++){
 let after=0,liveBoot=null,paused=false,liveGaps=0,latest=0,clockMs=0,clockAt=null,clockSynced=false,attemptedSync=false,offset=0,nextOffset=0,fileFolder='recordings';
 const clockMaxAgeMs=3000;
 let settingsLoaded=false,settingsTimer=null,settingsSaving=false,settingsSavePending=false;
+let filterLoaded=false,filterSaving=false,filterRecording=false,filterReady=false,filterSavedHz=null;
+let intervalSaving=false,intervalSavedSamples=null;
+let sampleRateHz=null;
 const selected=new Set(),fileChecks=new Map();let fileBusy=false,fileLoading=false;
 const bytes=n=>t('bytes',{value:(Number(n)/1048576).toLocaleString(t('locale'),{maximumFractionDigits:1})});
 async function api(path,post=false,body=undefined){
@@ -90,6 +105,53 @@ async function api(path,post=false,body=undefined){
 function showError(e){const text=e.localized?e.message:t('external_error',{error:e.message||String(e)});$('error').textContent=text;$('filesError').textContent=text}
 function showWifiError(e){$('wifiError').textContent=e.localized?e.message:t('external_error',{error:e.message||String(e)})}
 async function command(action,extra=''){await api('/api/command?do='+action+extra,true)}
+function renderFilterControls(){
+ const raw=$('filterCutoff').value,value=Number(raw);
+ const valid=/^(0|[1-9]\d*)$/.test(raw)&&Number.isInteger(value)&&value>=0&&value<=1000;
+ $('saveFilter').disabled=!filterLoaded||!filterReady||filterSaving||filterRecording||!valid||value===filterSavedHz;
+}
+function renderRecordIntervalControls(){
+ const raw=$('recordInterval').value,value=Number(raw);
+ const valid=/^[1-9]\d*$/.test(raw)&&Number.isInteger(value)&&value>=1&&value<=1000;
+ $('saveRecordInterval').disabled=!filterLoaded||!filterReady||intervalSaving||filterRecording||!valid||value===intervalSavedSamples;
+}
+function renderRecordIntervalPeriod(){
+ const raw=$('recordInterval').value;
+ if(!sampleRateHz||!/^[1-9]\d*$/.test(raw)||Number(raw)>1000){$('recordIntervalPeriod').textContent='';return}
+ const interval=Number(raw),period=(1000*interval/sampleRateHz).toLocaleString(t('locale'),{maximumFractionDigits:4});
+ const rate=(sampleRateHz/interval).toLocaleString(t('locale'),{maximumFractionDigits:4});
+ $('recordIntervalPeriod').textContent=t('record_interval_period',{period,rate});
+}
+async function loadFilterSettings(){
+ try{
+  const s=await api('/api/settings');
+  filterSavedHz=Number(s.filter_hz);$('filterCutoff').value=String(filterSavedHz);
+  intervalSavedSamples=Number(s.record_interval_samples);$('recordInterval').value=String(intervalSavedSamples);
+  filterLoaded=true;renderFilterControls();renderRecordIntervalControls();renderRecordIntervalPeriod();
+ }catch(e){filterLoaded=false;showError(e);renderFilterControls();renderRecordIntervalControls()}
+}
+$('filterCutoff').oninput=()=>{ $('filterStatus').textContent='';renderFilterControls() };
+$('recordInterval').oninput=()=>{ $('recordIntervalStatus').textContent='';renderRecordIntervalControls();renderRecordIntervalPeriod() };
+$('saveFilter').onclick=async()=>{
+ const cutoff=Number($('filterCutoff').value);
+ if(!/^(0|[1-9]\d*)$/.test($('filterCutoff').value)||!Number.isInteger(cutoff)||cutoff<0||cutoff>1000||filterSaving||filterRecording)return;
+ filterSaving=true;renderFilterControls();clearErrors();
+ try{
+  await command('filter','&filter_hz='+cutoff);
+  filterSavedHz=cutoff;$('filterStatus').textContent=t('filter_saved');
+ }catch(e){showError(e)}
+ finally{filterSaving=false;renderFilterControls()}
+};
+$('saveRecordInterval').onclick=async()=>{
+ const raw=$('recordInterval').value,interval=Number(raw);
+ if(!/^[1-9]\d*$/.test(raw)||!Number.isInteger(interval)||interval<1||interval>1000||intervalSaving||filterRecording)return;
+ intervalSaving=true;renderRecordIntervalControls();clearErrors();
+ try{
+  await command('record_interval','&interval_samples='+interval);
+  intervalSavedSamples=interval;$('recordIntervalStatus').textContent=t('record_interval_saved');
+ }catch(e){showError(e)}
+ finally{intervalSaving=false;renderRecordIntervalControls()}
+};
 let wifiLoaded=false,wifiDirty=false,wifiBusy=false,wifiWaiting=false,wifiLastNetworks='',wifiScanning=false;
 function renderWifiControls(){
  const client=$('wifiMode').value==='client';
@@ -141,7 +203,7 @@ async function pollWifi(){
  }catch(e){$('wifiState').textContent=t('wifi_unreachable');showWifiError(e)}
  finally{setTimeout(pollWifi,1000)}
 }
-if(isStatusPage)pollWifi();
+if(isStatusPage){pollWifi();loadFilterSettings()}
 function settingsQuery(){
  const limitMilli=Math.round(Number($('limit').value)*1000);
  return '&window_seconds='+encodeURIComponent($('window').value)+
@@ -284,6 +346,16 @@ async function initializeMeasurement(){
 async function pollStatus(){
  try{
   const s=await api('/api/status');
+  if(isStatusPage){
+   filterRecording=!!s.recording;filterReady=!s.mounting&&s.sd==='sd_ready';
+   if(Number.isFinite(Number(s.sample_rate_hz))&&Number(s.sample_rate_hz)>0){
+    sampleRateHz=Number(s.sample_rate_hz);
+    const period=(1000/sampleRateHz).toLocaleString(t('locale'),{maximumFractionDigits:4});
+    $('samplePeriod').textContent=t('sample_period',{rate:sampleRateHz,period});
+    renderRecordIntervalPeriod();
+   }
+   renderFilterControls();renderRecordIntervalControls();
+  }
   const detecting=!!s.sensor_detection;
   $('detectAccelerometers').textContent=t(detecting?'detecting_accelerometers':'detect_accelerometers');
   $('detectAccelerometers').disabled=!!s.mounting||!!s.recording||detecting;

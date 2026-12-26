@@ -98,7 +98,14 @@ void readAxes(int sensor, float* xyz, int16_t* raw) {
 }
 void acquire(void*) {
   uint64_t lastTime[4] = {};
+  uint64_t sensorSampleIndex[4] = {};
+  uint16_t activeFilterHz = 0xFFFF;
   for (;;) {
+    uint16_t requestedFilterHz = Autonomous::filterCutoffHz();
+    if (requestedFilterHz != activeFilterHz) {
+      sensorFilter.configure(requestedFilterHz, SAMPLE_RATE_HZ);
+      activeFilterHz = requestedFilterHz;
+    }
     // Poll as a fallback if an interrupt edge was missed. FIFO prevents stale
     // duplicate samples; interrupts provide the first sample's timestamp.
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
@@ -148,7 +155,7 @@ void acquire(void*) {
         Inclination::fromAcceleration(sample.xyz, sample.angles);
         for (int axis = 0; axis < 3; ++axis)
           sample.filtered[axis] = sensorFilter.sensors[sensor].axes[axis].update(sample.xyz[axis]);
-        Autonomous::sample(sensor, sample.espUs, raw, sample.filtered, sample.angles, sample.flags);
+        Autonomous::sample(sensor, sample.espUs, raw, sample.filtered, sample.angles, sample.flags, sensorSampleIndex[sensor]++);
         portENTER_CRITICAL(&stateMux);
         if (clockLeaseUntil > uint64_t(esp_timer_get_time())) {
           sample.utcUs = clockUtc + int64_t(sample.espUs) - int64_t(clockEsp); sample.flags |= 1;

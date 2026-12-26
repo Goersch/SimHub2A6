@@ -20,6 +20,18 @@ static const char WEB_PAGE[] PROGMEM = R"WEBRESOURCE(<!doctype html>
 <p id="wifiError" role="alert" style="color:#ffb7a9;white-space:pre-wrap"></p>
 <p class="hint" data-i18n="wifi_hint"></p>
 </section>
+<section>
+<div class="toolbar"><label><span data-i18n="filter_cutoff"></span><input id="filterCutoff" type="number" min="0" max="1000" step="1" value="10"></label>
+<button id="saveFilter" data-i18n="filter_save" disabled></button></div>
+<p class="hint" data-i18n="filter_hint"></p>
+<p id="filterStatus" class="hint" role="status"></p>
+<p id="samplePeriod" class="status" role="status"></p>
+<div class="toolbar"><label><span data-i18n="record_interval"></span><input id="recordInterval" type="number" min="1" max="1000" step="1" value="1"></label>
+<button id="saveRecordInterval" data-i18n="record_interval_save" disabled></button></div>
+<p id="recordIntervalPeriod" class="status" role="status"></p>
+<p class="hint" data-i18n="record_interval_hint"></p>
+<p id="recordIntervalStatus" class="hint" role="status"></p>
+</section>
 <div class="toolbar"><button id="detectAccelerometers" data-i18n="detect_accelerometers" disabled></button>
 <button id="mount" data-i18n="mount" disabled></button><button id="time" data-i18n="sync"></button></div>
 <p><a id="measurementsLink" href="/" data-i18n="measurements_link"></a></p>
@@ -65,7 +77,7 @@ static const char WEB_PAGE[] PROGMEM = R"WEBRESOURCE(<!doctype html>
 </div>
 <script>
 'use strict';
-const L={"cancel_delete":"Cancel","back":"Back","file_folder":"Folder","recordings_folder":"Measurements","logs_folder":"Runtime logs","checking_status":"Checking device status – please wait","start_blocked":"Cannot record: {reason}","files_loading":"Loading files…","files_empty":"No files on this page.","port_title":"Port {number}","sd_mounting":"Detecting SD card – please wait","status_link":"Status and information","measurements_link":"Back to measurements","detect_accelerometers":"Detect Accelerometer","detecting_accelerometers":"Detecting accelerometers…","locale":"en","title":"Accelerometer – standalone data logger","start":"Start recording","stop":"Stop recording","pause":"Pause live display","resume":"Resume live display","sync":"Take Over Browser Time","files":"File management","mount":"Detect SD card again","window":"Visible time range","seconds":"{seconds} seconds","auto_scale":"Automatic Y-axis","chart_type":"Chart values","acceleration":"Acceleration","angles":"Angles","limit_acceleration":"Y-axis ± (m/s²)","limit_angle":"Y-axis ± (°)","axis_x":"X","axis_y":"Y","axis_z":"Z","sensor_vl":"Front left (VL)","sensor_vr":"Front right (VR)","sensor_hl":"Rear left (HL)","sensor_hr":"Rear right (HR)","unit":"m/s²","angle_unit":"°","seconds_ago":"−{seconds} s","now":"now","refresh":"Refresh","file_name":"File","file_date":"Date (local)","file_size":"Size","file_actions":"Actions","previous":"Previous page","next":"Next page","bytes":"{value} MiB","storage":"SD: {status} · Used: {used} · Free: {free} · Total: {total}","state":"Recording: {state} {path}: {sensors}","loss":"Lost sensor samples: {lost} · Samples flagged for FIFO overflow: {fifo} · Live transmission gaps: {live}","clock":"ESP32 system time (local): {time}","clock_unavailable":"ESP32 time unavailable – no current response from device","unsynced":"Time not synchronized","sd_missing":"No SD card detected","sd_fat32":"FAT32 required – format the card on a PC","sd_error":"SD card error – check the card and connection","sd_full":"SD card full","sd_ready":"SD card ready","idle":"Stopped","recording":"Recording in progress","record_error":"Recording failed – check the SD card","record_full":"Recording stopped – SD card full","sensors_missing":"At least one sensor must be detected to record – any port can be used","busy":"Device busy – please try again","invalid_file":"Invalid or missing file","active_file":"File is currently in use","invalid_request":"Invalid request","usb_active":"USB application connected – web operation disabled","invalid_time":"Invalid time","delete_error":"Could not delete file","request_error":"Request failed","external_error":"Request failed: {error}","download":"Download","delete":"Delete","confirm_delete":"Permanently delete file \"{name}\"?","select_page":"Select files on this page","select_file":"Select {name}","selected_files":"{count} file(s) selected","download_selected":"Download selected","delete_selected":"Delete selected","confirm_delete_selected":"Permanently delete {count} selected files? {names}","deleting_files":"Deleting selected files…","delete_summary":"Deleted: {deleted}. Failed: {failed}.","download_archive":"Archive download requested. Check your browser downloads.","archive_error":"Archive download failed","download_archive_hint":"Selected files are downloaded together as a TAR archive.","wifi_mode":"Wi-Fi mode","wifi_ap":"Access Point","wifi_client":"Client","wifi_ssid":"SSID","wifi_password":"Password","wifi_scan":"Scan networks","wifi_scanning":"Scanning networks...","wifi_connect":"Connect","wifi_apply":"Apply Access Point","wifi_switching":"Applying Wi-Fi settings...","wifi_connecting":"Connecting to Wi-Fi (up to 20 seconds)...","wifi_connected":"Connected to {ssid}. Open http://{ip}/ on the same network. The Access Point closes after 10 seconds.","wifi_ap_active":"Access Point active: Accelerometer / http://192.168.4.1/","wifi_hint":"Select Client, scan and choose an SSID, enter its password (leave empty for an open network), then select Connect. Enter the password for every connection attempt. Settings are saved on the ESP32. Press and release BOOT to restore Access Point mode and restart.","wifi_unreachable":"Wi-Fi is changing or unavailable. For Client mode, join the selected network and open the device IP address. If connecting fails, reconnect to Accelerometer and open http://192.168.4.1/status to see the error.","wifi_connect_error":"Connection failed or was lost. Access Point mode has been restored. Check the SSID and password and try again.","wifi_save_error":"Wi-Fi settings could not be saved on the ESP32.","wifi_settings_error":"Saved Wi-Fi settings could not be loaded. Access Point mode is active.","wifi_scan_error":"Available Wi-Fi networks could not be scanned. Please try again.","wifi_ap_error":"The Wi-Fi Access Point could not be started."};
+const L={"cancel_delete":"Cancel","back":"Back","file_folder":"Folder","recordings_folder":"Measurements","logs_folder":"Runtime logs","checking_status":"Checking device status – please wait","start_blocked":"Cannot record: {reason}","files_loading":"Loading files…","files_empty":"No files on this page.","port_title":"Port {number}","sd_mounting":"Detecting SD card – please wait","status_link":"Status and information","measurements_link":"Back to measurements","filter_cutoff":"Accelerometer filter cutoff (Hz)","filter_save":"Save filter","filter_hint":"Enter 0 to disable or 1–1000 Hz. At the 800 Hz sample rate, Nyquist is 400 Hz; settings from 400–1000 Hz bypass the filter. Changes are disabled during recording.","filter_saved":"Filter setting saved.","record_interval":"Store every x-th sample","record_interval_save":"Save interval","record_interval_saved":"Recording interval saved.","record_interval_hint":"Choose an interval from 1 to 1000 samples. This only reduces firmware SD recording data; live and USB data stay at 800 Hz. Changes are disabled during recording.","sample_period":"ADXL sampling period: {period} ms ({rate} Hz)","record_interval_period":"Firmware SD recording period: {period} ms ({rate} Hz)","detect_accelerometers":"Detect Accelerometer","detecting_accelerometers":"Detecting accelerometers…","locale":"en","title":"Accelerometer – standalone data logger","start":"Start recording","stop":"Stop recording","pause":"Pause live display","resume":"Resume live display","sync":"Take Over Browser Time","files":"File management","mount":"Detect SD card again","window":"Visible time range","seconds":"{seconds} seconds","auto_scale":"Automatic Y-axis","chart_type":"Chart values","acceleration":"Acceleration","angles":"Angles","limit_acceleration":"Y-axis ± (m/s²)","limit_angle":"Y-axis ± (°)","axis_x":"X","axis_y":"Y","axis_z":"Z","sensor_vl":"Front left (VL)","sensor_vr":"Front right (VR)","sensor_hl":"Rear left (HL)","sensor_hr":"Rear right (HR)","unit":"m/s²","angle_unit":"°","seconds_ago":"−{seconds} s","now":"now","refresh":"Refresh","file_name":"File","file_date":"Date (local)","file_size":"Size","file_actions":"Actions","previous":"Previous page","next":"Next page","bytes":"{value} MiB","storage":"SD: {status} · Used: {used} · Free: {free} · Total: {total}","state":"Recording: {state} {path}: {sensors}","loss":"Lost sensor samples: {lost} · Samples flagged for FIFO overflow: {fifo} · Live transmission gaps: {live}","clock":"ESP32 system time (local): {time}","clock_unavailable":"ESP32 time unavailable – no current response from device","unsynced":"Time not synchronized","sd_missing":"No SD card detected","sd_fat32":"FAT32 required – format the card on a PC","sd_error":"SD card error – check the card and connection","sd_full":"SD card full","sd_ready":"SD card ready","idle":"Stopped","recording":"Recording in progress","record_error":"Recording failed – check the SD card","record_full":"Recording stopped – SD card full","sensors_missing":"At least one sensor must be detected to record – any port can be used","busy":"Device busy – please try again","invalid_file":"Invalid or missing file","active_file":"File is currently in use","invalid_request":"Invalid request","usb_active":"USB application connected – web operation disabled","invalid_time":"Invalid time","delete_error":"Could not delete file","request_error":"Request failed","external_error":"Request failed: {error}","download":"Download","delete":"Delete","confirm_delete":"Permanently delete file \"{name}\"?","select_page":"Select files on this page","select_file":"Select {name}","selected_files":"{count} file(s) selected","download_selected":"Download selected","delete_selected":"Delete selected","confirm_delete_selected":"Permanently delete {count} selected files? {names}","deleting_files":"Deleting selected files…","delete_summary":"Deleted: {deleted}. Failed: {failed}.","download_archive":"Archive download requested. Check your browser downloads.","archive_error":"Archive download failed","download_archive_hint":"Selected files are downloaded together as a TAR archive.","wifi_mode":"Wi-Fi mode","wifi_ap":"Access Point","wifi_client":"Client","wifi_ssid":"SSID","wifi_password":"Password","wifi_scan":"Scan networks","wifi_scanning":"Scanning networks...","wifi_connect":"Connect","wifi_apply":"Apply Access Point","wifi_switching":"Applying Wi-Fi settings...","wifi_connecting":"Connecting to Wi-Fi (up to 20 seconds)...","wifi_connected":"Connected to {ssid}. Open http://{ip}/ on the same network. The Access Point closes after 10 seconds.","wifi_ap_active":"Access Point active: Accelerometer / http://192.168.4.1/","wifi_hint":"Select Client, scan and choose an SSID, enter its password (leave empty for an open network), then select Connect. Enter the password for every connection attempt. Settings are saved on the ESP32. Press and release BOOT to restore Access Point mode and restart.","wifi_unreachable":"Wi-Fi is changing or unavailable. For Client mode, join the selected network and open the device IP address. If connecting fails, reconnect to Accelerometer and open http://192.168.4.1/status to see the error.","wifi_connect_error":"Connection failed or was lost. Access Point mode has been restored. Check the SSID and password and try again.","wifi_save_error":"Wi-Fi settings could not be saved on the ESP32.","wifi_settings_error":"Saved Wi-Fi settings could not be loaded. Access Point mode is active.","wifi_scan_error":"Available Wi-Fi networks could not be scanned. Please try again.","wifi_ap_error":"The Wi-Fi Access Point could not be started."};
 const t=(key,args={})=>Object.entries(args).reduce((s,[k,v])=>s.split('{'+k+'}').join(String(v)),L[key]||key);
 const $=id=>document.getElementById(id);
 const isStatusPage=window.location.pathname==='/status';
@@ -84,6 +96,9 @@ for(let i=0;isMeasurementPage&&i<4;i++){
 let after=0,liveBoot=null,paused=false,liveGaps=0,latest=0,clockMs=0,clockAt=null,clockSynced=false,attemptedSync=false,offset=0,nextOffset=0,fileFolder='recordings';
 const clockMaxAgeMs=3000;
 let settingsLoaded=false,settingsTimer=null,settingsSaving=false,settingsSavePending=false;
+let filterLoaded=false,filterSaving=false,filterRecording=false,filterReady=false,filterSavedHz=null;
+let intervalSaving=false,intervalSavedSamples=null;
+let sampleRateHz=null;
 const selected=new Set(),fileChecks=new Map();let fileBusy=false,fileLoading=false;
 const bytes=n=>t('bytes',{value:(Number(n)/1048576).toLocaleString(t('locale'),{maximumFractionDigits:1})});
 async function api(path,post=false,body=undefined){
@@ -93,6 +108,53 @@ async function api(path,post=false,body=undefined){
 function showError(e){const text=e.localized?e.message:t('external_error',{error:e.message||String(e)});$('error').textContent=text;$('filesError').textContent=text}
 function showWifiError(e){$('wifiError').textContent=e.localized?e.message:t('external_error',{error:e.message||String(e)})}
 async function command(action,extra=''){await api('/api/command?do='+action+extra,true)}
+function renderFilterControls(){
+ const raw=$('filterCutoff').value,value=Number(raw);
+ const valid=/^(0|[1-9]\d*)$/.test(raw)&&Number.isInteger(value)&&value>=0&&value<=1000;
+ $('saveFilter').disabled=!filterLoaded||!filterReady||filterSaving||filterRecording||!valid||value===filterSavedHz;
+}
+function renderRecordIntervalControls(){
+ const raw=$('recordInterval').value,value=Number(raw);
+ const valid=/^[1-9]\d*$/.test(raw)&&Number.isInteger(value)&&value>=1&&value<=1000;
+ $('saveRecordInterval').disabled=!filterLoaded||!filterReady||intervalSaving||filterRecording||!valid||value===intervalSavedSamples;
+}
+function renderRecordIntervalPeriod(){
+ const raw=$('recordInterval').value;
+ if(!sampleRateHz||!/^[1-9]\d*$/.test(raw)||Number(raw)>1000){$('recordIntervalPeriod').textContent='';return}
+ const interval=Number(raw),period=(1000*interval/sampleRateHz).toLocaleString(t('locale'),{maximumFractionDigits:4});
+ const rate=(sampleRateHz/interval).toLocaleString(t('locale'),{maximumFractionDigits:4});
+ $('recordIntervalPeriod').textContent=t('record_interval_period',{period,rate});
+}
+async function loadFilterSettings(){
+ try{
+  const s=await api('/api/settings');
+  filterSavedHz=Number(s.filter_hz);$('filterCutoff').value=String(filterSavedHz);
+  intervalSavedSamples=Number(s.record_interval_samples);$('recordInterval').value=String(intervalSavedSamples);
+  filterLoaded=true;renderFilterControls();renderRecordIntervalControls();renderRecordIntervalPeriod();
+ }catch(e){filterLoaded=false;showError(e);renderFilterControls();renderRecordIntervalControls()}
+}
+$('filterCutoff').oninput=()=>{ $('filterStatus').textContent='';renderFilterControls() };
+$('recordInterval').oninput=()=>{ $('recordIntervalStatus').textContent='';renderRecordIntervalControls();renderRecordIntervalPeriod() };
+$('saveFilter').onclick=async()=>{
+ const cutoff=Number($('filterCutoff').value);
+ if(!/^(0|[1-9]\d*)$/.test($('filterCutoff').value)||!Number.isInteger(cutoff)||cutoff<0||cutoff>1000||filterSaving||filterRecording)return;
+ filterSaving=true;renderFilterControls();clearErrors();
+ try{
+  await command('filter','&filter_hz='+cutoff);
+  filterSavedHz=cutoff;$('filterStatus').textContent=t('filter_saved');
+ }catch(e){showError(e)}
+ finally{filterSaving=false;renderFilterControls()}
+};
+$('saveRecordInterval').onclick=async()=>{
+ const raw=$('recordInterval').value,interval=Number(raw);
+ if(!/^[1-9]\d*$/.test(raw)||!Number.isInteger(interval)||interval<1||interval>1000||intervalSaving||filterRecording)return;
+ intervalSaving=true;renderRecordIntervalControls();clearErrors();
+ try{
+  await command('record_interval','&interval_samples='+interval);
+  intervalSavedSamples=interval;$('recordIntervalStatus').textContent=t('record_interval_saved');
+ }catch(e){showError(e)}
+ finally{intervalSaving=false;renderRecordIntervalControls()}
+};
 let wifiLoaded=false,wifiDirty=false,wifiBusy=false,wifiWaiting=false,wifiLastNetworks='',wifiScanning=false;
 function renderWifiControls(){
  const client=$('wifiMode').value==='client';
@@ -144,7 +206,7 @@ async function pollWifi(){
  }catch(e){$('wifiState').textContent=t('wifi_unreachable');showWifiError(e)}
  finally{setTimeout(pollWifi,1000)}
 }
-if(isStatusPage)pollWifi();
+if(isStatusPage){pollWifi();loadFilterSettings()}
 function settingsQuery(){
  const limitMilli=Math.round(Number($('limit').value)*1000);
  return '&window_seconds='+encodeURIComponent($('window').value)+
@@ -287,6 +349,16 @@ async function initializeMeasurement(){
 async function pollStatus(){
  try{
   const s=await api('/api/status');
+  if(isStatusPage){
+   filterRecording=!!s.recording;filterReady=!s.mounting&&s.sd==='sd_ready';
+   if(Number.isFinite(Number(s.sample_rate_hz))&&Number(s.sample_rate_hz)>0){
+    sampleRateHz=Number(s.sample_rate_hz);
+    const period=(1000/sampleRateHz).toLocaleString(t('locale'),{maximumFractionDigits:4});
+    $('samplePeriod').textContent=t('sample_period',{rate:sampleRateHz,period});
+    renderRecordIntervalPeriod();
+   }
+   renderFilterControls();renderRecordIntervalControls();
+  }
   const detecting=!!s.sensor_detection;
   $('detectAccelerometers').textContent=t(detecting?'detecting_accelerometers':'detect_accelerometers');
   $('detectAccelerometers').disabled=!!s.mounting||!!s.recording||detecting;

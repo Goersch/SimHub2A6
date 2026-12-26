@@ -14,6 +14,17 @@ static tm* gmtime_r(const time_t* value, tm* result) {
 
 int main() {
   using namespace LoggerFormat;
+  SampleDecimator decimator;
+  decimator.configure(3);
+  assert(decimator.keep(0, 100));
+  assert(!decimator.keep(0, 101) && !decimator.keep(0, 102));
+  assert(decimator.keep(0, 103));
+  assert(decimator.keep(1, 900) && decimator.keep(1, 903));
+  assert(!decimator.keep(4, 0));
+  decimator.configure(1000);
+  assert(decimator.keep(0, 200) && !decimator.keep(0, 1199) && decimator.keep(0, 1200));
+  decimator.configure(1);
+  assert(decimator.keep(0, 1201) && decimator.keep(0, 1202));
   assert(validName("2026-12-14_19-30-00_s1_0.csv"));
   assert(validName("unsynced_ab123456_1234_s1_0.csv"));
   for (const char* name : {"../secret.csv", "/secret.csv", "a.csv/", "x.CSV", "a\".csv", "x%2fc.csv", "a\\b.csv", ".csv", "a\n.csv"}) assert(!validName(name));

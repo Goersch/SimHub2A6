@@ -45,6 +45,16 @@ export async function testWebLanguage(root) {
     file_date:'Localized recording start date',
     status_link:'Localized navigation to detailed device status and information',
     measurements_link:'Localized navigation back to the live measurement interface',
+    filter_cutoff:'Localized accelerometer filter cutoff frequency (Hz)',
+    filter_save:'Localized save filter settings',
+    filter_hint:'Localized filter hint: zero disables it; cutoff at or above Nyquist bypasses filtering',
+    filter_saved:'Localized filter setting saved',
+    record_interval:'Localized stored sample interval',
+    record_interval_save:'Localized save storage interval',
+    record_interval_saved:'Localized storage interval saved',
+    record_interval_hint:'Localized storage interval hint; live and USB samples remain unchanged',
+    sample_period:'Localized period {period} ms at {rate} Hz',
+    record_interval_period:'Localized effective SD recording sample period {period} milliseconds, corresponding to a storage rate of {rate} samples per second',
     wifi_mode:'Localized wireless network operating mode with longer wording',
     wifi_ap:'Localized Access Point mode',wifi_client:'Localized Client mode',
     wifi_ssid:'Localized available wireless network name',wifi_password:'Localized wireless password',
@@ -368,7 +378,9 @@ export async function testWebLanguage(root) {
   assert.throws(generate,/Unknown web language placeholder in wifi_connected/);
   fs.writeFileSync(catalogFile,translated);generate();
   const statusIds=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
-  const statusRequests=[],wifiPosts=[];
+  const statusRequests=[],wifiPosts=[],statusCommands=[];
+  status={...status,recording:false,synced:true,sample_rate_hz:800};
+  let filterSettings={filter_hz:10,record_interval_samples:1};
   let wifi={mode:'ap',ssid:'Saved network',connecting:false,connected:false,ip:'',error:''};
   let networks={scanning:false,ssids:[]};
   let wifiPostError=null,wifiFetchError=null;
@@ -384,6 +396,11 @@ export async function testWebLanguage(root) {
         }
         return {ok:true,json:async()=>({wifi,networks})};
       }
+      if(url==='/api/settings')return {ok:true,json:async()=>filterSettings};
+      if(url.startsWith('/api/command')){
+        statusCommands.push(url);
+        return {ok:true,json:async()=>({ok:true})};
+      }
       return {ok:true,json:async()=>status};
     }};
   const statusContext=vm.createContext(statusSandbox);vm.runInContext(script,statusContext);
@@ -392,6 +409,41 @@ export async function testWebLanguage(root) {
   assert.equal(statusIds.get('measurementPage').hidden,true);
   assert.equal(statusIds.get('filesPage').hidden,true);
   assert.match(statusIds.get('sd').textContent,/^Storage Storage ready/);
+  assert.equal(statusIds.get('filterCutoff').value,'10');
+  assert.equal(statusIds.get('saveFilter').disabled,true);
+  assert.equal(statusIds.get('recordInterval').value,'1');
+  assert.equal(statusIds.get('saveRecordInterval').disabled,true);
+  assert.equal(statusIds.get('samplePeriod').textContent,replacement.sample_period.replace('{period}','1.25').replace('{rate}','800'));
+  assert.equal(statusIds.get('recordIntervalPeriod').textContent,replacement.record_interval_period.replace('{period}','1.25').replace('{rate}','800'));
+  for(const key of ['filter_cutoff','filter_save','filter_hint','record_interval','record_interval_save','record_interval_hint'])
+    assert.equal(staticLabels.find(e=>e.dataset.i18n===key).textContent,replacement[key]);
+  statusIds.get('filterCutoff').value='1001';statusIds.get('filterCutoff').oninput();
+  assert.equal(statusIds.get('saveFilter').disabled,true);
+  statusIds.get('filterCutoff').value='0';statusIds.get('filterCutoff').oninput();
+  assert.equal(statusIds.get('saveFilter').disabled,false);
+  await statusIds.get('saveFilter').onclick();
+  assert.equal(statusCommands.at(-1),'/api/command?do=filter&filter_hz=0');
+  assert.equal(statusIds.get('filterStatus').textContent,replacement.filter_saved);
+  statusIds.get('recordInterval').value='0';statusIds.get('recordInterval').oninput();
+  assert.equal(statusIds.get('saveRecordInterval').disabled,true);
+  statusIds.get('recordInterval').value='1001';statusIds.get('recordInterval').oninput();
+  assert.equal(statusIds.get('saveRecordInterval').disabled,true);
+  statusIds.get('recordInterval').value='3';statusIds.get('recordInterval').oninput();
+  assert.equal(statusIds.get('saveRecordInterval').disabled,false);
+  assert.equal(statusIds.get('recordIntervalPeriod').textContent,replacement.record_interval_period.replace('{period}','3.75').replace('{rate}','266.6667'));
+  await statusIds.get('saveRecordInterval').onclick();
+  assert.equal(statusCommands.at(-1),'/api/command?do=record_interval&interval_samples=3');
+  assert.equal(statusIds.get('recordIntervalStatus').textContent,replacement.record_interval_saved);
+  statusIds.get('filterCutoff').value='5';statusIds.get('filterCutoff').oninput();
+  assert.equal(statusIds.get('saveFilter').disabled,false);
+  statusIds.get('recordInterval').value='4';statusIds.get('recordInterval').oninput();
+  assert.equal(statusIds.get('saveRecordInterval').disabled,false);
+  status={...status,recording:true};await vm.runInContext('pollStatus()',statusContext);
+  assert.equal(statusIds.get('saveFilter').disabled,true);
+  assert.equal(statusIds.get('saveRecordInterval').disabled,true);
+  status={...status,recording:false};await vm.runInContext('pollStatus()',statusContext);
+  assert.equal(statusIds.get('saveFilter').disabled,false);
+  assert.equal(statusIds.get('saveRecordInterval').disabled,false);
   vm.runInContext('showError({message:"localized status failure",localized:true})',statusContext);
   assert.equal(statusIds.get('error').textContent,'localized status failure');
   assert(statusRequests.includes('/api/status'));

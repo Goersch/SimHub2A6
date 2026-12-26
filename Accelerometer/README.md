@@ -131,7 +131,7 @@ danach `upload --input-dir` mit demselben Buildverzeichnis.
 
 ## Messbetrieb und Zeitbezug
 
-- **200 Hz je Sensor**, ±16 g, Full Resolution. Werte in **m/s²**, einschließlich
+- **800 Hz je Sensor**, ±16 g, Full Resolution. Werte in **m/s²**, einschließlich
   Erdbeschleunigung. Nominale Umrechnung: `Rohwert × 0,0039 × 9,80665`.
 - Die Firmware berechnet für jede Messung drei Achsen-Neigungswinkel in Grad:
   `atan2(Achse, sqrt(Quadratsumme der beiden anderen Achsen))`. Es sind
@@ -265,7 +265,7 @@ Die Dateinamen entsprechen dem Schema der SimHub-Daten:
 | `BootId` | hexadezimale ESP-Sitzungskennung |
 | `Sensor` | `VL`, `VR`, `HR`, `HL` (Port 1 bis 4, nur C#-App) |
 | `X_m_s2`, `Y_m_s2`, `Z_m_s2` | Unveränderte Rohbeschleunigung mit kulturunabhängigem Dezimalpunkt |
-| `X_filtered_m_s2`, `Y_filtered_m_s2`, `Z_filtered_m_s2` | Gefilterte Beschleunigung: Butterworth-Tiefpass 2. Ordnung, 10 Hz bei 200 Hz |
+| `X_filtered_m_s2`, `Y_filtered_m_s2`, `Z_filtered_m_s2` | Gefilterte Beschleunigung: Butterworth-Tiefpass 2. Ordnung, konfigurierbarer Grenzwert bei 800 Hz |
 | `X_angle_deg`, `Y_angle_deg`, `Z_angle_deg` | Aktuelle Achsen-Neigungswinkel in Grad |
 | `ClockSynchronized` | `1`, wenn der ESP-Zeitanker beim Erfassen gültig war |
 | `FifoOverrun` | `1` bei erkanntem Sensor-FIFO-Datenverlust |
