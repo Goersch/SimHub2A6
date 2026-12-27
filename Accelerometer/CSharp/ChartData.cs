@@ -11,6 +11,31 @@ namespace SimHub2SimRig.Accelerometer
     }
     public static class ChartData
     {
+        // Place COM timestamps on the ESP chart's UTC anchor, not relative to
+        // reception time: transport latency must not shift one curve against another.
+        public static long? PositionOriginUtc(Sample[] samples, ulong newest, long nowUtcUs)
+        {
+            if (samples.Length == 0) return nowUtcUs;
+            Sample anchor = null;
+            foreach (Sample sample in samples)
+                if (sample.Synchronized && sample.EspUs <= newest && (anchor == null || sample.EspUs > anchor.EspUs)) anchor = sample;
+            return anchor == null ? (long?)null : anchor.UtcUs + (long)(newest - anchor.EspUs);
+        }
+        public static PlotPoint[] PositionPoints(PositionSample[] samples, int axis, long originUtcUs, int seconds)
+        {
+            var points = new List<PlotPoint>();
+            PositionSample previous = null;
+            foreach (PositionSample sample in samples) {
+                double x = (sample.UtcUs - originUtcUs) / 1000000.0;
+                if (x < -seconds || x > 0) continue;
+                if (previous != null && (sample.MonotonicUs - previous.MonotonicUs > 150000 ||
+                    sample.UtcUs <= previous.UtcUs || Math.Abs((sample.UtcUs - previous.UtcUs) - (sample.MonotonicUs - previous.MonotonicUs)) > 100000))
+                    points.Add(new PlotPoint { X = x, Gap = true });
+                points.Add(new PlotPoint { X = x, Y = sample.Target[axis - 1] });
+                previous = sample;
+            }
+            return points.ToArray();
+        }
         // Keep both extrema per time bucket, in chronological order, so a
         // long window does not erase short acceleration peaks.
         public static PlotPoint[] Reduce(Sample[] samples, int sensor, int axis, ulong newest, int seconds, int pixels, bool filtered = false, bool angles = false)

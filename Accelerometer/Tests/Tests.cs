@@ -469,7 +469,7 @@ namespace AccelerometerTests
             SetLanguage(file, "title", "Localized acceleration measurement");
             SetLanguage(file, "menu_tools", "Translated configuration tools");
             SetLanguage(file, "menu_firmware", "Translated firmware maintenance");
-            SetLanguage(file, "use_filtered", "Translated use dynamic acceleration values");
+            SetLanguage(file, "use_filtered", "Translated raw acceleration data");
             SetLanguage(file, "transport_statistics", "Translated transport {link}; cycle {interval}; queue {used}/{capacity}, peak {peak}, {memory}; TX {tx:F1} kB/s {tx_samples}; RX {rx:F1} kB/s {rx_samples:F0}; send {send_ms:F2} ms; incomplete {errors}; display {skipped}");
             SetLanguage(file, "link_usb", "Translated native USB connection");
             SetLanguage(file, "memory_psram", "Translated external queue memory");
@@ -574,8 +574,19 @@ namespace AccelerometerTests
                         Check(form.OwnedForms.Single(c => c.Name == "accelerometerFirmware") == dialog, "Reopening firmware reuses one window");
                         var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 14), "Four separate three-axis charts with threshold lines");
                         var dynamicSelector = Descendants(form).OfType<CheckBox>().Single(c => c.Name == "useFilteredValues");
-                        Check(dynamicSelector.Checked, "Dynamic acceleration is selected by default");
-                        dynamicSelector.Checked = false; // Exercise the raw display and its independent thresholds below.
+                        Check(!dynamicSelector.Checked, "Raw Data is unchecked by default and dynamic acceleration is selected");
+                        var sourceSamples = Enumerable.Range(0, 4).Select(sensor => {
+                            Sample sample = MakeSample(sensor, (uint)sensor, 1000000, 3);
+                            sample.DynamicValues[0] = 0.125f;
+                            return sample;
+                        }).ToArray();
+                        form.ShowSamples(sourceSamples);
+                        Check(charts.All(c => c.Series["axis_x"].Points.Single().YValues[0] == 0.125), "Unchecked Raw Data shows dynamic acceleration");
+                        dynamicSelector.Checked = true;
+                        Check(charts.All(c => c.Series["axis_x"].Points.Single().YValues[0] == 3), "Checked Raw Data shows original raw acceleration");
+                        dynamicSelector.Checked = false;
+                        Check(charts.All(c => c.Series["axis_x"].Points.Single().YValues[0] == 0.125), "Unchecking Raw Data restores dynamic acceleration immediately");
+                        dynamicSelector.Checked = true; // Exercise the raw display and its independent thresholds below.
                         var sensorGrid = Descendants(form).OfType<TableLayoutPanel>().Single(c => c.Name == "sensorCharts");
                         Check(sensorGrid.GetControlFromPosition(0, 1).Name == "sensor3" && sensorGrid.GetControlFromPosition(1, 1).Name == "sensor2", "Rear charts place HL at bottom left and HR at bottom right");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.LabelAutoFitMinFontSize >= 8 && c.ChartAreas[0].AxisY.IntervalAutoMode == IntervalAutoMode.VariableCount), "Minimum-size charts adapt tick density while retaining readable labels");

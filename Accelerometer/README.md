@@ -192,6 +192,9 @@ Empfang und die CSV-Aufzeichnung nicht über die Historien-Sperre blockieren.
 Bei Überlauf der Anzeigehistorie zeigt **Display skips** die nur für die Anzeige
 verpassten Werte separat an.
 
+Die Checkbox **Raw Data** ist beim Start nicht angehakt: Die Charts zeigen
+dynamische Beschleunigung. Angehakt zeigen sie die unveränderten Rohwerte.
+
 Die Transportanzeige nennt USB/UART, Aufnahmezyklus, aktuellen und maximalen
 ESP-Pufferfüllstand, Speicherart, ESP-Sende- und PC-Empfangsraten, maximale
 Sendedauer und unvollständige Übertragungen. Diese ESP-Maximalwerte gelten seit
@@ -255,12 +258,18 @@ reduziert und bei der nächsten Zuordnungsänderung im neuen Format gespeichert.
 Die **X/Y/Z**-Checkboxen der Hauptanzeige steuern die sichtbaren Beschleunigungs-
 und Winkelkurven gemeinsam für alle vier Charts.
 
-**Positions** wird nur bei erfolgreicher COM-Telemetrieverbindung angeboten.
-Die Anwendung fragt alle **50 ms** über `positions.snapshot` die aktuellen
-Soll-Positionen aller sieben Achsen ab. Die Positionscharts zeigen die jeweils
-zugeordneten Achsen mit festem Bereich **−100 bis +100 mm**, relativ zum
-konfigurierten Achsennullpunkt. Bei Verbindungsverlust wechselt die Anzeige
-zurück auf Beschleunigung; die Verbindung wird im Hintergrund erneut versucht.
+Die Checkbox **Positions** wird nur bei erfolgreicher COM-Telemetrieverbindung
+angezeigt. Aktiviert blendet sie die jeweils zugeordnete COM-Achse in die
+aktuellen Beschleunigungs- oder Winkelcharts ein. Die rechte Y-Achse bleibt
+fest bei **−110 bis +110 mm**, relativ zum konfigurierten Achsennullpunkt;
+die linke Skala und die X/Y/Z-Auswahl bleiben erhalten. Die Anwendung fragt
+alle **50 ms** über `positions.snapshot` die Soll-Positionen aller sieben
+Achsen ab. COM-Zeitstempel werden am UTC-Zeitanker der ESP-Messwerte ausgerichtet,
+nicht an ihrer Empfangszeit. Ohne synchronisierten ESP-Zeitanker werden keine
+Positionskurven mit Sensordaten überlagert. Ohne ESP-Daten läuft die
+Positionsanzeige gegen die aktuelle UTC-Zeit. Telemetrieausfälle und Uhrsprünge
+unterbrechen die Positionskurve. Bei COM-Verbindungsverlust wird die Checkbox
+ausgeblendet und die Positionskurve entfernt; die gewählte Datenanzeige bleibt erhalten.
 Telemetrie arbeitet auf einem eigenen Thread. COM liefert einen unveränderlichen
 Speichersnapshot ohne Modbus-Zugriff, Bewegungssperren oder Datei-I/O im
 Lesezugriff. COM muss für diesen neuen Endpunkt neu gebaut und neu gestartet werden.

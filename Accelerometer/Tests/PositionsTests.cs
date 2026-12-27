@@ -8,6 +8,7 @@ using System.Windows.Forms;
 using System.Windows.Forms.DataVisualization.Charting;
 using SimHub2SimRig.Accelerometer;
 using SimHub2SimRig.Shared;
+using Sample = SimHub2SimRig.Accelerometer.Sample;
 
 namespace AccelerometerTests
 {
@@ -33,6 +34,21 @@ namespace AccelerometerTests
                 Check(new Settings(root).ChartAxes.SequenceEqual(new[] { 1, 5, 3, 4 }), "Previous multi-axis or duplicate mappings load as unique single-axis assignments");
                 settings.SaveChartAxes(new[] { 1, 2, 3, 4 });
                 Throws(() => new PositionSample(new PositionTelemetry { Target = new double[6] }), "positions_invalid");
+                var sensorClock = new[] {
+                    new Sample { EspUs = 1000000, UtcUs = 20000000, Flags = 1 },
+                    new Sample { EspUs = 1500000, UtcUs = 20500000, Flags = 1 }
+                };
+                long origin = ChartData.PositionOriginUtc(sensorClock, 1500000, 99999999).Value;
+                Check(origin == 20500000, "Overlay uses ESP capture UTC instead of UI refresh time");
+                var delayed = new[] {
+                    new PositionSample(new PositionTelemetry { UtcUs = 20250000, Target = Targets().Target }),
+                    new PositionSample(new PositionTelemetry { UtcUs = 20400000, Target = Targets().Target }),
+                    new PositionSample(new PositionTelemetry { UtcUs = 20600000, Target = Targets().Target })
+                };
+                PlotPoint[] aligned = ChartData.PositionPoints(delayed, 5, origin, 10).Where(p => !p.Gap).ToArray();
+                Check(aligned.Length == 2 && aligned[0].X == -0.25 && aligned[1].X == -0.1 && aligned.All(p => p.Y == 51.25), "Delayed COM samples retain timestamp alignment and select the assigned axis; future samples stay outside the viewport");
+                Check(ChartData.PositionOriginUtc(new[] { new Sample { EspUs = 123 } }, 123, 99999999) == null, "Unsynchronized sensor time does not invent an overlay alignment");
+                Check(ChartData.PositionOriginUtc(new Sample[0], 0, 99999999) == 99999999, "COM-only display uses current UTC");
                 string path; int captured = 0;
                 using (var session = new Session(new Settings(root), new FakeEsp())) {
                     session.Start(); Wait(() => session.Snapshot().Streaming);
@@ -95,7 +111,7 @@ namespace AccelerometerTests
                     form.StartPosition = FormStartPosition.Manual; form.Location = new Point(-30000, -30000); form.Opacity = 0;
                     form.Shown += (s, e) => form.BeginInvoke(new Action(() => {
                         try {
-                            var mode = Descendants(form).OfType<RadioButton>().Single(c => c.Name == "positionMode");
+                            var mode = Descendants(form).OfType<CheckBox>().Single(c => c.Name == "positionMode");
                             foreach (string axisKey in new[] { "axis_x", "axis_y", "axis_z" })
                                 Check(Descendants(form).Single(c => c.Name == "show_" + axisKey).Text == language.T(axisKey), "XYZ visibility checkbox reads edited language value");
                             Check(mode.Text == language.T("positions"), "Position mode reads edited language value");
@@ -103,11 +119,26 @@ namespace AccelerometerTests
                             Check(fileMenu.Text == language.T("menu_file") && fileMenu.DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "settingsMenu").Text == language.T("menu_settings"), "New menu path reads edited language values");
                             Check(!mode.Visible, "Position mode stays hidden without COM telemetry");
                             Interlocked.Exchange(ref online, 1);
-                            Wait(() => { Application.DoEvents(); return mode.Visible; }); mode.PerformClick();
+                            Wait(() => { Application.DoEvents(); return mode.Visible; }); mode.Checked = true;
                             var charts = Descendants(form).OfType<Chart>().ToArray();
                             Wait(() => { Application.DoEvents(); return charts[0].Series["position_4"].Points.Count >= 3; });
-                            Check(charts.All(c => c.ChartAreas[0].AxisY.Minimum == -100 && c.ChartAreas[0].AxisY.Maximum == 100 && c.ChartAreas[0].AxisY.Title == language.T("position_unit_symbol")), "Position charts have fixed +-100 mm axes");
+                            Check(charts.All(c => c.ChartAreas[0].AxisY2.Minimum == -110 && c.ChartAreas[0].AxisY2.Maximum == 110 && c.ChartAreas[0].AxisY2.Title == language.T("position_unit_symbol")), "Position overlays have fixed secondary +-110 mm axes");
                             Check(charts[0].Series["position_4"].Points.All(p => p.YValues[0] == 41), "Selected position axis renders actual COM targets");
+                            Check(Descendants(form).OfType<RadioButton>().Single(c => c.Name == "accelerationMode").Checked, "Position checkbox preserves the selected data mode");
+                            Check(charts.All(c => c.Series["axis_x"].Enabled && c.Series["axis_y"].Enabled && c.Series["axis_z"].Enabled), "Overlay keeps XYZ series enabled");
+                            Check(charts.All(c => c.Series.Where(series => series.Name.StartsWith("position_")).All(series => series.YAxisType == AxisType.Secondary)), "Position curves use a separate millimetre scale");
+                            mode.Checked = false;
+                            Check(charts.All(c => c.ChartAreas[0].AxisY2.Enabled == AxisEnabled.False), "Unchecking positions hides their secondary scale");
+                            mode.Checked = true;
+                            long plotUtc = ClockSync.UtcUs;
+                            var acceleration = Enumerable.Range(0, 40).Select(i => {
+                                Sample sample = MakeSample(i % 4, (uint)i, (ulong)(1000000 + (i / 4) * 100000), (float)Math.Sin(i));
+                                sample.UtcUs = plotUtc - 900000 + (i / 4) * 100000;
+                                return sample;
+                            }).ToArray();
+                            form.ShowSamples(acceleration);
+                            Check(charts.All(c => c.Series["axis_x"].Points.Count > 0 && c.Series.Any(series => series.Name.StartsWith("position_") && series.Enabled && series.Points.Count > 0)), "COM positions and acceleration points coexist in all four current charts");
+                            Check(Descendants(form).OfType<CheckBox>().Where(c => c.Name.StartsWith("show_axis_") || c.Name == "useFilteredValues").All(c => c.Enabled), "Overlay preserves acceleration channel and filtering controls");
                             form.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "fileMenu").DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "settingsMenu").PerformClick();
                             var dialog = form.OwnedForms.Single(c => c.Name == "accelerometerSettings");
                             Check(dialog.Text == language.T("menu_settings") && Descendants(dialog).Single(c => c.Name == "assignmentHint").Text == language.T("position_assignment"), "Settings window and assignment instructions read edited language values");
@@ -146,7 +177,7 @@ namespace AccelerometerTests
                                 Check(new Settings(root).ChartAxes[0] == axis && new Settings(root).ChartAxes.Distinct().Count() == 4, "Each axis selection persists a unique 1:1 mapping");
                                 Check(charts.All(c => c.Series.Count(series => series.Name.StartsWith("position_") && series.Enabled) == 1), "Every position chart enables exactly one COM axis");
                                 Check(charts[0].Series["position_" + axis].Enabled, "Chart displays its selected COM axis");
-                                Check(charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(axis), "unit", language.T("position_unit")), "Chart title follows the selected radio name immediately");
+                                Check(charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(axis), "unit", language.T("acceleration_unit")), "Chart title follows the selected radio name immediately");
                                 for (int sensor = 0; sensor < 4; sensor++)
                                     Check(Descendants(dialog).OfType<RadioButton>().Count(c => c.Name.StartsWith("chart" + sensor + "Axis") && c.Checked) == 1, "Each settings group retains exactly one selected axis");
                             }
@@ -154,17 +185,20 @@ namespace AccelerometerTests
                             Descendants(dialog).OfType<RadioButton>().Single(c => c.Name == "chart0Axis" + beforeSwap[1]).Checked = true;
                             var swapped = new Settings(root).ChartAxes;
                             Check(swapped[0] == beforeSwap[1] && swapped[1] == beforeSwap[0], "Selecting an assigned axis swaps the two charts");
-                            string[] modeNames = { "accelerationMode", "angleMode", "positionMode" };
-                            string[] modeUnits = { "acceleration_unit", "angle_unit", "position_unit" };
+                            string[] modeNames = { "accelerationMode", "angleMode" };
+                            string[] modeUnits = { "acceleration_unit", "angle_unit" };
                             for (int view = 0; view < modeNames.Length; view++) {
                                 Descendants(form).OfType<RadioButton>().Single(c => c.Name == modeNames[view]).PerformClick();
                                 for (int sensor = 0; sensor < 4; sensor++)
                                     Check(charts[sensor].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(swapped[sensor]), "unit", language.T(modeUnits[view])), "Chart title follows its selected name in every display mode");
                             }
                             Check(charts[0].Series.Where(c => c.Name.StartsWith("position_")).Select((series, axis) => series.LegendText == language.AxisName(axis + 1)).All(value => value), "All seven position legends read the localized format");
-                            Check(charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(new Settings(root).ChartAxes[0]), "unit", language.T("position_unit")), "Dynamic position header reads localized sensor and unit values");
+                            Check(charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(new Settings(root).ChartAxes[0]), "unit", language.T("angle_unit")), "Overlay retains localized angle header");
                             foreach (Size size in new[] { new Size(1360, 960), form.MinimumSize }) {
                                 form.Size = size; form.PerformLayout(); Application.DoEvents();
+                                foreach (Sample sample in acceleration) sample.UtcUs += ClockSync.UtcUs - plotUtc;
+                                plotUtc = ClockSync.UtcUs;
+                                form.ShowSamples(acceleration);
                                 using (var bitmap = new Bitmap(form.Width, form.Height)) {
                                     form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
                                     string directory = Path.Combine(root, "screenshots"); Directory.CreateDirectory(directory);
@@ -174,7 +208,9 @@ namespace AccelerometerTests
                             dialog.Close(); Check(!dialog.IsDisposed && !dialog.Visible, "Settings dialog closes independently and can be reopened");
                             Interlocked.Exchange(ref online, 0);
                             Wait(() => { Application.DoEvents(); return !mode.Visible; });
-                            Check(Descendants(form).OfType<RadioButton>().Single(c => c.Name == "accelerationMode").Checked, "COM loss restores acceleration mode");
+                            Check(!mode.Checked && Descendants(form).OfType<RadioButton>().Single(c => c.Name == "angleMode").Checked, "COM loss removes the overlay and preserves angle mode");
+                            Check(charts.All(c => c.ChartAreas[0].AxisY2.Enabled == AxisEnabled.False && !c.Series.Any(series => series.Name.StartsWith("position_") && series.Enabled)), "COM loss clears positions and hides their scale");
+                            Descendants(form).OfType<RadioButton>().Single(c => c.Name == "accelerationMode").PerformClick();
                             var showX = Descendants(form).OfType<CheckBox>().Single(c => c.Name == "show_axis_x"); showX.Checked = false;
                             form.ShowSamples(Enumerable.Range(0, 500).Select(i => MakeSample(i % 4, (uint)i, (ulong)(i * 10000 + 1), i)).ToArray());
                             Check(charts.All(c => !c.Series["axis_x"].Enabled && c.Series["axis_y"].Enabled && c.Series["axis_z"].Enabled), "XYZ checkboxes independently hide acceleration channels");

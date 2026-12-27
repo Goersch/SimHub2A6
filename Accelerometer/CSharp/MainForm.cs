@@ -25,11 +25,11 @@ namespace SimHub2SimRig.Accelerometer
         readonly RecordingControl recordingControl;
         readonly ComRecordingMonitor comRecording;
         readonly PositionMonitor positionMonitor;
-        readonly RadioButton positionMode = new RadioButton { Name = "positionMode", AutoSize = true, Visible = false };
+        readonly CheckBox positionMode = new CheckBox { Name = "positionMode", AutoSize = true, Visible = false };
         readonly CheckBox[] visibleAxes = new CheckBox[3];
         readonly NumericUpDown max = new NumericUpDown { Name = "max", Width = 100, DecimalPlaces = 0, Maximum = Settings.ThresholdLimit };
         readonly NumericUpDown maxmax = new NumericUpDown { Name = "maxmax", Width = 100, DecimalPlaces = 0, Maximum = Settings.ThresholdLimit };
-        readonly CheckBox filtered = new CheckBox { Name = "useFilteredValues", AutoSize = true, Checked = true };
+        readonly CheckBox rawData = new CheckBox { Name = "useFilteredValues", AutoSize = true, Checked = false };
         readonly RadioButton accelerationMode = new RadioButton { Name = "accelerationMode", AutoSize = true, Checked = true };
         readonly RadioButton angleMode = new RadioButton { Name = "angleMode", AutoSize = true };
         bool updatingThresholds;
@@ -67,7 +67,7 @@ namespace SimHub2SimRig.Accelerometer
         public MainForm(Settings settings, Language language, Func<string, ITransport> transportFactory, Func<ComRecordingState> comStatus, Func<SimHub2SimRig.Shared.PositionTelemetry> positions)
         {
             this.settings = settings; this.language = language; this.transportFactory = transportFactory;
-            filtered.Text = language.T("use_filtered");
+            rawData.Text = language.T("use_filtered");
             accelerationMode.Text = language.T("acceleration");
             angleMode.Text = language.T("angles");
             positionMode.Text = language.T("positions");
@@ -112,11 +112,11 @@ namespace SimHub2SimRig.Accelerometer
             time.Controls.Add(LabelFor("window", window)); time.Controls.Add(window); time.Controls.Add(windowText); layout.Controls.Add(time, 0, 0);
             time.Controls.Add(recording);
             recording.Click += (s, e) => { recordingControl.Toggle(session); RefreshView(); };
-            time.Controls.Add(filtered);
+            time.Controls.Add(rawData);
             var chartMode = new GroupBox { Name = "chartMode", Text = language.T("chart_type"), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
             var chartModeOptions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-            chartModeOptions.Controls.Add(accelerationMode); chartModeOptions.Controls.Add(angleMode); chartModeOptions.Controls.Add(positionMode); chartMode.Controls.Add(chartModeOptions);
-            time.Controls.Add(chartMode);
+            chartModeOptions.Controls.Add(accelerationMode); chartModeOptions.Controls.Add(angleMode); chartMode.Controls.Add(chartModeOptions);
+            time.Controls.Add(chartMode); time.Controls.Add(positionMode);
             string[] axisKeys = { "axis_x", "axis_y", "axis_z" };
             for (int axis = 0; axis < 3; axis++) {
                 var selection = new CheckBox { Name = "show_" + axisKeys[axis], Text = language.T(axisKeys[axis]), AutoSize = true, Checked = true };
@@ -138,8 +138,8 @@ namespace SimHub2SimRig.Accelerometer
             window.ValueChanged += (s, e) => RefreshView();
             accelerationMode.CheckedChanged += (s, e) => { if (accelerationMode.Checked) UpdateChartMode(); };
             angleMode.CheckedChanged += (s, e) => { if (angleMode.Checked) UpdateChartMode(); };
-            positionMode.CheckedChanged += (s, e) => { if (positionMode.Checked) UpdateChartMode(); };
-            filtered.CheckedChanged += (s, e) => {
+            positionMode.CheckedChanged += (s, e) => ShowSamples(displayedSamples);
+            rawData.CheckedChanged += (s, e) => {
                 ShowSamples(displayedSamples);
             };
             timer.Interval = settings.RefreshMs; timer.Tick += (s, e) => RefreshView();
@@ -186,7 +186,7 @@ namespace SimHub2SimRig.Accelerometer
                 chart.Series.Add(new Series(ThresholdSeriesNames[i]) { IsVisibleInLegend = false, ChartType = SeriesChartType.Line, BorderWidth = 1, BorderDashStyle = ChartDashStyle.Dash, Color = i < 2 ? Color.Yellow : Color.Red, ShadowOffset = 1, ShadowColor = Color.DimGray });
             Color[] positionColors = { Color.Crimson, Color.ForestGreen, Color.RoyalBlue, Color.DarkOrange, Color.Purple, Color.Teal, Color.Sienna };
             for (int axis = 1; axis <= 7; axis++)
-                chart.Series.Add(new Series("position_" + axis) { LegendText = language.AxisName(axis), ChartType = SeriesChartType.FastLine, BorderWidth = 2, Color = positionColors[axis - 1], Enabled = false, IsVisibleInLegend = false });
+                chart.Series.Add(new Series("position_" + axis) { LegendText = language.AxisName(axis), ChartType = SeriesChartType.FastLine, BorderWidth = 2, Color = positionColors[axis - 1], YAxisType = AxisType.Secondary, Enabled = false, IsVisibleInLegend = false });
             chart.SizeChanged += (s, e) => LayoutChartHeader(chart);
             LayoutChartHeader(chart);
             return chart;
@@ -290,9 +290,10 @@ namespace SimHub2SimRig.Accelerometer
         public void ShowSamples(Sample[] samples)
         {
             displayedSamples = samples;
-            if (positionMode.Checked) { ShowPositionCharts(); return; }
             bool angles = angleMode.Checked;
             ulong newest = samples.Length == 0 ? 0 : samples.Max(s => s.EspUs);
+            PositionSample[] positions = positionMode.Checked && positionMonitor != null ? positionMonitor.Snapshot() : new PositionSample[0];
+            long? positionOrigin = ChartData.PositionOriginUtc(samples, newest, ClockSync.UtcUs);
             // Samples and chart axes remain in m/s²; settings are whole mm/s².
             double warning = (double)max.Value / 1000.0, alarm = (double)maxmax.Value / 1000.0;
             double[] thresholds = { warning, -warning, alarm, -alarm };
@@ -320,7 +321,7 @@ namespace SimHub2SimRig.Accelerometer
                 double peak = latest == null ? 0 : Enumerable.Range(0, 3).Max(axis =>
                     angles
                         ? Math.Abs(latest.Angles[axis])
-                        : Math.Abs(filtered.Checked ? latest.DynamicValues[axis] : latest.Values[axis]));
+                        : Math.Abs(rawData.Checked ? latest.Values[axis] : latest.DynamicValues[axis]));
                 Color background = !angles && peak > alarm ? Color.Orange : !angles && peak > warning ? Color.Yellow : Color.White;
                 chart.BackColor = chart.ChartAreas[0].BackColor = chart.Legends[0].BackColor = background;
                 for (int axis = 0; axis < 3; axis++)
@@ -328,11 +329,20 @@ namespace SimHub2SimRig.Accelerometer
                     Series series = chart.Series[axis]; series.Points.Clear();
                     series.Enabled = series.IsVisibleInLegend = visibleAxes[axis].Checked;
                     if (ready)
-                        foreach (PlotPoint point in ChartData.ReduceVisible(visible, axis, newest, window.Value, Math.Max(100, chart.Width), filtered.Checked, angles))
+                        foreach (PlotPoint point in ChartData.ReduceVisible(visible, axis, newest, window.Value, Math.Max(100, chart.Width), !rawData.Checked, angles))
                             series.Points.Add(new DataPoint(point.X, point.Y) { IsEmpty = point.Gap });
                 }
+                var positionAxis = chart.ChartAreas[0].AxisY2;
+                positionAxis.Enabled = positionMode.Checked ? AxisEnabled.True : AxisEnabled.False;
+                positionAxis.Minimum = -110; positionAxis.Maximum = 110; positionAxis.Interval = 55;
+                positionAxis.Title = language.T("position_unit_symbol");
+                positionAxis.MajorGrid.Enabled = false;
                 for (int axis = 1; axis <= 7; axis++) {
-                    Series series = chart.Series["position_" + axis]; series.Points.Clear(); series.Enabled = series.IsVisibleInLegend = false;
+                    Series series = chart.Series["position_" + axis]; series.Points.Clear();
+                    series.Enabled = series.IsVisibleInLegend = positionMode.Checked && axis == settings.ChartAxes[sensor];
+                    if (series.Enabled && positionOrigin.HasValue)
+                        foreach (PlotPoint point in ChartData.PositionPoints(positions, axis, positionOrigin.Value, window.Value))
+                            series.Points.Add(new DataPoint(point.X, point.Y) { IsEmpty = point.Gap });
                 }
                 for (int i = 0; i < ThresholdSeriesNames.Length; i++)
                 {
@@ -342,44 +352,16 @@ namespace SimHub2SimRig.Accelerometer
                 LayoutChartHeader(chart); chart.ChartAreas[0].RecalculateAxesScale();
             }
         }
-        void ShowPositionCharts()
-        {
-            PositionSample[] samples = positionMonitor == null ? new PositionSample[0] : positionMonitor.Snapshot();
-            long now = ClockSync.MonotonicUs;
-            int[] selected = settings.ChartAxes;
-            for (int sensor = 0; sensor < 4; sensor++) {
-                Chart chart = charts[sensor]; var area = chart.ChartAreas[0];
-                area.AxisX.Minimum = -window.Value; area.AxisX.Maximum = 0; area.AxisX.Interval = Math.Max(0.2, window.Value / 5.0);
-                area.AxisY.Minimum = -100; area.AxisY.Maximum = 100; area.AxisY.Interval = 50; area.AxisY.Title = language.T("position_unit_symbol");
-                chart.Titles["sensorTitle"].Text = language.F("sensor_chart_title", "sensor", language.AxisName(settings.ChartAxes[sensor]), "unit", language.T("position_unit"));
-                chart.BackColor = area.BackColor = chart.Legends[0].BackColor = Color.White;
-                foreach (Series series in chart.Series) { series.Points.Clear(); series.Enabled = series.IsVisibleInLegend = false; }
-                int axis = selected[sensor];
-                {
-                    Series series = chart.Series["position_" + axis]; series.Enabled = series.IsVisibleInLegend = true;
-                    long previous = 0;
-                    foreach (PositionSample sample in samples) {
-                        double seconds = (sample.MonotonicUs - now) / 1000000.0;
-                        if (seconds < -window.Value || seconds > 0) continue;
-                        if (previous != 0 && sample.MonotonicUs - previous > 150000)
-                            series.Points.Add(new DataPoint(seconds - 0.000001, 0) { IsEmpty = true });
-                        series.Points.AddXY(seconds, sample.Target[axis - 1]); previous = sample.MonotonicUs;
-                    }
-                }
-                LayoutChartHeader(chart); area.RecalculateAxesScale();
-            }
-        }
         void UpdateChartMode()
         {
-            filtered.Enabled = !angleMode.Checked && !positionMode.Checked;
-            foreach (CheckBox axis in visibleAxes) axis.Enabled = !positionMode.Checked;
+            rawData.Enabled = !angleMode.Checked;
             ShowSamples(displayedSamples);
         }
         void RefreshView()
         {
             if (IsDisposed || closeRequested) return;
             bool positionsAvailable = positionMonitor != null && positionMonitor.Available;
-            if (!positionsAvailable && positionMode.Checked) accelerationMode.Checked = true;
+            if (!positionsAvailable && positionMode.Checked) positionMode.Checked = false;
             positionMode.Visible = positionsAvailable;
             string line;
             while (output.TryDequeue(out line)) toolOutput.AppendText(line + Environment.NewLine);

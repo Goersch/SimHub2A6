@@ -34,15 +34,20 @@
 
 ## Before every commit
 
-- Fetch the current motion configuration from the local SimHub installation and
-  copy it into the repository's `INI/` directory before creating any commit.
+- Before every commit, ask the user whether to refresh the SimHub configuration
+  snapshot for that commit and wait for their answer. A request to commit alone
+  does not authorize the snapshot; ask again for each commit.
+- If the user agrees, fetch the current motion configuration from the local
+  SimHub installation and copy it into the repository's `INI/` directory.
+  If the user declines, skip the snapshot refresh and proceed with the commit.
 - The current source is
   `C:\Program Files (x86)\SimHub\PluginsData\Common\MotionPlugin.GeneralSettingsV2.json`.
   Store the snapshot as `INI/MotionPlugin.GeneralSettingsV2.json`, preserving its
   original filename and all non-secret contents even though it is JSON rather
   than an INI file. Before staging, replace every `ApiToken` value with an empty
   string. Never commit API tokens from the live installation.
-- Refresh this snapshot from the live source for every commit; do not reuse an
+- When a snapshot is requested, refresh it from the live source; do not reuse an
   existing repository copy. Include it in the commit whenever its contents change.
-- If the source is unavailable or cannot be copied, resolve that before committing.
-  Do not modify the live SimHub configuration as part of this step.
+- If a requested snapshot cannot be read or copied, report the problem and ask
+  whether to commit without refreshing it. Do not modify the live SimHub
+  configuration as part of this step.

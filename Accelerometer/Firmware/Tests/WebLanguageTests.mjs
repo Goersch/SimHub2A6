@@ -25,7 +25,7 @@ export async function testWebLanguage(root) {
     ram_used:'Localized used internal heap memory',psram_used:'Localized used external PSRAM memory',usage_percent:'Localized {value} percent',usage_unavailable:'Localized unavailable value',usage_hint:'Localized one-second measurements and heap definition',
     title:'Localized title with deliberately longer wording', start:'Localized start with deliberately longer wording',
     resume:'Localized resume', storage:'Storage {status} / {free} / {used} / {total}',
-    state:'State {state} {path} {sensors}', loss:'Loss {lost} {fifo} {live}',
+    adxl_port_status:'Localized {port}: ADXL {status}',adxl_detected:'present',adxl_not_detected:'absent', loss:'Loss {lost} {fifo} {live}',
     clock:'Clock {time}', clock_unavailable:'Localized ESP time unavailable without a current device response', unsynced:'No synchronized clock', sd_ready:'Storage ready',
     recording:'Recording active', port_title:'Localized sensor port {number} with longer wording',
     sd_mounting:'Localized card detection in progress',
@@ -141,6 +141,23 @@ export async function testWebLanguage(root) {
   assert.equal(ids.get('auto').checked,true);
   assert.equal(ids.get('limit').value,'20');
   assert.equal(ids.get('limit').disabled,true);
+  const savedYAxisFetch=sandbox.fetch;
+  for(const automatic of [false,true]){
+    sandbox.fetch=async()=>({ok:true,json:async()=>({window_seconds:10,auto_y_axis:automatic,y_limit_milli:35000,chart_mode:1,axis_x:true,axis_y:true,axis_z:true})});
+    await vm.runInContext('loadWebSettings()',context);
+    assert.equal(ids.get('angleMode').checked,true);
+    assert.equal(ids.get('auto').checked,automatic);
+    assert.equal(ids.get('auto').disabled,true);
+    assert.equal(ids.get('limit').disabled,true);
+    assert.equal(ids.get('limit').value,'35');
+    assert.equal(staticLabels.find(e=>e.dataset.i18n==='limit_acceleration').textContent,replacement.limit_acceleration);
+    ids.get('accelerationMode').onchange();
+    assert.equal(ids.get('auto').disabled,false);
+    assert.equal(ids.get('auto').checked,automatic);
+    assert.equal(ids.get('limit').disabled,automatic);
+    assert.equal(ids.get('limit').value,'35');
+  }
+  sandbox.fetch=savedYAxisFetch;await vm.runInContext('loadWebSettings()',context);
   ids.get('window').value='30';ids.get('auto').checked=false;ids.get('limit').value='35';
   ids.get('angleMode').checked=true;ids.get('axisX').checked=false;ids.get('axisY').checked=true;ids.get('axisZ').checked=false;
   ids.get('angleMode').onchange();settingsTimers.at(-1)();
@@ -163,7 +180,9 @@ export async function testWebLanguage(root) {
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='chart_type').textContent,replacement.chart_type);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='acceleration').textContent,replacement.acceleration);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='angles').textContent,replacement.angles);
-  assert.match(html, /id="statusLink" href="\/status"/);
+  assert.match(html, /<button id="statusLink" type="button" data-i18n="status_link"><\/button>/);
+  ids.get('statusLink').onclick();
+  assert.equal(sandbox.window.location.href,'/status');
   assert.match(html, /id="measurementsLink" href="\/"/);
   assert.match(html, /<main id="filesPage" hidden>[\s\S]*?id="filesBack"[\s\S]*?id="fileRows"[\s\S]*?<\/main>/);
   assert.equal(staticLabels.find(e=>e.dataset.i18n==='back').textContent,replacement.back);
@@ -186,8 +205,15 @@ export async function testWebLanguage(root) {
   assert(!measurements.includes('id="zeroing"'));
   assert.match(html, /<form id="downloadSelectionForm" action="\/api\/download" method="post" enctype="text\/plain" target="downloadFrame">/);
   for(let i=0;i<4;i++)assert.equal(ids.get('charts').children[i].children[0].textContent,replacement.port_title.replace('{number}',String(i+1)));
-  assert.equal(ids.get('state').textContent,'State Recording active /recordings/test.csv 1111');
+  assert.equal(ids.get('sensorStatus').textContent,Array.from({length:4},(_,port)=>`Localized ${replacement.port_title.replace('{number}',port+1)}: ADXL present`).join(' | '));
+  assert.ok(!ids.has('state'));
+  for(let mask=0;mask<16;mask++){
+    status={...status,sensors:mask};await vm.runInContext('pollStatus()',context);
+    assert.equal(ids.get('sensorStatus').textContent,Array.from({length:4},(_,port)=>`Localized ${replacement.port_title.replace('{number}',port+1)}: ADXL ${mask&(1<<port)?'present':'absent'}`).join(' | '));
+  }
+  status={...status,sensors:15};await vm.runInContext('pollStatus()',context);
   assert.match(ids.get('sd').textContent,/^Storage Storage ready/);
+  assert.equal(ids.get('manage').disabled,false);
   const readyStatus=status;
   const detectButton=ids.get('detectAccelerometers');
   status={...readyStatus,recording:false,sensor_detection:false};await vm.runInContext('pollStatus()',context);
@@ -209,15 +235,29 @@ export async function testWebLanguage(root) {
   assert.equal(vm.runInContext('valueForPlot(histories[0][0],0)',context),12.5);
   assert.equal(vm.runInContext('valueForPlot(histories[0][0],1)',context),-45);
   assert.equal(vm.runInContext('valueForPlot(histories[0][0],2)',context),90);
-  assert.equal(ids.get('limitLabel').textContent,replacement.limit_angle);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='limit_acceleration').textContent,replacement.limit_acceleration);
+  assert.equal(ids.get('auto').disabled,true);
+  assert.equal(ids.get('limit').disabled,true);
   assert(drawLabels.includes(replacement.angle_unit));
   ids.get('accelerationMode').checked=true;ids.get('accelerationMode').onchange();
   assert(vm.runInContext('valueForPlot(histories[0][0],0)',context)===Math.fround(11*0.038245935));
-  assert.equal(ids.get('limitLabel').textContent,replacement.limit_acceleration);
+  assert.equal(staticLabels.find(e=>e.dataset.i18n==='limit_acceleration').textContent,replacement.limit_acceleration);
+  assert.equal(ids.get('auto').disabled,false);
+  ids.get('auto').checked=false;ids.get('auto').onchange();
+  assert.equal(ids.get('limit').disabled,false);
+  ids.get('angleMode').onchange();
+  assert.equal(ids.get('auto').disabled,true);
+  assert.equal(ids.get('limit').disabled,true);
+  ids.get('accelerationMode').onchange();
+  assert.equal(ids.get('auto').disabled,false);
+  assert.equal(ids.get('limit').disabled,false);
+  ids.get('auto').checked=true;ids.get('auto').onchange();
+  assert.equal(ids.get('limit').disabled,true);
   assert.equal(ids.get('error').textContent,'');
   assert.equal(ids.get('start').disabled,false);
   status={mounting:true};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('sd').textContent,replacement.sd_mounting);
+  assert.equal(ids.get('manage').disabled,true);
   assert.equal(ids.get('mount').disabled,true);
   assert.equal(ids.get('start').disabled,true);
   assert.equal(ids.get('error').textContent,'');
@@ -243,6 +283,9 @@ export async function testWebLanguage(root) {
   ids.get('pause').onclick();
   status={...readyStatus,recording:false,sd:'sd_missing'};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('start').disabled,true);
+  assert.equal(ids.get('manage').disabled,true);
+  status={...readyStatus,recording:false,sd:'sd_full'};await vm.runInContext('pollStatus()',context);
+  assert.equal(ids.get('manage').disabled,false);
   status=readyStatus;
   intervals[0]();assert.equal(ids.get('clock').textContent,replacement.unsynced);
   assert.equal(ids.get('measurementClock').textContent,replacement.unsynced);
@@ -438,6 +481,10 @@ export async function testWebLanguage(root) {
   assert.throws(generate,/Missing dynamic web language key: wifi_save_error/);
   fs.writeFileSync(catalogFile,translated.replace(/^wifi_connected\s*=.*$/m,'wifi_connected = Broken {unknown}'));
   assert.throws(generate,/Unknown web language placeholder in wifi_connected/);
+  for(const key of ['adxl_detected','adxl_not_detected']){
+    fs.writeFileSync(catalogFile,translated.replace(new RegExp('^'+key+'\\s*=.*\\r?\\n','m'),''));
+    assert.throws(generate,new RegExp('Missing dynamic web language key: '+key));
+  }
   for(const key of ['sd_spi_error','sd_stage_probe']){
     fs.writeFileSync(catalogFile,translated.replace(new RegExp('^'+key+'\\s*=.*\\r?\\n','m'),''));
     assert.throws(generate,new RegExp('Missing dynamic web language key: '+key));
