@@ -28,7 +28,7 @@ integrity protocol, without authentication or retransmission.
 | Type | Direction | Payload |
 | --- | --- | --- |
 | 1 `HelloRequest` | PC -> ESP | empty; stop existing streaming and announce profile |
-| 2 `Hello` | ESP -> PC | bootId:u32, rateHz:u16, blockSize:u16, sensorMask:u8, profile:u8, channels:u16, configurationId:u32 |
+| 2 `Hello` | ESP -> PC | bootId:u32, rateHz:u16, blockSize:u16, sensorMask:u8, profile:u8, channels:u16, configurationId:u32, recordIntervalSamples:u16, link:u8, queueMemory:u8, baud:u32 |
 | 3 `Start` | PC -> ESP | empty; clear output queue and stream only with a valid clock lease |
 | 4 `Stop` | PC -> ESP | empty; stop streaming and discard queued acquisition data |
 | 5 `SyncRequest` | PC -> ESP | nonce:u32 |
@@ -36,15 +36,35 @@ integrity protocol, without authentication or retransmission.
 | 7 `SetClock` | PC -> ESP | nonce:u32, bootId:u32, anchorEspUs:u64, anchorUtcUs:i64, leaseSeconds:u32 |
 | 8 `ClockAck` | ESP -> PC | nonce:u32, bootId:u32 |
 | 9 `Samples` | ESP -> PC | block header followed by sample records, below |
+| 10 `TransportStats` | ESP -> PC | 44-byte diagnostics, once per second while streaming |
 
-Profile 2: four ADXL345, IDs 0/1/2/3 = VL/VR/HL/HR. Each supplies its local
-raw X/Y/Z and filtered X/Y/Z in m/s², plus X/Y/Z inclination angles in degrees.
-Angles are calculated from each current acceleration vector:
-`atan2(axis, sqrt(other_axis_1² + other_axis_2²))`. They describe the angle
-between each sensor axis and the measured acceleration direction; they are not
-Euler angles and do not provide absolute yaw. `channels = 36`,
-`configurationId = 0xAD340003`. The filter is a 2nd-order Butterworth
-low-pass with a configurable cutoff at 800 Hz per sensor axis.
+Profile 4: four ADXL346 (ADXL345-compatible), IDs 0/1/2/3 = VL/VR/HL/HR.
+Each supplies unchanged raw X/Y/Z and dynamic X/Y/Z in m/s², plus X/Y/Z
+inclination angles in degrees. `channels = 36`, `configurationId = 0xAD340005`.
+The 24-byte Hello carries `recordIntervalSamples` (1–1000) at offset 16,
+`link` at 18 (0 UART, 1 native USB CDC), `queueMemory` at 19 (0 internal RAM,
+1 PSRAM), and configured UART baud at 20. Baud does not limit native USB CDC.
+Firmware and C# must be updated together. Profile 3 used 58-byte float/raw
+records and per-record absolute ESP/UTC times; profile 2 interpreted the middle
+three channels as Butterworth-smoothed acceleration. These layouts are rejected
+by the new host rather than silently misinterpreted.
+
+For each sensor independently, the first 800 samples are averaged while the
+sensor rests; no derived samples are emitted until this initialization ends.
+The gravity estimate then follows a first-order low-pass on every sample:
+`alpha = 1 - exp(-2*pi*cutoffHz*dtSeconds)`,
+`gravity += alpha*(raw-gravity)`, `dynamic = raw-gravity`.
+`dtSeconds` is the difference of consecutive sensor acquisition timestamps.
+Cutoff defaults to 1 Hz and is configurable from 1–399 Hz in the web interface.
+Angles use `atan2(gravity_axis, sqrt(other_gravity_axis_1² + other_gravity_axis_2²))`.
+These are signed axis inclination angles, not Euler angles; absolute yaw
+cannot be measured. Sustained acceleration and tilt cannot be fully separated
+without a gyroscope; slow motion is absorbed into the gravity estimate.
+SD and USB output select every `recordIntervalSamples`-th processed sample per
+sensor. Processing and web live data stay at 800 Hz. `rateHz` in Hello and sample
+blocks is the acquisition rate, not the decimated output rate; USB period is
+`recordIntervalSamples/rateHz`. Indices advance only for emitted USB samples,
+so intentional decimation does not count as a transmission loss.
 `sensorMask` bit N indicates a detected sensor N. Firmware announces every
 second and responds to explicit requests. Current configuration: 800 Hz per
 sensor, blockSize 32. The host rejects unsupported profiles and rates above
@@ -87,25 +107,35 @@ five seconds; it does not automatically flash or reconnect a device.
 
 ## Sample block
 
-Header (12 bytes): bootId:u32, droppedQueueSamples:u32, count:u16, rateHz:u16.
-`count` is 1–32. Each record is exactly **58 bytes**:
+Header (28 bytes): bootId:u32, droppedQueueSamples:u32, count:u16, rateHz:u16,
+baseEspUs:u64, baseUtcUs:i64. `count` is 1–32. `baseUtcUs = 0` denotes an
+unsynchronized block. Each record is exactly **40 bytes**:
 
 | Offset in record | Type | Field |
 | --- | --- | --- |
 | 0 | u8 | sensor ID, 0–3 |
 | 1 | u8 | flags |
 | 2 | u32 | global sample index, wrapping |
-| 6 | u64 | ESP monotonic acquisition timestamp in microseconds |
-| 14 | i64 | capture UTC in microseconds, or zero without valid mapping |
-| 22 | f32 | X acceleration, m/s² |
-| 26 | f32 | Y acceleration, m/s² |
-| 30 | f32 | Z acceleration, m/s² |
-| 34 | f32 | filtered X acceleration, m/s² |
-| 38 | f32 | filtered Y acceleration, m/s² |
-| 42 | f32 | filtered Z acceleration, m/s² |
-| 46 | f32 | X inclination angle, degrees |
-| 50 | f32 | Y inclination angle, degrees |
-| 54 | f32 | Z inclination angle, degrees |
+| 6 | i32 | signed microseconds relative to baseEspUs |
+| 10 | i16 | original X ADC count |
+| 12 | i16 | original Y ADC count |
+| 14 | i16 | original Z ADC count |
+| 16 | f32 | dynamic X acceleration, m/s² |
+| 20 | f32 | dynamic Y acceleration, m/s² |
+| 24 | f32 | dynamic Z acceleration, m/s² |
+| 28 | f32 | X inclination angle, degrees |
+| 32 | f32 | Y inclination angle, degrees |
+| 36 | f32 | Z inclination angle, degrees |
+
+The host converts original signed raw counts with `count * (0.0039f * 9.80665f)`.
+No ADC information is rounded or discarded. Dynamic values and angles remain
+binary32 without additional quantization. It reconstructs ESP time as
+`baseEspUs + deltaUs`, and synchronized UTC as `baseUtcUs + deltaUs`.
+Deltas may be negative because independent sensor FIFOs need not arrive in
+capture-time order. Underflow/overflow and invalid UTC ranges are rejected.
+A clock-anchor or synchronization-state change flushes the current block;
+every sample in a block therefore retains exactly the same UTC value it had
+before compact encoding, even across periodic time corrections.
 
 Flags: bit 0 = clock synchronized at acquisition; bit 1 = FIFO overrun detected
 for this sensor batch; bit 2 = estimated/reconstructed timestamp. Other bits
@@ -127,3 +157,27 @@ CRC failures cannot be recovered by this protocol; the host records/display
 counts and the next sample-index gap. Host and ESP memory queues are bounded.
 The host ends acquisition if its disk queue fills, rather than silently
 discarding rows. Disconnect sends Stop and drains already received log blocks.
+
+## Transport statistics
+
+`TransportStats` has these fields in order (44 bytes): `bootId:u32`,
+`queueUsed:u32`, `queuePeak:u32`, `queueCapacity:u32`, `maxSendUs:u32`,
+`txBytesPerSecond:u32`, `txSamplesPerSecond:u32`, `link:u8`, `queueMemory:u8`,
+`recordIntervalSamples:u16`, `totalTxBytes:u64`, `incompleteFrames:u32`.
+Queue peak, maximum send duration, total bytes and incomplete frames are
+cumulative since boot. Rates use measured elapsed time between reports;
+bytes include control/diagnostic framing, samples count complete sample frames.
+Send duration measures `Serial.write` and any retry waits, not the physical
+arrival of the final byte at the PC. Partial writes are retried with a 250 ms
+retry budget; an underlying driver call may itself block longer. An incomplete
+frame increments its diagnostic counter; sample sequence gaps and CRC recovery
+expose the resulting transport loss.
+The host independently measures received bytes/s and samples/s. Its display-ring
+skip counter is separate from sensor, ESP queue and transport loss. Display
+history reads hold no receiver lock, and display skips do not discard CSV samples.
+
+At interval 1, 3,200 records/s require about 132.5 kB/s including normal block
+and status overhead. At interval 3 this is about 44.2 kB/s. A UART at 921,600
+baud with 8N1 carries at most 92.16 kB/s, while native USB CDC has no such baud
+ceiling. The C# UI reports the link and warns when the selected rate exceeds
+UART capacity. New SD settings default to interval 3; saved intervals are retained.

@@ -1,53 +1,47 @@
 #pragma once
 #include <math.h>
+#include <stdint.h>
+#include "Inclination.h"
 
 namespace SampleFilter {
-class Biquad {
-  bool initialized = false;
-  float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-  float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+constexpr unsigned StartupSamples = 800; // One second at 800 Hz; keep sensors stationary.
+constexpr unsigned DefaultCutoffHz = 1;
+constexpr unsigned MaxCutoffHz = 399;
+
+class GravityEstimator {
+  double sum[3] = {};
+  unsigned count = 0;
+  uint64_t previousUs = 0;
+  float gravity[3] = {};
 public:
-  void configure(unsigned cutoffHz, unsigned sampleRateHz) {
-    reset();
-    if (!cutoffHz || cutoffHz * 2 >= sampleRateHz) {
-      b0 = 1; b1 = b2 = a1 = a2 = 0;
-      return;
-    }
-    constexpr float Pi = 3.14159265358979323846f;
-    constexpr float InverseSqrtTwo = 0.70710678118654752440f;
-    float omega = 2 * Pi * cutoffHz / sampleRateHz;
-    float cosine = cosf(omega), alpha = sinf(omega) * InverseSqrtTwo;
-    float a0 = 1 + alpha;
-    b0 = (1 - cosine) * 0.5f / a0;
-    b1 = (1 - cosine) / a0;
-    b2 = b0;
-    a1 = -2 * cosine / a0;
-    a2 = (1 - alpha) / a0;
-  }
-  float update(float x) {
-    if (!initialized) {
-      initialized = true; x1 = x2 = x; y1 = y2 = x;
-      return x;
-    }
-    // 2nd-order Butterworth low-pass:
-    // y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] - a2*y[n-2]
-    float y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1; x1 = x; y2 = y1; y1 = y;
-    return y;
-  }
-  void reset() { initialized = false; x1 = x2 = y1 = y2 = 0; }
-};
-struct AxisFilter { Biquad axes[3]; };
-struct SensorFilter {
-  AxisFilter sensors[4];
-  void configure(unsigned cutoffHz, unsigned sampleRateHz) {
-    for (unsigned sensor = 0; sensor < 4; ++sensor)
-      for (unsigned axis = 0; axis < 3; ++axis)
-        sensors[sensor].axes[axis].configure(cutoffHz, sampleRateHz);
-  }
   void reset() {
-    for (unsigned sensor = 0; sensor < 4; ++sensor)
-      for (unsigned axis = 0; axis < 3; ++axis) sensors[sensor].axes[axis].reset();
+    count = 0; previousUs = 0;
+    for (unsigned axis = 0; axis < 3; ++axis) { sum[axis] = 0; gravity[axis] = 0; }
   }
+  // False during initial averaging. Raw inputs are never modified.
+  bool update(const float raw[3], uint64_t timestampUs, unsigned cutoffHz, float dynamic[3], float angles[3]) {
+    if (count < StartupSamples) {
+      for (unsigned axis = 0; axis < 3; ++axis) sum[axis] += raw[axis];
+      ++count; previousUs = timestampUs;
+      if (count < StartupSamples) return false;
+      for (unsigned axis = 0; axis < 3; ++axis) gravity[axis] = float(sum[axis] / StartupSamples);
+    } else {
+      // Exact exponential discretization of a first-order RC low-pass.
+      // FIFO-reconstructed times remain estimates, flagged by acquisition.
+      const float dt = timestampUs > previousUs ? float(timestampUs - previousUs) * 1.0e-6f : 0;
+      if (timestampUs > previousUs) previousUs = timestampUs;
+      if (cutoffHz < 1 || cutoffHz > MaxCutoffHz) cutoffHz = DefaultCutoffHz;
+      const float alpha = -expm1f(-6.283185307179586f * cutoffHz * dt);
+      for (unsigned axis = 0; axis < 3; ++axis)
+        gravity[axis] += alpha * (raw[axis] - gravity[axis]);
+    }
+    Inclination::fromAcceleration(gravity, angles);
+    for (unsigned axis = 0; axis < 3; ++axis) dynamic[axis] = raw[axis] - gravity[axis];
+    return true;
+  }
+};
+struct SensorFilter {
+  GravityEstimator sensors[4];
+  void reset() { for (auto& sensor : sensors) sensor.reset(); }
 };
 }

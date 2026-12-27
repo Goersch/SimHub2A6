@@ -5,6 +5,7 @@ static tm* gmtime_r(const time_t* value, tm* result) {
 }
 #endif
 #include "../Accelerometer/LoggerFormat.h"
+#include "../Accelerometer/Filter.h"
 #include <assert.h>
 #include <limits.h>
 #include <stdio.h>
@@ -41,6 +42,7 @@ int main() {
   std::string expected = ",,1000,-32768,32767,0,-32768,32767,-1,-32768,32767,-2,-32768,32767,-3";
   for (unsigned i = 0; i < 4; ++i) expected += ",0.000000000,0.000000000,0.000000000";
   expected += ",1000,0,1125,2,1250,4,1375,6,123,32";
+  for (unsigned i = 0; i < 4; ++i) expected += ",0.000000000,0.000000000,0.000000000";
   for (unsigned i = 0; i < 4; ++i) expected += ",0.000000000,0.000000000,0.000000000";
   expected += "\n";
   assert(std::string(text, n) == expected);
@@ -99,6 +101,8 @@ int main() {
         expectedRow += ",7,8";
         for (unsigned port = 0; port < 4; ++port)
           expectedRow += mask & (1 << port) ? ",0.000000000,0.000000000,0.000000000" : ",,,";
+        for (unsigned port = 0; port < 4; ++port)
+          expectedRow += mask & (1 << port) ? ",0.000000000,0.000000000,0.000000000" : ",,,";
         expectedRow += "\n";
         assert(n && std::string(text, n) == expectedRow);
       }
@@ -117,7 +121,8 @@ int main() {
   for (unsigned s = 0; s < 4; ++s) {
     samples[s] = {}; samples[s].sensor = uint8_t(s); samples[s].us = 10000000 + 125 * s;
     samples[s].raw[0] = 11; samples[s].raw[1] = INT16_MAX; samples[s].raw[2] = INT16_MIN;
-    samples[s].filtered[0] = 1.5f; samples[s].filtered[1] = -2.5f; samples[s].filtered[2] = 9.80665f;
+    samples[s].dynamic[0] = 1.5f; samples[s].dynamic[1] = -2.5f; samples[s].dynamic[2] = 9.80665f;
+    samples[s].xyz[0] = 0.125f; samples[s].xyz[1] = -0.25f; samples[s].xyz[2] = 9.80665f;
     samples[s].angles[0] = 12.5f; samples[s].angles[1] = -45.0f; samples[s].angles[2] = 90.0f;
   }
   n = row(text, sizeof(text), samples, 9999000, 0, 0);
@@ -129,8 +134,35 @@ int main() {
     return result;
   };
   auto values = fields(std::string(text, n));
-  assert(values.size() == 49 && values[3] == "11" && values[4] == "32767");
+  assert(values.size() == 61 && values[3] == "11" && values[4] == "32767");
   assert(values[15] == "1.500000000" && values[16] == "-2.500000000" && values[17] == "9.806650162");
   assert(values[37] == "12.500000000" && values[38] == "-45.000000000" && values[39] == "90.000000000");
-  puts("Logger format tests passed");
+  assert(values[49] == "0.125000000" && values[50] == "-0.250000000" && values[51] == "9.806650162");
+  // An impulse between retained samples must still update the gravity filter.
+  SampleFilter::GravityEstimator processor;
+  float rawVector[3] = {0, 0, 9.80665f}, dynamic[3], angles[3];
+  uint64_t us = 1000000;
+  for (unsigned i = 0; i < SampleFilter::StartupSamples; ++i, us += 1250)
+    processor.update(rawVector, us, 1, dynamic, angles);
+  decimator.configure(3);
+  unsigned retained = 0;
+  for (unsigned tick = 0; tick < 9; ++tick, us += 1250) {
+    rawVector[0] = tick == 1 ? 2.0f : 0;
+    assert(processor.update(rawVector, us, 1, dynamic, angles));
+    if (!decimator.keep(0, tick)) continue;
+    ++retained;
+    const double alpha = 1 - std::exp(-2 * 3.14159265358979323846 * 0.00125);
+    const double expectedDynamic = tick ? -2 * alpha * std::exp(-2 * 3.14159265358979323846 * (tick - 1) * 0.00125) : 0;
+    assert(std::fabs(dynamic[0] - expectedDynamic) < 0.000001);
+    samples[0] = {}; samples[0].us = us;
+    memcpy(samples[0].xyz, rawVector, sizeof(rawVector));
+    memcpy(samples[0].dynamic, dynamic, sizeof(dynamic));
+    memcpy(samples[0].angles, angles, sizeof(angles));
+    n = row(text, sizeof(text), samples, 0, 0, 0, 1);
+    values = fields(std::string(text, n));
+    assert(values.size() == 61 && values[49] == "0.000000000");
+    assert(std::fabs(std::stod(values[15]) - expectedDynamic) < 0.000001);
+  }
+  assert(retained == 3);
+  puts("Logger format and continuous-processing/decimation tests passed");
 }

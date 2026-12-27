@@ -51,7 +51,7 @@ namespace SimHub2SimRig.Accelerometer
         public void Toggle(Session session)
         {
             pending = owned = false;
-            if (session != null) session.SetRecording(!session.Snapshot().RecordingRequested);
+            if (session != null) session.SetRecording(!session.Snapshot(false).RecordingRequested);
         }
         public void Update(Session session, ComRecordingState state)
         {
@@ -73,7 +73,7 @@ namespace SimHub2SimRig.Accelerometer
             }
             if (current != session) { current = session; owned = false; pending = state.Recording; }
             if (pending && session != null) {
-                SessionView view = session.Snapshot();
+                SessionView view = session.Snapshot(false);
                 if (view.Running && view.Streaming && session.SetRecording(true)) {
                     pending = false; owned = true;
                 }

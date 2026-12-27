@@ -17,6 +17,12 @@ export async function testWebLanguage(root) {
   const original = fs.readFileSync(path.join(root, 'INI/Language.ini'), 'utf8');
   const start = original.indexOf('[AccelerometerWeb]');
   const replacement = {
+    live_invalid:'Localized invalid live measurement data',
+    sd_spi_error:'Localized SD SPI failure',sd_mount_error:'Localized SD mount failure',sd_filesystem_error:'Localized SD filesystem failure',sd_probe_error:'Localized SD sector read failure',
+    sd_diagnostics:'Localized SD check {attempts}; clock {clock}; step {stage}; result {result}',sd_not_checked:'Localized not checked',
+    sd_stage_spi:'Localized SPI init',sd_stage_mount:'Localized mount',sd_stage_card:'Localized card ID',sd_stage_filesystem:'Localized filesystem',sd_stage_probe:'Localized sector read',sd_stage_directory:'Localized folder',sd_stage_ready:'Localized ready',
+    system_usage:'Localized processor and memory utilization',cpu_core_zero:'Localized CPU load for the first processor core',cpu_core_one:'Localized CPU load for the second processor core',
+    ram_used:'Localized used internal heap memory',psram_used:'Localized used external PSRAM memory',usage_percent:'Localized {value} percent',usage_unavailable:'Localized unavailable value',usage_hint:'Localized one-second measurements and heap definition',
     title:'Localized title with deliberately longer wording', start:'Localized start with deliberately longer wording',
     resume:'Localized resume', storage:'Storage {status} / {free} / {used} / {total}',
     state:'State {state} {path} {sensors}', loss:'Loss {lost} {fifo} {live}',
@@ -45,16 +51,16 @@ export async function testWebLanguage(root) {
     file_date:'Localized recording start date',
     status_link:'Localized navigation to detailed device status and information',
     measurements_link:'Localized navigation back to the live measurement interface',
-    filter_cutoff:'Localized accelerometer filter cutoff frequency (Hz)',
+    filter_cutoff:'Localized gravity low-pass cutoff frequency (Hz)',
     filter_save:'Localized save filter settings',
-    filter_hint:'Localized filter hint: zero disables it; cutoff at or above Nyquist bypasses filtering',
+    filter_hint:'Localized gravity filter hint: keep sensors stationary during startup',
     filter_saved:'Localized filter setting saved',
     record_interval:'Localized stored sample interval',
     record_interval_save:'Localized save storage interval',
     record_interval_saved:'Localized storage interval saved',
-    record_interval_hint:'Localized storage interval hint; live and USB samples remain unchanged',
+    record_interval_hint:'Localized storage and USB interval hint; processing and web live stay at 800 Hz',
     sample_period:'Localized period {period} ms at {rate} Hz',
-    record_interval_period:'Localized effective SD recording sample period {period} milliseconds, corresponding to a storage rate of {rate} samples per second',
+    record_interval_period:'Localized effective SD recording and USB sample period {period} milliseconds, corresponding to an output rate of {rate} samples per second',
     wifi_mode:'Localized wireless network operating mode with longer wording',
     wifi_ap:'Localized Access Point mode',wifi_client:'Localized Client mode',
     wifi_ssid:'Localized available wireless network name',wifi_password:'Localized wireless password',
@@ -78,7 +84,18 @@ export async function testWebLanguage(root) {
   const header = fs.readFileSync(path.join(firmware,'Accelerometer/WebAssets.generated.h'),'utf8');
   const html = header.split('R"WEBRESOURCE(')[1].split(')WEBRESOURCE"')[0];
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-  const drawLabels=[],intervals=[],commands=[],requests=[],settingsTimers=[]; let performanceNow=1000;
+  const drawLabels=[],intervals=[],commands=[],requests=[],settingsTimers=[],liveTimers=[],statusTimers=[]; let performanceNow=1000;
+  function encodeLive(data){
+    const points=data.samples||[],buffer=new ArrayBuffer(24+points.length*40),view=new DataView(buffer);
+    view.setUint32(0,0x4c574341,true);view.setUint16(4,1,true);view.setUint16(6,40,true);
+    view.setUint32(8,data.boot_id||0,true);view.setUint32(12,data.next||0,true);view.setUint16(16,points.length,true);view.setUint16(18,800,true);
+    view.setUint32(20,(data.gap?1:0)|(data.more?2:0),true);
+    points.forEach((point,i)=>{const at=24+i*40;
+      view.setUint32(at,point[0],true);view.setUint8(at+4,point[1]);view.setUint8(at+5,point[6]);
+      view.setUint32(at+8,point[2]%4294967296,true);view.setUint32(at+12,Math.floor(point[2]/4294967296),true);
+      for(let axis=0;axis<3;axis++){view.setFloat32(at+16+axis*4,point[3+axis],true);view.setFloat32(at+28+axis*4,point[7+axis],true)}
+    });return buffer;
+  }
   class Element {
     constructor(tag='div'){this.tag=tag;this.children=[];this.textContent='';this.value='';this.checked=true;this.clientWidth=640;this.hidden=true;this.dataset={}}
     append(...children){this.children.push(...children)}
@@ -95,7 +112,7 @@ export async function testWebLanguage(root) {
   let live={boot_id:1,next:0,gap:false,samples:[]};
   const sandbox={document:{title:'',documentElement:{},getElementById:id=>ids.get(id),querySelectorAll:()=>staticLabels,createElement:tag=>new Element(tag)},
     window:{devicePixelRatio:1,location:{pathname:'/'}},Option:function(text,value){this.text=text;this.value=value},ResizeObserver:class{observe(){}},
-    performance:{now:()=>performanceNow},setTimeout:(fn,delay)=>{if(delay===300){settingsTimers.push(fn);return settingsTimers.length}},clearTimeout(){},setInterval:fn=>intervals.push(fn),
+    performance:{now:()=>performanceNow},setTimeout:(fn,delay)=>{if(fn.name==='pollLive'){liveTimers.push(delay);return liveTimers.length}if(fn.name==='pollStatus'){statusTimers.push(delay);return statusTimers.length}if(delay===300){settingsTimers.push(fn);return settingsTimers.length}},clearTimeout(){},setInterval:fn=>intervals.push(fn),
     confirm:()=>{throw Error('Native confirm is unavailable in this captive window')},fetch:async(url)=>{
       requests.push(url);
       let data={};
@@ -113,7 +130,7 @@ export async function testWebLanguage(root) {
           {name:'legacy.csv',size:10,unix_s:1700000000,active:true}
         ]};
       if(url.startsWith('/api/command'))commands.push(url);
-      return {ok:true,json:async()=>data};
+      return {ok:true,json:async()=>data,arrayBuffer:async()=>encodeLive(data)};
     }};
   const context=vm.createContext(sandbox);vm.runInContext(script,context);
   for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
@@ -195,7 +212,7 @@ export async function testWebLanguage(root) {
   assert.equal(ids.get('limitLabel').textContent,replacement.limit_angle);
   assert(drawLabels.includes(replacement.angle_unit));
   ids.get('accelerationMode').checked=true;ids.get('accelerationMode').onchange();
-  assert(Math.abs(vm.runInContext('valueForPlot(histories[0][0],0)',context)-11*0.038245935)<1e-12);
+  assert(vm.runInContext('valueForPlot(histories[0][0],0)',context)===Math.fround(11*0.038245935));
   assert.equal(ids.get('limitLabel').textContent,replacement.limit_acceleration);
   assert.equal(ids.get('error').textContent,'');
   assert.equal(ids.get('start').disabled,false);
@@ -240,6 +257,51 @@ export async function testWebLanguage(root) {
   assert.equal(ids.get('clock').textContent,replacement.clock_unavailable);
   status={...status,unix_ms:status.unix_ms+9000};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('measurementClock').textContent,'Clock '+new Date(status.unix_ms).toLocaleString('en'));
+  // Production browser decoder agrees with the independent native firmware fixture.
+  let binary=Buffer.from('4143574c01002800785634122c00000002002003030000002a00000002040000404b4c00000000000000003e000080be0000003f00004841000034c20000b4422b000000030200005e464c0000000000000080bf00000040000040c0000040c100000842000060c2','hex');
+  sandbox.liveFixture=binary.buffer.slice(binary.byteOffset,binary.byteOffset+binary.byteLength);
+  const decoded=vm.runInContext('decodeLive(liveFixture)',context);
+  assert.equal(decoded.boot_id,0x12345678);assert.equal(decoded.next,44);assert(decoded.gap&&decoded.more);
+  assert.equal(decoded.samples[0][3],.125);assert.equal(decoded.samples[1][2],4998750);assert.equal(decoded.samples[1][9],-56);
+  for(const bad of [new ArrayBuffer(23),sandbox.liveFixture.slice(0,100)]){
+    sandbox.badLive=bad;assert.throws(()=>vm.runInContext('decodeLive(badLive)',context),new RegExp(replacement.live_invalid));
+  }
+  let invalid=new Uint8Array(sandbox.liveFixture.slice(0));invalid[28]=4;sandbox.badLive=invalid.buffer;
+  assert.throws(()=>vm.runInContext('decodeLive(badLive)',context),new RegExp(replacement.live_invalid));
+  invalid=new Uint8Array(sandbox.liveFixture.slice(0));new DataView(invalid.buffer).setFloat32(40,NaN,true);sandbox.badLive=invalid.buffer;
+  assert.throws(()=>vm.runInContext('decodeLive(badLive)',context),new RegExp(replacement.live_invalid));
+  const validLiveFetch=sandbox.fetch;
+  sandbox.fetch=async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(23)});
+  assert.equal(await vm.runInContext('pollLive()',context),false);
+  assert.equal(ids.get('error').textContent,replacement.live_invalid);
+  assert.equal(ids.get('filesError').textContent,replacement.live_invalid);
+  sandbox.fetch=validLiveFetch;vm.runInContext('clearErrors()',context);
+  assert(requests.some(url=>url.includes('/api/live?')&&url.includes('format=bin')));
+  live={boot_id:42,next:1,gap:false,more:true,samples:[[0,0,1000,1,2,3,0,4,5,6]]};
+  await vm.runInContext('pollLive()',context);assert.equal(liveTimers.at(-1),0);
+  live={...live,next:2,more:false,samples:[[1,0,2250,1,2,3,0,4,5,6]]};
+  await vm.runInContext('pollLive()',context);assert.equal(liveTimers.at(-1),100);
+  assert.equal(vm.runInContext('histories[0].length',context),2);
+  // All 60 seconds at the actual 800 Hz must remain visible, not just 12,500 points.
+  live={boot_id:43,next:0,gap:false,more:false,samples:[]};
+  for(let page=0;page<48;page++){
+    live.samples=Array.from({length:1000},(_,i)=>{const index=page*1000+i;return [index,0,1000000+index*1250,0,0,0,0,0,0,90]});
+    live.next=(page+1)*1000;await vm.runInContext('pollLive()',context);
+  }
+  assert.equal(vm.runInContext('histories[0].length',context),48000);
+  assert.equal(vm.runInContext('histories[0][0][2]',context),1000000);
+  sandbox.plotData=Array.from({length:6000},(_,i)=>[i,0,i*1250,i===2222?75:i===2223?-35:0,0,0,0,i===3333?45:0,0,0]);
+  vm.runInContext('showAngles=false',context);
+  let reduced=vm.runInContext('reducePlot(plotData,0,0,7500000,100)',context);
+  assert(reduced.length<=404);assert(reduced.some(item=>item.point[3]===75)&&reduced.some(item=>item.point[3]===-35));
+  assert.equal(reduced[0].point[0],0);assert.equal(reduced.at(-1).point[0],5999);
+  vm.runInContext('showAngles=true',context);reduced=vm.runInContext('reducePlot(plotData,0,0,7500000,100)',context);
+  assert(reduced.some(item=>item.point[7]===45));
+  sandbox.plotData[3000][10]=true;reduced=vm.runInContext('reducePlot(plotData,0,0,7500000,100)',context);
+  assert(reduced.some(item=>item.point[0]===3000&&item.move));
+  live={boot_id:43,next:48001,gap:true,more:false,samples:[[48000,0,61000000,0,0,0,0,0,0,90]]};
+  await vm.runInContext('pollLive()',context);assert.equal(vm.runInContext('histories[0].at(-1)[10]',context),true);
+  vm.runInContext('showAngles=false',context);
   const clockFetch=sandbox.fetch;
   sandbox.fetch=async()=>{throw Error('offline')};await vm.runInContext('pollStatus()',context);
   assert.equal(ids.get('measurementClock').textContent,replacement.clock_unavailable);
@@ -376,11 +438,17 @@ export async function testWebLanguage(root) {
   assert.throws(generate,/Missing dynamic web language key: wifi_save_error/);
   fs.writeFileSync(catalogFile,translated.replace(/^wifi_connected\s*=.*$/m,'wifi_connected = Broken {unknown}'));
   assert.throws(generate,/Unknown web language placeholder in wifi_connected/);
+  for(const key of ['sd_spi_error','sd_stage_probe']){
+    fs.writeFileSync(catalogFile,translated.replace(new RegExp('^'+key+'\\s*=.*\\r?\\n','m'),''));
+    assert.throws(generate,new RegExp('Missing dynamic web language key: '+key));
+  }
+  fs.writeFileSync(catalogFile,translated.replace(/^sd_diagnostics\s*=.*$/m,'sd_diagnostics = Broken {unknown}'));
+  assert.throws(generate,/Unknown web language placeholder in sd_diagnostics/);
   fs.writeFileSync(catalogFile,translated);generate();
   const statusIds=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
   const statusRequests=[],wifiPosts=[],statusCommands=[];
   status={...status,recording:false,synced:true,sample_rate_hz:800};
-  let filterSettings={filter_hz:10,record_interval_samples:1};
+  let filterSettings={filter_hz:1,record_interval_samples:1};
   let wifi={mode:'ap',ssid:'Saved network',connecting:false,connected:false,ip:'',error:''};
   let networks={scanning:false,ssids:[]};
   let wifiPostError=null,wifiFetchError=null;
@@ -409,7 +477,64 @@ export async function testWebLanguage(root) {
   assert.equal(statusIds.get('measurementPage').hidden,true);
   assert.equal(statusIds.get('filesPage').hidden,true);
   assert.match(statusIds.get('sd').textContent,/^Storage Storage ready/);
-  assert.equal(statusIds.get('filterCutoff').value,'10');
+  const metricsMarkup=html.match(/<section id="systemUsage"[\s\S]*?<\/section>/)[0];
+  assert(metricsMarkup.includes('id="cpu0Bar"')&&metricsMarkup.includes('id="cpu1Bar"')&&metricsMarkup.includes('id="ramBar"')&&metricsMarkup.includes('id="psramBar"'));
+  assert(!html.match(/<main id="measurementPage"[\s\S]*?<\/main>/)[0].includes('id="systemUsage"'));
+  for(const key of ['system_usage','cpu_core_zero','cpu_core_one','ram_used','psram_used','usage_hint'])
+    assert.equal(staticLabels.find(e=>e.dataset.i18n===key).textContent,replacement[key]);
+  assert.equal(statusIds.get('cpu0Value').textContent,replacement.usage_unavailable);
+  status={...status,system:{sample_age_ms:100,cpu_load_pct:[25.5,75],ram_used_pct:62.5,psram_used_pct:12.5}};
+  await vm.runInContext('pollStatus()',statusContext);
+  for(const [name,value] of [['cpu0',25.5],['cpu1',75],['ram',62.5],['psram',12.5]]){
+    const expected=replacement.usage_percent.replace('{value}',value.toLocaleString('en',{minimumFractionDigits:1,maximumFractionDigits:1}));
+    assert.equal(statusIds.get(name+'Value').textContent,expected);
+    assert.equal(statusIds.get(name+'Bar').value,value);assert.equal(statusIds.get(name+'Bar').max,100);
+    assert.equal(statusIds.get(name+'Bar')['aria-valuetext'],expected);
+    assert.equal(statusIds.get(name+'Bar')['data-available'],'true');
+  }
+  assert.equal(statusTimers.at(-1),1000);
+  const normalSystemStatus=status;
+  status={mounting:true,sample_rate_hz:800,system:normalSystemStatus.system};
+  await vm.runInContext('pollStatus()',statusContext);
+  assert.equal(statusIds.get('ramBar').value,62.5); // SD detection must not suppress CPU/RAM updates.
+  status={...normalSystemStatus,system:{sample_age_ms:0,cpu_load_pct:[0,100],ram_used_pct:0,psram_used_pct:100}};
+  await vm.runInContext('pollStatus()',statusContext);
+  assert.equal(statusIds.get('cpu0Bar').value,0);assert.equal(statusIds.get('cpu1Bar').value,100);
+  assert.equal(statusIds.get('ramBar')['data-available'],'true');
+  status={...normalSystemStatus,system:{sample_age_ms:0,cpu_load_pct:[null,NaN],ram_used_pct:-1,psram_used_pct:101}};
+  await vm.runInContext('pollStatus()',statusContext);
+  for(const name of ['cpu0','cpu1','ram','psram']){
+    assert.equal(statusIds.get(name+'Value').textContent,replacement.usage_unavailable);
+    assert.equal(statusIds.get(name+'Bar').value,0);assert.equal(statusIds.get(name+'Bar')['data-available'],'false');
+  }
+  status={...normalSystemStatus,system:{...normalSystemStatus.system,sample_age_ms:3000}};
+  await vm.runInContext('pollStatus()',statusContext);
+  assert.equal(statusIds.get('cpu0Value').textContent,replacement.usage_unavailable);
+  status=normalSystemStatus;await vm.runInContext('pollStatus()',statusContext);
+  performanceNow+=2501;vm.runInContext('renderClock()',statusContext);
+  assert.equal(statusIds.get('ramValue').textContent,replacement.usage_unavailable);
+  const resourceFetch=statusSandbox.fetch;
+  statusSandbox.fetch=async()=>{throw Error('offline')};await vm.runInContext('pollStatus()',statusContext);
+  assert.equal(statusIds.get('cpu1Value').textContent,replacement.usage_unavailable);
+  statusSandbox.fetch=resourceFetch;await vm.runInContext('pollStatus()',statusContext);
+  assert.equal(statusIds.get('cpu1Bar').value,75);
+  statusSandbox.fetch=async(...args)=>{performanceNow+=275;return resourceFetch(...args)};
+  await vm.runInContext('pollStatus()',statusContext);
+  assert.equal(statusTimers.at(-1),725); // Account for response time instead of accumulating polling drift.
+  statusSandbox.fetch=resourceFetch;
+  const sdBaseline=status;
+  for(const [sd,step] of [['sd_spi_error','spi'],['sd_mount_error','mount'],['sd_filesystem_error','filesystem'],['sd_probe_error','probe'],['sd_ready','ready']]){
+    status={...sdBaseline,sd,sd_attempts:3,sd_spi_hz:1000000,sd_step:step,sd_fatfs_result:step==='filesystem'?3:-1};
+    await vm.runInContext('pollStatus()',statusContext);
+    assert(statusIds.get('sd').textContent.includes(replacement[sd]||replacement.sd_ready));
+    assert(statusIds.get('sdDiagnostics').textContent.includes(replacement['sd_stage_'+step]));
+    assert(statusIds.get('sdDiagnostics').textContent.includes(step==='filesystem'?'3':replacement.sd_not_checked));
+  }
+  status={mounting:true,sd_attempts:2,sd_spi_hz:4000000,sd_step:'mount',sd_fatfs_result:-1};
+  await vm.runInContext('pollStatus()',statusContext);
+  assert(statusIds.get('sdDiagnostics').textContent.includes(replacement.sd_stage_mount));
+  status=sdBaseline;await vm.runInContext('pollStatus()',statusContext);
+  assert.equal(statusIds.get('filterCutoff').value,'1');
   assert.equal(statusIds.get('saveFilter').disabled,true);
   assert.equal(statusIds.get('recordInterval').value,'1');
   assert.equal(statusIds.get('saveRecordInterval').disabled,true);
@@ -417,12 +542,14 @@ export async function testWebLanguage(root) {
   assert.equal(statusIds.get('recordIntervalPeriod').textContent,replacement.record_interval_period.replace('{period}','1.25').replace('{rate}','800'));
   for(const key of ['filter_cutoff','filter_save','filter_hint','record_interval','record_interval_save','record_interval_hint'])
     assert.equal(staticLabels.find(e=>e.dataset.i18n===key).textContent,replacement[key]);
-  statusIds.get('filterCutoff').value='1001';statusIds.get('filterCutoff').oninput();
+  statusIds.get('filterCutoff').value='400';statusIds.get('filterCutoff').oninput();
   assert.equal(statusIds.get('saveFilter').disabled,true);
   statusIds.get('filterCutoff').value='0';statusIds.get('filterCutoff').oninput();
+  assert.equal(statusIds.get('saveFilter').disabled,true);
+  statusIds.get('filterCutoff').value='2';statusIds.get('filterCutoff').oninput();
   assert.equal(statusIds.get('saveFilter').disabled,false);
   await statusIds.get('saveFilter').onclick();
-  assert.equal(statusCommands.at(-1),'/api/command?do=filter&filter_hz=0');
+  assert.equal(statusCommands.at(-1),'/api/command?do=filter&filter_hz=2');
   assert.equal(statusIds.get('filterStatus').textContent,replacement.filter_saved);
   statusIds.get('recordInterval').value='0';statusIds.get('recordInterval').oninput();
   assert.equal(statusIds.get('saveRecordInterval').disabled,true);
@@ -538,5 +665,5 @@ export async function testWebLanguage(root) {
   await fileIds.get('refresh').onclick();assert.equal(fileIds.get('filesError').textContent,replacement.sd_error);
   fileSandbox.fetch=async()=>({ok:true,json:async()=>({files:[],next:0})});
   await fileIds.get('refresh').onclick();assert.equal(fileIds.get('filesError').textContent,'');
-  return {passed:true,fixture,checks:'localized labels and long navigation links, separate measurement/status views, Wi-Fi mode/scan/connect/error controls, encoded secret POST body, status-only polling, sensor titles, dynamic states, clock, chart labels, file confirmation, mirrored errors, dynamic-key and placeholder rejection'};
+  return {passed:true,fixture,checks:'localized CPU/RAM percentages and bars, one-second refresh cadence, stale/unavailable readings, mounting updates, localized labels and long navigation links, separate measurement/status views, Wi-Fi mode/scan/connect/error controls, encoded secret POST body, status-only polling, sensor titles, dynamic states, clock, chart labels, file confirmation, mirrored errors, dynamic-key and placeholder rejection'};
 }

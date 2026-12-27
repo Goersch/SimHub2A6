@@ -1,4 +1,4 @@
-# Vier ADXL345 am ESP32-S3
+# Vier ADXL346 am ESP32-S3
 
 Die Firmware unterstützt zusätzlich autonomen WLAN-/Webbetrieb und einen
 microSD-Datenlogger. Anschluss, Build, Bedienung und Hardwaretests stehen in
@@ -12,7 +12,7 @@ In der C#-App gilt für Anzeige und CSV-Export: **Port 1 = VL, Port 2 = VR,
 Port 3 = HR, Port 4 = HL**, jeweils mit **X, Y, Z**.
 Die Firmware-/Web-Zuordnung bleibt unverändert; die folgenden Anschlusstabellen
 verwenden weiterhin die Firmwarebezeichnungen **VL, VR, HL, HR**.
-Die Achsen entsprechen den auf den ADXL345-Modulen aufgedruckten Achsen;
+Die Achsen entsprechen den auf den ADXL346-Modulen aufgedruckten Achsen;
 eine Einbauorientierung, Vorzeichenkorrektur oder Kalibrierung wird nicht angenommen.
 
 ## Anschluss
@@ -20,7 +20,7 @@ eine Einbauorientierung, Vorzeichenkorrektur oder Kalibrierung wird nicht angeno
 Jeder Sensor hat seinen eigenen Sub-D-Anschluss. MISO wird parallel verteilt;
 SCLK, CS, INT1 und die SDA-Leitung hinter dem 74HC32 sind pro Sensor getrennt.
 
-| ESP32-S3 | Sub-D-Pin | ADXL345 | Sensor |
+| ESP32-S3 | Sub-D-Pin | ADXL346 | Sensor |
 | --- | --- | --- | --- |
 | 3V3 | 1 | VCC | alle |
 | GND | 2, 4, 7 | GND | alle |
@@ -41,14 +41,14 @@ SCLK, CS, INT1 und die SDA-Leitung hinter dem 74HC32 sind pro Sensor getrennt.
 
 GPIO 11 speist einen Eingang aller vier ODER-Gatter des 74HC32. Der andere
 Eingang jedes Gatters erhält die jeweilige CS-Leitung; diese geht zusätzlich
-direkt auf CS des zugehörigen ADXL345. Jeder Gatterausgang geht ausschließlich
+direkt auf CS des zugehörigen ADXL346. Jeder Gatterausgang geht ausschließlich
 auf SDA/SDI seines Sensors an Sub-D-Pin 5. Die vier Ausgänge werden nicht
 miteinander verbunden.
 
 ```
-GPIO 11 (MOSI) ----+---- OR ---- Sub-D 5 ---- ADXL345 SDA/SDI
+GPIO 11 (MOSI) ----+---- OR ---- Sub-D 5 ---- ADXL346 SDA/SDI
                   |     |
-                  |    CS_i --- Sub-D 8 ---- ADXL345 CS
+                  |    CS_i --- Sub-D 8 ---- ADXL346 CS
                   +---- zu den MOSI-Eingängen der drei weiteren OR-Gatter
 ```
 
@@ -74,7 +74,7 @@ liegt außerdem der Eingang der RGB-LED auf GPIO38 (ursprüngliche Revision:
 GPIO48). Bei v1.1 kann die LED auf den Sensortakt reagieren; GPIO38 darf
 nicht gleichzeitig durch eine LED-Ansteuerung umkonfiguriert werden.
 Die Firmware prüft die Geräte-ID
-`0xE5` und meldet erkannte Sensoren an den PC. Nicht erkannte Sensoren liefern
+`0xE6` (ADXL346) sowie `0xE5` (ADXL345) und meldet erkannte Sensoren an den PC. Nicht erkannte Sensoren liefern
 keine erfundenen Messwerte; ihre Charts bleiben leer. Nach einer Korrektur der
 Sensorverkabelung den ESP32 neu starten und im Programm neu verbinden.
 
@@ -133,22 +133,36 @@ danach `upload --input-dir` mit demselben Buildverzeichnis.
 
 - **800 Hz je Sensor**, ±16 g, Full Resolution. Werte in **m/s²**, einschließlich
   Erdbeschleunigung. Nominale Umrechnung: `Rohwert × 0,0039 × 9,80665`.
-- Die Firmware berechnet für jede Messung drei Achsen-Neigungswinkel in Grad:
-  `atan2(Achse, sqrt(Quadratsumme der beiden anderen Achsen))`. Es sind
-  Neigungswinkel zum gemessenen Beschleunigungsvektor, keine Eulerwinkel;
-  absolute Gierwinkel sind aus Beschleunigungswerten nicht bestimmbar. Die
-  Winkel werden nicht genullt und stehen in Firmware- und C#-CSV-Dateien.
-- Die vier ADXL345 laufen unabhängig. INT1 erfasst den Data-Ready-Zeitpunkt auf
+- Jeder Sensor mittelt beim Start bzw. nach erneuter Erkennung zunächst **800
+  Ruhewerte (eine Sekunde)**. Währenddessen müssen alle Sensoren stillstehen;
+  Messdaten werden erst danach übertragen und gespeichert.
+- Anschließend schätzt ein **Tiefpass erster Ordnung** je Achse und Sensor
+  kontinuierlich den Schwerkraftvektor. Vorgabe: **1 Hz**, in der Weboberfläche
+  auf **1 bis 399 Hz** einstellbar. Der Filterfaktor lautet
+  `1 − exp(−2π × Grenzfrequenz × tatsächliches Abtastintervall)`.
+  Die dynamische Beschleunigung ist **Rohbeschleunigung minus Schwerkraftschätzung**.
+  Sie konvergiert bei jeder ruhenden Orientierung gegen 0 m/s²; Rohwerte bleiben erhalten.
+- Die drei Achsen-Neigungswinkel in Grad werden aus dem Schwerkraftvektor
+  berechnet: `atan2(Achse, sqrt(Quadratsumme der beiden anderen Achsen))`.
+  Sie sind keine Eulerwinkel; absolute Gierwinkel sind nicht bestimmbar.
+  Ohne Gyroskop lassen sich Neigung und Bewegung nicht vollständig trennen:
+  Langsame bzw. dauerhafte Beschleunigungen gehen in die Schwerkraftschätzung ein.
+- Der eingestellte Aufnahmezyklus wählt jeden x-ten fertig verarbeiteten Wert
+  für SD und USB aus. Filter und Web-Live-Anzeige laufen immer mit 800 Hz.
+  Neue Einstellungen verwenden Zyklus **3**; bereits gespeicherte Werte bleiben erhalten.
+  USB-Profil 4 erfordert die gemeinsam aktualisierte C#-App. Die Checkbox
+  für dynamische Beschleunigung ist standardmäßig aktiv; ausgeschaltet zeigt sie Rohwerte.
+- Die vier ADXL346 laufen unabhängig. INT1 erfasst den Data-Ready-Zeitpunkt auf
   der monotonen ESP-Uhr. Die vier Sensoren sind dadurch zeitlich vergleichbar,
   werden aber nicht durch einen gemeinsamen Hardwaretakt gleichzeitig abgetastet.
-- Der 32-Einträge-FIFO jedes ADXL345 fängt kurze Verzögerungen ab. Bei mehreren
+- Der 32-Einträge-FIFO jedes ADXL346 fängt kurze Verzögerungen ab. Bei mehreren
   FIFO-Einträgen werden weitere Zeitpunkte mit dem nominalen Sensorintervall
   rekonstruiert. Solche Zeitstempel sind als `TimestampEstimated` markiert.
   Ein FIFO-Überlauf wird separat markiert; seine genaue Zahl verlorener Werte
   lässt sich aus dem Sensor nicht rekonstruieren.
-- Ein eigener FreeRTOS-Task erfasst Sensoren; ein Puffer für 1.024 Messungen
+- Ein eigener FreeRTOS-Task erfasst Sensoren; ein PSRAM-Puffer für 8.192 Messungen (Fallback: 1.024 im internen RAM)
   entkoppelt ihn von der seriellen Ausgabe. Daten kommen in Blöcken mit bis zu
-  32 Messungen, bei vier Sensoren typischerweise etwa alle 40 ms. Teilblöcke
+  32 Messungen, bei vier Sensoren und Aufnahmezyklus 1 typischerweise etwa alle 10 ms. Teilblöcke
   werden spätestens nach 50 ms zur Ausgabe bereitgestellt.
 - Beim Verbinden und danach alle **30 Sekunden** synchronisiert der PC die
   ESP-Uhr über einen Zweiwege-Zeitvergleich mit Laufzeitkorrektur. Zu langsame
@@ -171,6 +185,38 @@ danach `upload --input-dir` mit demselben Buildverzeichnis.
   synchronisiert neu und zeigt zunächst nur Live-Daten. Auch nach **Disconnect** wird
   der gespeicherte Port beim nächsten Intervall erneut verbunden.
 
+Die C#-Anzeige erhält nur neue Samples aus einem begrenzten Ringpuffer. Status-
+und Aufnahmesteuerung kopieren keine Historie; Chart-Sortierung und Reduktion
+halten keine Empfangssperre. Damit kann eine langsame Anzeige den seriellen
+Empfang und die CSV-Aufzeichnung nicht über die Historien-Sperre blockieren.
+Bei Überlauf der Anzeigehistorie zeigt **Display skips** die nur für die Anzeige
+verpassten Werte separat an.
+
+Die Transportanzeige nennt USB/UART, Aufnahmezyklus, aktuellen und maximalen
+ESP-Pufferfüllstand, Speicherart, ESP-Sende- und PC-Empfangsraten, maximale
+Sendedauer und unvollständige Übertragungen. Diese ESP-Maximalwerte gelten seit
+Boot, die PC-Zähler seit Verbindung. Bei UART warnt die App vor einer zu hohen
+Ausgaberate. Für vier Sensoren mit vollem Ausgabezyklus 1 natives USB verwenden;
+921.600 Baud reichen dafür auch mit kompaktem Protokoll nicht aus.
+Die Statushöhe wird passend zur Fensterbreite auf vier bis sechs Textzeilen
+begrenzt; dadurch bleibt mehr Platz für die Charts.
+Der Statusbereich behält bei wechselnden Meldungen und Zählerwerten seine Höhe.
+Längere Texte lassen sich darin vertikal scrollen, ohne die Charts zu verschieben.
+
+Die Firmware-Webanzeige hat einen eigenen PSRAM-Livepuffer für 8.192 Werte
+(bei vier Sensoren etwa 2,56 Sekunden). Kompakte Binärantworten und sofortiges
+Nachladen weiterer Seiten verhindern regelmäßige Lücken durch langsame
+Webabfragen. Der Browser hält auch bei 60 Sekunden das volle Zeitfenster vor;
+für die Darstellung bleiben die Originalpunkte mit lokalen Minima/Maxima
+und echten Unterbrechungen erhalten. Aufnahmezyklus und gespeicherte Messdaten
+werden dadurch nicht verändert.
+
+Oben auf **Status and Information** stehen CPU-Auslastung je Core sowie belegter
+interner Heap-RAM und PSRAM, jeweils als Prozentwert und Balken. Die Werte werden
+einmal pro Sekunde erfasst und aktualisiert. Die Speicherwerte beziehen sich
+auf den verfügbaren Heap; statische Belegungen sind darin nicht enthalten.
+Fehlende oder veraltete Messwerte werden als nicht verfügbar angezeigt.
+
 ## Aufzeichnung
 
 Die Eingabefelder **max** und **maxmax** speichern ihre Werte automatisch in
@@ -182,8 +228,8 @@ mm/s² gerundet und auf 10000 begrenzt. Ohne gesetzte Grenzwerte gelten jeweils
 10000 mm/s². Charts und Messdateien bleiben in m/s²; die Grenzwerte werden dafür
 durch 1000 geteilt. Überschreitet der Betrag des neuesten X-, Y- oder Z-Werts
 eines Sensors **max**, wird dessen Chart gelb; oberhalb von **maxmax** orange.
-Orange hat Vorrang. Maßgeblich sind die angezeigten Messwerte (gefiltert oder
-ungefiltert, je nach Einstellung).
+Orange hat Vorrang. Maßgeblich sind die angezeigten Messwerte (dynamisch oder
+roh, je nach Einstellung).
 Sobald keine Grenze mehr überschritten wird, ist das Chart wieder weiß;
 ältere Überschreitungen im sichtbaren Fenster halten die Warnfarbe nicht fest.
 In jedem Chart markieren gelbe gestrichelte Linien **+max / −max** und rote gestrichelte Linien
@@ -265,7 +311,7 @@ Die Dateinamen entsprechen dem Schema der SimHub-Daten:
 | `BootId` | hexadezimale ESP-Sitzungskennung |
 | `Sensor` | `VL`, `VR`, `HR`, `HL` (Port 1 bis 4, nur C#-App) |
 | `X_m_s2`, `Y_m_s2`, `Z_m_s2` | Unveränderte Rohbeschleunigung mit kulturunabhängigem Dezimalpunkt |
-| `X_filtered_m_s2`, `Y_filtered_m_s2`, `Z_filtered_m_s2` | Gefilterte Beschleunigung: Butterworth-Tiefpass 2. Ordnung, konfigurierbarer Grenzwert bei 800 Hz |
+| `X_dynamic_m_s2`, `Y_dynamic_m_s2`, `Z_dynamic_m_s2` | Dynamische Beschleunigung: Rohwert minus kontinuierlich geschätzter Schwerkraft |
 | `X_angle_deg`, `Y_angle_deg`, `Z_angle_deg` | Aktuelle Achsen-Neigungswinkel in Grad |
 | `ClockSynchronized` | `1`, wenn der ESP-Zeitanker beim Erfassen gültig war |
 | `FifoOverrun` | `1` bei erkanntem Sensor-FIFO-Datenverlust |
@@ -327,4 +373,4 @@ wurden im Rahmen dieser Umsetzung nicht durchgeführt.
 
 Das Binärformat ist in [PROTOCOL.md](PROTOCOL.md) dokumentiert. Die
 Registerkonfiguration und FIFO-Behandlung folgen dem
-[ADXL345-Datenblatt von Analog Devices](https://www.analog.com/media/en/technical-documentation/data-sheets/adxl345.pdf).
+[ADXL346-Datenblatt von Analog Devices](https://www.analog.com/media/en/technical-documentation/data-sheets/ADXL346.pdf).

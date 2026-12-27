@@ -15,11 +15,19 @@ namespace SimHub2SimRig.Accelerometer
         // long window does not erase short acceleration peaks.
         public static PlotPoint[] Reduce(Sample[] samples, int sensor, int axis, ulong newest, int seconds, int pixels, bool filtered = false, bool angles = false)
         {
+            return ReduceVisible(Visible(samples, sensor, newest, seconds), axis, newest, seconds, pixels, filtered, angles);
+        }
+        public static Sample[] Visible(Sample[] samples, int sensor, ulong newest, int seconds)
+        {
             ulong start = newest > (ulong)seconds * 1000000 ? newest - (ulong)seconds * 1000000 : 0;
-            Sample[] visible = samples.Where(s => s.Sensor == sensor && s.EspUs >= start && s.EspUs <= newest).OrderBy(s => s.EspUs).ToArray();
+            return samples.Where(s => s.Sensor == sensor && s.EspUs >= start && s.EspUs <= newest).OrderBy(s => s.EspUs).ToArray();
+        }
+        public static PlotPoint[] ReduceVisible(Sample[] visible, int axis, ulong newest, int seconds, int pixels, bool filtered = false, bool angles = false)
+        {
+            ulong start = newest > (ulong)seconds * 1000000 ? newest - (ulong)seconds * 1000000 : 0;
             var points = new List<PlotPoint>();
             if (visible.Length == 0) return points.ToArray();
-            Func<Sample, float> value = sample => angles ? sample.Angles[axis] : filtered ? sample.FilteredValues[axis] : sample.Values[axis];
+            Func<Sample, float> value = sample => angles ? sample.Angles[axis] : filtered ? sample.DynamicValues[axis] : sample.Values[axis];
             int buckets = Math.Max(1, pixels / 2), at = 0;
             while (at < visible.Length)
             {
@@ -35,7 +43,8 @@ namespace SimHub2SimRig.Accelerometer
                 }
                 // A missing sensor interval breaks the curve instead of
                 // drawing a convincing straight line across absent data.
-                if (gap || (first > 0 && visible[first].EspUs - visible[first - 1].EspUs > 50000))
+                ulong gapLimit = Math.Max(50000UL, visible[first].ExpectedPeriodUs * 3);
+                if (gap || (first > 0 && visible[first].EspUs - visible[first - 1].EspUs > gapLimit))
                     points.Add(new PlotPoint { X = ((double)visible[first].EspUs - newest) / 1000000, Gap = true });
                 int a = Math.Min(min, max), b = Math.Max(min, max);
                 points.Add(new PlotPoint { X = ((double)visible[a].EspUs - newest) / 1000000, Y = value(visible[a]) });

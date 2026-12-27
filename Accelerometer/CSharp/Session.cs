@@ -13,6 +13,8 @@ namespace SimHub2SimRig.Accelerometer
         public Sample[] Samples;
         public long Received, Missing, Rejected, Overruns;
         public uint DeviceDropped;
+        public TransportStatistics Transport;
+        public double ReceiveBytesPerSecond, ReceiveSamplesPerSecond;
         public bool Running, Synchronized, Streaming, Recording, RecordingRequested;
         public double RoundTripMs;
         public string FilePath;
@@ -23,7 +25,7 @@ namespace SimHub2SimRig.Accelerometer
         readonly Settings settings;
         readonly ITransport port;
         readonly object gate = new object();
-        readonly Queue<Sample> history = new Queue<Sample>();
+        readonly SampleHistory history = new SampleHistory(4 * 1000 * 61);
         readonly PacketDecoder decoder = new PacketDecoder();
         readonly ClockSync sync = new ClockSync();
         readonly Thread worker;
@@ -35,6 +37,7 @@ namespace SimHub2SimRig.Accelerometer
         readonly ulong[] lastSensorUs = new ulong[4];
         bool haveIndex, haveDevice, streaming;
         long lastSyncRequest, lastAck, lastPacket, lastSample, started;
+        long rateStarted, rateBytes, rateSamples;
         public Session(Settings settings, string portName)
             : this(settings, new SerialTransport(portName, settings.Baud)) { }
         public Session(Settings settings, ITransport transport)
@@ -86,7 +89,7 @@ namespace SimHub2SimRig.Accelerometer
         {
             try
             {
-                port.Open(); started = lastPacket = ClockSync.MonotonicUs;
+                port.Open(); started = lastPacket = rateStarted = ClockSync.MonotonicUs;
                 Send(PacketType.HelloRequest, new byte[0]);
                 byte[] bytes = new byte[8192]; long lastHello = started;
                 while (!stopping)
@@ -94,9 +97,15 @@ namespace SimHub2SimRig.Accelerometer
                     int count = 0;
                     try { count = port.Read(bytes, 0, bytes.Length); }
                     catch (TimeoutException) { }
+                    rateBytes += count;
                     UpdateRecording();
                     if (count > 0) decoder.Feed(bytes, count, Receive);
                     long now = ClockSync.MonotonicUs;
+                    if (now - rateStarted >= 1000000) {
+                        double seconds = (now - rateStarted) / 1000000.0;
+                        lock (gate) { view.ReceiveBytesPerSecond = rateBytes / seconds; view.ReceiveSamplesPerSecond = rateSamples / seconds; }
+                        rateBytes = rateSamples = 0; rateStarted = now;
+                    }
                     if (log != null && log.Failure != null) throw new AcquisitionException("log_write_failed", log.Failure);
                     if (now - lastPacket > 5000000) throw new AcquisitionException("device_timeout");
                     if (streaming && now - lastSample > 5000000) throw new AcquisitionException("samples_timeout");
@@ -126,7 +135,7 @@ namespace SimHub2SimRig.Accelerometer
             if (packet.Type == PacketType.Hello)
             {
                 DeviceInfo device = DeviceInfo.Read(packet.Payload);
-                if (device.Profile != 2 || device.ConfigurationId != 0xAD340003u) throw new AcquisitionException("profile_invalid");
+                if (device.Profile != 4 || device.ConfigurationId != 0xAD340005u) throw new AcquisitionException("profile_invalid");
                 if (haveDevice && device.BootId != view.Device.BootId) throw new AcquisitionException("device_restarted");
                 if (!haveDevice)
                 {
@@ -154,6 +163,12 @@ namespace SimHub2SimRig.Accelerometer
                 lock (gate) view.RoundTripMs = sync.RoundTripMs;
                 if (!streaming) { Send(PacketType.Start, new byte[0]); streaming = true; lastSample = now; }
             }
+            else if (haveDevice && packet.Type == PacketType.TransportStats) {
+                TransportStatistics transport = TransportStatistics.Read(packet.Payload);
+                if (transport.BootId != view.Device.BootId) throw new AcquisitionException("device_restarted");
+                lock (gate) view.Transport = transport;
+                lastPacket = now;
+            }
             else if (haveDevice && packet.Type == PacketType.Samples)
             {
                 SampleBlock block = SampleBlock.Read(packet);
@@ -164,6 +179,7 @@ namespace SimHub2SimRig.Accelerometer
                 {
                     foreach (Sample sample in block.Samples)
                     {
+                        sample.ExpectedPeriodUs = (ulong)view.Device.RecordIntervalSamples * 1000000 / (ulong)view.Device.Rate;
                         if (haveIndex)
                         {
                             uint distance = unchecked(sample.Index - lastIndex);
@@ -174,24 +190,30 @@ namespace SimHub2SimRig.Accelerometer
                         if (sample.EspUs <= lastSensorUs[sample.Sensor]) throw new AcquisitionException("sample_order");
                         lastSensorUs[sample.Sensor] = sample.EspUs;
                         view.Received++; if ((sample.Flags & 2) != 0) view.Overruns++;
-                        history.Enqueue(sample);
                     }
-                    // Four sensors, at most 1000 Hz each; one extra second for UI jitter.
-                    while (history.Count > view.Device.Rate * 4 * 61) history.Dequeue();
                     view.DeviceDropped = block.Dropped; view.Streaming = true;
                 }
+                history.Add(block.Samples);
+                rateSamples += block.Samples.Length;
                 if (log != null) log.Add(block);
                 lastSample = lastPacket = now;
             }
         }
-        public SessionView Snapshot()
+        public Sample[] ReadSamples(ref long cursor, out long skipped) { return history.ReadSince(ref cursor, out skipped); }
+        public SessionView Snapshot(bool includeSamples = true)
         {
-            lock (gate) return new SessionView {
-                Device = view.Device, Samples = history.ToArray(), Received = view.Received, Missing = view.Missing, Rejected = view.Rejected, Overruns = view.Overruns,
+            SessionView snapshot;
+            lock (gate) snapshot = new SessionView {
+                Device = view.Device, Received = view.Received, Missing = view.Missing, Rejected = view.Rejected, Overruns = view.Overruns,
                 DeviceDropped = view.DeviceDropped, Running = view.Running, Streaming = view.Streaming, Synchronized = view.Synchronized,
                 Recording = view.Recording, RecordingRequested = view.RecordingRequested,
-                RoundTripMs = view.RoundTripMs, FilePath = view.FilePath, Error = view.Error
+                RoundTripMs = view.RoundTripMs, FilePath = view.FilePath, Error = view.Error, Transport = view.Transport,
+                ReceiveBytesPerSecond = view.ReceiveBytesPerSecond, ReceiveSamplesPerSecond = view.ReceiveSamplesPerSecond
             };
+            long cursor = 0, skipped;
+            // Legacy callers may request a full history, but no receiver lock is held while copying.
+            snapshot.Samples = includeSamples ? history.ReadSince(ref cursor, out skipped) : new Sample[0];
+            return snapshot;
         }
         public void Dispose()
         {

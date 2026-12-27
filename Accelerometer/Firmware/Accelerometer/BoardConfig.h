@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-// ESP32-S3 DevKitC-1 N16R8 / four ADXL345. Sensor IDs are protocol values.
+// ESP32-S3 DevKitC-1 N16R8 / four ADXL346 (ADXL345 compatible). Sensor IDs are protocol values.
 constexpr int SCK_PINS[4] = {46, 3, 38, 12}; // -> SCI/SCL/SCLK
 // ESP32-S3: GPIO46 supports output; GPIO46 and GPIO3 are strapping pins.
 // Keep external loads high impedance during reset (no SCLK pull-up on GPIO46).
@@ -18,12 +18,12 @@ constexpr int SD_MISO = 1;
 constexpr int SD_CS = 41;
 constexpr int PIN_BOOT = 0; // ESP32-S3 DevKitC-1 BOOT button, active low.
 constexpr unsigned SD_HZ = 9000000;
-constexpr uint32_t SERIAL_BAUD = 9216008;
+constexpr uint32_t SERIAL_BAUD = 921600;
 constexpr uint32_t SPI_HZ = 1000000;
 constexpr uint16_t SAMPLE_RATE_HZ = 800;
 constexpr uint8_t ADXL_BW_RATE = 0x0D;  // 800 Hz, normal power, nominal 400 Hz bandwidth
 constexpr uint16_t BLOCK_SAMPLES = 32;
 constexpr uint32_t MAX_BLOCK_AGE_US = 50000;
-constexpr uint32_t CONFIGURATION_ID = 0xAD340003;
+constexpr uint32_t CONFIGURATION_ID = 0xAD340005;
 constexpr float ACCELERATION_SCALE = 0.0039f * 9.80665f;  // full resolution: 3.9 mg/LSB
 static_assert(BLOCK_SAMPLES <= 32, "Protocol limit");

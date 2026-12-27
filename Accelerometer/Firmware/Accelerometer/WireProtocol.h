@@ -4,7 +4,7 @@
 #include <string.h>
 
 namespace WireProtocol {
-enum Type : uint8_t { HelloRequest = 1, Hello = 2, Start = 3, Stop = 4, SyncRequest = 5, SyncReply = 6, SetClock = 7, ClockAck = 8, Samples = 9 };
+enum Type : uint8_t { HelloRequest = 1, Hello = 2, Start = 3, Stop = 4, SyncRequest = 5, SyncReply = 6, SetClock = 7, ClockAck = 8, Samples = 9, TransportStats = 10 };
 constexpr size_t MAX_COMMAND_PAYLOAD = 64;
 inline uint32_t crc32(const uint8_t* bytes, size_t count) {
   uint32_t crc = 0xffffffff;

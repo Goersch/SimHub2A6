@@ -2,26 +2,33 @@
 #include <SPI.h>
 #include <esp_system.h>
 #include <esp_timer.h>
+#include <esp_heap_caps.h>
+#include <freertos/idf_additions.h>
 #include "BoardConfig.h"
 #include "SensorClock.h"
 #include "WireProtocol.h"
 #include "Autonomous.h"
 #include "Filter.h"
 #include "Inclination.h"
+#include "LoggerFormat.h"
+#include "SampleWire.h"
 
 #if !defined(CONFIG_IDF_TARGET_ESP32S3)
 #error This wiring profile targets an ESP32-S3.
 #endif
 
-struct Measurement {
-  uint8_t sensor, flags;
-  uint32_t index;
-  uint64_t espUs;
-  int64_t utcUs;
-  float xyz[3];
-  float filtered[3];
-  float angles[3];
-};
+using SampleWire::Measurement;
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
+constexpr bool NativeUsb = true;
+#else
+constexpr bool NativeUsb = false;
+#endif
+bool queueInPsram = false;
+uint32_t queueCapacity = 1024;
+volatile uint32_t queuePeak = 0;
+uint32_t maxSendUs = 0, incompleteWrites = 0;
+uint64_t totalTxBytes = 0, rateStartedUs = 0;
+uint32_t rateBytes = 0, rateSamples = 0;
 SPIClass sensorSpi(FSPI);
 SensorClock sensorClock;
 QueueHandle_t measurements;
@@ -99,12 +106,15 @@ void readAxes(int sensor, float* xyz, int16_t* raw) {
 void acquire(void*) {
   uint64_t lastTime[4] = {};
   uint64_t sensorSampleIndex[4] = {};
-  uint16_t activeFilterHz = 0xFFFF;
+  uint16_t activeInterval = 0;
+  LoggerFormat::SampleDecimator usbDecimator;
+  bool wasStreaming = false;
   for (;;) {
     uint16_t requestedFilterHz = Autonomous::filterCutoffHz();
-    if (requestedFilterHz != activeFilterHz) {
-      sensorFilter.configure(requestedFilterHz, SAMPLE_RATE_HZ);
-      activeFilterHz = requestedFilterHz;
+    uint16_t requestedInterval = Autonomous::recordIntervalSamples();
+    if (requestedInterval != activeInterval) {
+      usbDecimator.configure(requestedInterval);
+      activeInterval = requestedInterval;
     }
     // Poll as a fallback if an interrupt edge was missed. FIFO prevents stale
     // duplicate samples; interrupts provide the first sample's timestamp.
@@ -150,42 +160,74 @@ void acquire(void*) {
         if (adjusted) sample.espUs = lastTime[sensor] + 1;
         lastTime[sensor] = sample.espUs;
         sample.flags = (overrun ? 2 : 0) | ((estimated || i > 0 || adjusted) ? 4 : 0);
-        int16_t raw[3];
-        readAxes(sensor, sample.xyz, raw);
-        Inclination::fromAcceleration(sample.xyz, sample.angles);
-        for (int axis = 0; axis < 3; ++axis)
-          sample.filtered[axis] = sensorFilter.sensors[sensor].axes[axis].update(sample.xyz[axis]);
-        Autonomous::sample(sensor, sample.espUs, raw, sample.filtered, sample.angles, sample.flags, sensorSampleIndex[sensor]++);
+        float xyz[3];
+        readAxes(sensor, xyz, sample.raw);
+        if (!sensorFilter.sensors[sensor].update(xyz, sample.espUs, requestedFilterHz, sample.dynamic, sample.angles)) continue;
+        const uint64_t sensorIndex = sensorSampleIndex[sensor]++;
+        Autonomous::sample(sensor, sample.espUs, sample.raw, xyz, sample.dynamic, sample.angles, sample.flags, sensorIndex);
         portENTER_CRITICAL(&stateMux);
         if (clockLeaseUntil > uint64_t(esp_timer_get_time())) {
           sample.utcUs = clockUtc + int64_t(sample.espUs) - int64_t(clockEsp); sample.flags |= 1;
         }
         bool active = streaming;
         portEXIT_CRITICAL(&stateMux);
-        if (active) {
+        if (active != wasStreaming) { usbDecimator.configure(activeInterval); wasStreaming = active; }
+        if (active && usbDecimator.keep(sensor, sensorIndex)) {
           sample.index = sampleIndex++;
           if (xQueueSend(measurements, &sample, 0) != pdTRUE) {
-            portENTER_CRITICAL(&stateMux); dropped = dropped + 1; portEXIT_CRITICAL(&stateMux);
+            portENTER_CRITICAL(&stateMux); dropped = dropped + 1; queuePeak = queueCapacity; portEXIT_CRITICAL(&stateMux);
+          } else {
+            uint32_t used = uxQueueMessagesWaiting(measurements);
+            portENTER_CRITICAL(&stateMux); if (used > queuePeak) queuePeak = used; portEXIT_CRITICAL(&stateMux);
           }
         }
       }
     }
   }
 }
-void sendPacket(WireProtocol::Type type, const uint8_t* payload, size_t length) {
-  uint8_t frame[12 + 12 + BLOCK_SAMPLES * 58 + 4];
+bool sendPacket(WireProtocol::Type type, const uint8_t* payload, size_t length) {
+  uint8_t frame[16 + SampleWire::HeaderBytes + BLOCK_SAMPLES * SampleWire::SampleBytes];
   WireProtocol::Writer writer(frame);
   writer.u8('A'); writer.u8('C'); writer.u8('C'); writer.u8('4');
   writer.u8(1); writer.u8(type); writer.u16(length); writer.u32(packetSequence++);
   memcpy(frame + writer.size, payload, length); writer.size += length;
   const uint32_t crc = WireProtocol::crc32(frame + 4, writer.size - 4); writer.u32(crc);
-  Serial.write(frame, writer.size);
+  const uint64_t started = esp_timer_get_time();
+  size_t sent = 0;
+  do {
+    size_t n = Serial.write(frame + sent, writer.size - sent);
+    sent += n; totalTxBytes += n; rateBytes += uint32_t(n);
+    if (sent == writer.size) break;
+    if (uint64_t(esp_timer_get_time()) - started >= 250000) break;
+    delay(1);
+  } while (true);
+  uint32_t elapsed = uint32_t(uint64_t(esp_timer_get_time()) - started);
+  if (elapsed > maxSendUs) maxSendUs = elapsed;
+  if (sent != writer.size) ++incompleteWrites;
+  return sent == writer.size;
 }
 void hello() {
-  uint8_t data[16]; WireProtocol::Writer writer(data);
+  uint8_t data[24]; WireProtocol::Writer writer(data);
   writer.u32(bootId); writer.u16(SAMPLE_RATE_HZ); writer.u16(BLOCK_SAMPLES);
-  writer.u8(sensorMask); writer.u8(2); writer.u16(36); writer.u32(CONFIGURATION_ID);
+  writer.u8(sensorMask); writer.u8(4); writer.u16(36); writer.u32(CONFIGURATION_ID);
+  writer.u16(Autonomous::recordIntervalSamples());
+  writer.u8(NativeUsb ? 1 : 0); writer.u8(queueInPsram ? 1 : 0); writer.u32(SERIAL_BAUD);
   sendPacket(WireProtocol::Hello, data, sizeof(data));
+}
+void diagnostics(uint64_t now) {
+  if (!rateStartedUs) { rateStartedUs = now; rateBytes = rateSamples = 0; return; }
+  if (now - rateStartedUs < 1000000) return;
+  uint32_t used = uxQueueMessagesWaiting(measurements), peak;
+  portENTER_CRITICAL(&stateMux); peak = queuePeak; portEXIT_CRITICAL(&stateMux);
+  if (peak < used) peak = used;
+  uint8_t payload[44]; WireProtocol::Writer writer(payload);
+  writer.u32(bootId); writer.u32(used); writer.u32(peak); writer.u32(queueCapacity); writer.u32(maxSendUs);
+  writer.u32(uint32_t(uint64_t(rateBytes) * 1000000 / (now - rateStartedUs)));
+  writer.u32(uint32_t(uint64_t(rateSamples) * 1000000 / (now - rateStartedUs)));
+  writer.u8(NativeUsb ? 1 : 0); writer.u8(queueInPsram ? 1 : 0); writer.u16(Autonomous::recordIntervalSamples());
+  writer.u64(totalTxBytes); writer.u32(incompleteWrites);
+  rateStartedUs = now; rateBytes = rateSamples = 0;
+  sendPacket(WireProtocol::TransportStats, payload, sizeof(payload));
 }
 void receiveCommand(WireProtocol::Type type, const uint8_t* data, size_t length) {
   const uint64_t received = esp_timer_get_time();
@@ -200,6 +242,7 @@ void receiveCommand(WireProtocol::Type type, const uint8_t* data, size_t length)
   } else if (type == WireProtocol::Start && length == 0) {
     Autonomous::hostActivity();
     xQueueReset(measurements);
+    rateStartedUs = received; rateBytes = rateSamples = 0;
     portENTER_CRITICAL(&stateMux); streaming = clockLeaseUntil > received; portEXIT_CRITICAL(&stateMux);
   } else if (type == WireProtocol::SyncRequest && length == 4) {
     Autonomous::hostActivity();
@@ -223,7 +266,9 @@ void receiveCommand(WireProtocol::Type type, const uint8_t* data, size_t length)
 void setup() {
   Serial.setRxBufferSize(2048); Serial.begin(SERIAL_BAUD);
   bootId = esp_random();
-  measurements = xQueueCreate(1024, sizeof(Measurement));
+  measurements = xQueueCreateWithCaps(8192, sizeof(Measurement), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (measurements) { queueInPsram = true; queueCapacity = 8192; }
+  else measurements = xQueueCreate(queueCapacity, sizeof(Measurement));
   if (!measurements) { for (;;) delay(1000); }
   for (int i = 0; i < 4; ++i) { pinMode(CS_PINS[i], OUTPUT); digitalWrite(CS_PINS[i], HIGH); pinMode(INT_PINS[i], INPUT); }
   sensorClock.prepare();
@@ -246,24 +291,23 @@ void loop() {
   portEXIT_CRITICAL(&stateMux);
   if (!active) { count = 0; xQueueReset(measurements); }
   else {
-    while (count < BLOCK_SAMPLES && xQueueReceive(measurements, &block[count], 0) == pdTRUE) {
+    bool flushAnchor = false;
+    Measurement next;
+    while (count < BLOCK_SAMPLES && xQueuePeek(measurements, &next, 0) == pdTRUE) {
+      // A time correction starts a new block so every UTC value remains exact.
+      if (count && !SampleWire::compatible(block[0], next)) { flushAnchor = true; break; }
+      if (xQueueReceive(measurements, &block[count], 0) != pdTRUE) break;
       if (count == 0) blockStarted = now;
       ++count;
     }
-    if (count && (count == BLOCK_SAMPLES || now - blockStarted >= MAX_BLOCK_AGE_US)) {
-      uint8_t payload[12 + BLOCK_SAMPLES * 58]; WireProtocol::Writer writer(payload);
-      writer.u32(bootId); writer.u32(lost); writer.u16(count); writer.u16(SAMPLE_RATE_HZ);
-      for (int i = 0; i < count; ++i) {
-        const Measurement& sample = block[i];
-        writer.u8(sample.sensor); writer.u8(sample.flags); writer.u32(sample.index);
-        writer.u64(sample.espUs); writer.u64(uint64_t(sample.utcUs));
-        for (int axis = 0; axis < 3; ++axis) writer.f32(sample.xyz[axis]);
-        for (int axis = 0; axis < 3; ++axis) writer.f32(sample.filtered[axis]);
-        for (int axis = 0; axis < 3; ++axis) writer.f32(sample.angles[axis]);
-      }
-      sendPacket(WireProtocol::Samples, payload, writer.size); count = 0;
+    if (count && (flushAnchor || count == BLOCK_SAMPLES || now - blockStarted >= MAX_BLOCK_AGE_US)) {
+      uint8_t payload[SampleWire::HeaderBytes + BLOCK_SAMPLES * SampleWire::SampleBytes];
+      size_t length = SampleWire::encode(payload, block, count, bootId, lost, SAMPLE_RATE_HZ);
+      if (length && sendPacket(WireProtocol::Samples, payload, length)) rateSamples += count;
+      count = 0;
     }
   }
   if (now - lastHello >= 1000000) { hello(); lastHello = now; }
+  if (active) diagnostics(uint64_t(esp_timer_get_time()));
   delay(1);
 }

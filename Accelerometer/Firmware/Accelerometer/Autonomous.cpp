@@ -1,6 +1,9 @@
 #include "Autonomous.h"
 #include "BoardConfig.h"
 #include "LoggerFormat.h"
+#include "WebLive.h"
+#include "SystemUsage.h"
+#include "SdMount.h"
 #include "ArchiveFormat.h"
 #include "FileListing.h"
 #include "DailyArchive.h"
@@ -34,14 +37,17 @@ static_assert(sizeof(WIFI_AP_PASSWORD) >= 9 && sizeof(WIFI_AP_PASSWORD) <= 64,
 namespace Autonomous {
 namespace {
 using LoggerFormat::Sample;
-constexpr size_t HistorySize = 512, QueueSize = 2048, BlockSize = 8192;
+constexpr size_t QueueSize = 2048, BlockSize = 8192;
 SPIClass sdSpi(HSPI);
 SemaphoreHandle_t disk;
 QueueHandle_t queue;
 QueueHandle_t runtimeLogQueue;
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-Sample history[HistorySize];
-uint32_t sequence = 0, bootId;
+WebLive::Entry fallbackHistory[WebLive::FallbackCapacity];
+WebLive::History liveHistory(fallbackHistory, WebLive::FallbackCapacity);
+uint32_t bootId;
+portMUX_TYPE sdReportMux = portMUX_INITIALIZER_UNLOCKED;
+SdMount::Report sdReport;
 uint8_t sensorMask = 0;
 uint64_t hostUntil = 0;
 bool synchronized = false;
@@ -49,7 +55,8 @@ std::atomic<bool> accepting(false), startRequested(false), stopRequested(false),
 std::atomic<bool> sensorDetectionRequested(false), sensorDetectionActive(false);
 std::atomic<bool> mounting(true);
 std::atomic<uint32_t> lost(0), fifoFlagged(0);
-std::atomic<uint16_t> activeFilterCutoffHz(10);
+std::atomic<uint16_t> activeFilterCutoffHz(1);
+std::atomic<uint16_t> activeRecordIntervalSamples(3);
 // Below: file state is owned by the writer; disk also protects snapshots in HTTP.
 FILE* recording = nullptr;
 FILE* runtimeLog = nullptr;
@@ -98,7 +105,7 @@ struct WebSettings {
   uint16_t filterCutoffHz;
   uint16_t recordIntervalSamples;
 };
-constexpr WebSettings DefaultWebSettings = {10, true, 20000, false, 7, 10, 1};
+constexpr WebSettings DefaultWebSettings = {10, true, 20000, false, 7, 1, 3};
 WebSettings webSettings = DefaultWebSettings;
 LoggerFormat::SampleDecimator recordingDecimator;
 bool flushRuntimeLog() {
@@ -215,7 +222,7 @@ bool readWebSettingsFile(const char* path, WebSettings& settings) {
       settings.axesMask = uint8_t((settings.axesMask & ~2) | (value ? 2 : 0));
     else if (readSettingNumber(line, "axis_z", value) && (value == 0 || value == 1))
       settings.axesMask = uint8_t((settings.axesMask & ~4) | (value ? 4 : 0));
-    else if (readSettingNumber(line, "filter_hz", value) && value >= 0 && value <= 1000)
+    else if (readSettingNumber(line, "gravity_filter_hz", value) && value >= 1 && value <= 399)
       settings.filterCutoffHz = uint16_t(value);
     else if (readSettingNumber(line, "record_interval_samples", value) && value >= 1 && value <= 1000)
       settings.recordIntervalSamples = uint16_t(value);
@@ -229,7 +236,7 @@ bool writeWebSettingsFile(const WebSettings& settings) {
   if (!file) return false;
   bool ok = fprintf(file,
     "[Web]\nwindow_seconds=%u\nauto_y_axis=%u\ny_limit_milli=%lu\nchart_mode=%u\n"
-    "axis_x=%u\naxis_y=%u\naxis_z=%u\nfilter_hz=%u\nrecord_interval_samples=%u\n",
+    "axis_x=%u\naxis_y=%u\naxis_z=%u\ngravity_filter_hz=%u\nrecord_interval_samples=%u\n",
     settings.windowSeconds, settings.autoYAxis ? 1U : 0U,
     (unsigned long)settings.yLimitMilli, settings.showAngles ? 1U : 0U,
     settings.axesMask & 1 ? 1U : 0U, settings.axesMask & 2 ? 1U : 0U,
@@ -258,10 +265,12 @@ void loadWebSettings() {
       readWebSettingsFile("/sd/settings.ini.bak", loaded)) {
     webSettings = loaded;
     activeFilterCutoffHz = loaded.filterCutoffHz;
+    activeRecordIntervalSamples = loaded.recordIntervalSamples;
     return;
   }
   webSettings = loaded;
   activeFilterCutoffHz = loaded.filterCutoffHz;
+  activeRecordIntervalSamples = loaded.recordIntervalSamples;
   if (!writeWebSettingsFile(webSettings))
     runtimeLogRecord("event=settings_ini_create_failed\n");
 }
@@ -381,20 +390,37 @@ void archiveClosedFiles() {
   runtimeLogRecord("event=daily_archive name=%s success=%u\n", name, ok ? 1U : 0U);
   space();
 }
+struct SdBackend {
+  void endCard() { SD.end(); }
+  void endBus() { sdSpi.end(); }
+  bool beginBus() { return sdSpi.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS); }
+  bool beginCard(uint32_t hz, bool format) { return SD.begin(SD_CS, sdSpi, hz, "/sd", 8, format); }
+  bool hasCard() { return SD.cardType() != CARD_NONE; }
+  SdMount::Filesystem filesystem() {
+    FATFS* fs = nullptr; DWORD freeClusters;
+    FRESULT result = f_getfree("0:", &freeClusters, &fs);
+    return {int(result), fs != nullptr, fs && fs->fs_type == FS_FAT32};
+  }
+  bool probe() { uint8_t sector[512]; return SD.readRAW(sector, 0); }
+  bool ensureDirectory() { return SD.exists("/recordings") || SD.mkdir("/recordings"); }
+  void waitRetry() { vTaskDelay(pdMS_TO_TICKS(50)); }
+  void publish(const SdMount::Report& report) {
+    portENTER_CRITICAL(&sdReportMux); sdReport = report; portEXIT_CRITICAL(&sdReportMux);
+  }
+};
 void mount() {
   if (runtimeLog) { fflush(runtimeLog); fclose(runtimeLog); runtimeLog = nullptr; }
   webSettings = DefaultWebSettings;
   activeFilterCutoffHz = DefaultWebSettings.filterCutoffHz;
+  activeRecordIntervalSamples = DefaultWebSettings.recordIntervalSamples;
   lastLogCleanupDay = -1;
-  SD.end(); totalBytes = usedBytes = 0;
-  if (!SD.begin(SD_CS, sdSpi, SD_HZ, "/sd", 8, false) || SD.cardType() == CARD_NONE) { sdState = "sd_missing"; return; }
-  // SD is the first/only FAT volume in this firmware. Reject FAT12/16/exFAT.
-  FATFS* fs = nullptr; DWORD freeClusters;
-  if (f_getfree("0:", &freeClusters, &fs) != FR_OK || !fs || fs->fs_type != FS_FAT32) {
-    SD.end(); sdState = "sd_fat32"; return;
-  }
-  if (!SD.exists("/recordings") && !SD.mkdir("/recordings")) { sdState = "sd_error"; return; }
-  sdState = "sd_ready";
+  totalBytes = usedBytes = 0;
+  SdBackend backend;
+  SdMount::Report report = SdMount::detect(backend, SD_HZ);
+  sdState = SdMount::state(report.failure);
+  runtimeLogRecord("event=sd_mount stage=%s attempts=%u spi_hz=%u fatfs=%d result=%s\n",
+    SdMount::stepName(report.step), unsigned(report.attempts), unsigned(report.hz), report.fatfs, sdState);
+  if (report.failure != SdMount::Failure::None) return;
   recoverArchives();
   removeEmptyLogs();
   space();
@@ -439,26 +465,28 @@ bool openPart() {
   } while (SD.exists(currentPath));
   recording = fopen(("/sd" + currentPath).c_str(), "wb"); recordingBytes = 0;
   if (!recording) { fail(); return false; }
-  char header[1600];
+  char header[2560];
   int n = snprintf(header, sizeof(header),
-    "# magic=ACC4_RAW_CSV_V5\n# start_unix_us=%lld\n# clock_synchronized=%u\n"
+    "# magic=ACC4_RAW_CSV_V6\n# start_unix_us=%lld\n# clock_synchronized=%u\n"
     "# boot_id=%08lx\n# part=%u\n# sensors=4\n# axes=3\n# sensor_order=Port1,Port2,Port3,Port4\n"
     "# active_sensor_mask=%u\n# missing_sensor_values=empty\n"
     "# sample_rate_hz=%u\n# range_g=16\n# scale_g_per_lsb=0.0039\n# scale_m_s2_per_lsb=%.9f\n"
     "# recording_interval_samples=%u\n# recording_sample_rate_hz=%.6f\n"
-    "# unit=int16_lsb\n# filtered_unit=m_s2\n# filtered_definition=2nd_order_Butterworth_low_pass\n"
-    "# filter_cutoff_hz=%u\n"
-    "# angle_unit=degrees\n# angle_definition=atan2(axis,sqrt(other_axes_squared_sum))_from_raw_acceleration\n"
+    "# unit=int16_lsb\n# dynamic_unit=m_s2\n# dynamic_definition=raw_minus_gravity_first_order_low_pass\n"
+    "# gravity_filter_cutoff_hz=%u\n# gravity_filter_alpha=1-exp(-2*pi*cutoff_hz*actual_dt_s)\n# startup_stationary_samples=800\n"
+    "# angle_unit=degrees\n# angle_definition=atan2(axis,sqrt(other_axes_squared_sum))_from_estimated_gravity\n"
     "# relative_origin_esp_us=%llu\n"
     "# flags=bit1:fifo_overrun;bit2:timestamp_estimated\n"
     "# grouping=independent_sensor_fifos;see_per_sensor_timestamps\n"
     "# calendar_time=UTC;date=DD.MM.YYYY;time=HH:MM:SS:fff;unsynchronized=empty\n"
     "date_utc,time_utc,relative_us,Port1_X,Port1_Y,Port1_Z,Port2_X,Port2_Y,Port2_Z,Port3_X,Port3_Y,Port3_Z,Port4_X,Port4_Y,Port4_Z,"
-    "Port1_X_filtered_m_s2,Port1_Y_filtered_m_s2,Port1_Z_filtered_m_s2,Port2_X_filtered_m_s2,Port2_Y_filtered_m_s2,Port2_Z_filtered_m_s2,"
-    "Port3_X_filtered_m_s2,Port3_Y_filtered_m_s2,Port3_Z_filtered_m_s2,Port4_X_filtered_m_s2,Port4_Y_filtered_m_s2,Port4_Z_filtered_m_s2,"
+    "Port1_X_dynamic_m_s2,Port1_Y_dynamic_m_s2,Port1_Z_dynamic_m_s2,Port2_X_dynamic_m_s2,Port2_Y_dynamic_m_s2,Port2_Z_dynamic_m_s2,"
+    "Port3_X_dynamic_m_s2,Port3_Y_dynamic_m_s2,Port3_Z_dynamic_m_s2,Port4_X_dynamic_m_s2,Port4_Y_dynamic_m_s2,Port4_Z_dynamic_m_s2,"
     "Port1_us,Port1_flags,Port2_us,Port2_flags,Port3_us,Port3_flags,Port4_us,Port4_flags,lost_samples,fifo_flagged_samples,"
     "Port1_X_angle_deg,Port1_Y_angle_deg,Port1_Z_angle_deg,Port2_X_angle_deg,Port2_Y_angle_deg,Port2_Z_angle_deg,"
-    "Port3_X_angle_deg,Port3_Y_angle_deg,Port3_Z_angle_deg,Port4_X_angle_deg,Port4_Y_angle_deg,Port4_Z_angle_deg\n",
+    "Port3_X_angle_deg,Port3_Y_angle_deg,Port3_Z_angle_deg,Port4_X_angle_deg,Port4_Y_angle_deg,Port4_Z_angle_deg,"
+    "Port1_X_raw_m_s2,Port1_Y_raw_m_s2,Port1_Z_raw_m_s2,Port2_X_raw_m_s2,Port2_Y_raw_m_s2,Port2_Z_raw_m_s2,"
+    "Port3_X_raw_m_s2,Port3_Y_raw_m_s2,Port3_Z_raw_m_s2,Port4_X_raw_m_s2,Port4_Y_raw_m_s2,Port4_Z_raw_m_s2\n",
     (long long)startUtc, startUtc != 0, (unsigned long)bootId, part - 1, unsigned(assembler.activeMask), unsigned(SAMPLE_RATE_HZ),
     double(ACCELERATION_SCALE), unsigned(webSettings.recordIntervalSamples),
     double(SAMPLE_RATE_HZ) / webSettings.recordIntervalSamples,
@@ -598,14 +626,34 @@ bool diskLock(httpd_req_t* r) {
   if (xSemaphoreTake(disk, pdMS_TO_TICKS(100)) == pdTRUE) return true;
   error(r, "503 Service Unavailable", "busy"); return false;
 }
+String sdDiagnosticsJson() {
+  portENTER_CRITICAL(&sdReportMux); const SdMount::Report report = sdReport; portEXIT_CRITICAL(&sdReportMux);
+  return String("\"sd_attempts\":") + String(report.attempts) + ",\"sd_spi_hz\":" + String(report.hz) +
+    ",\"sd_step\":\"" + SdMount::stepName(report.step) + "\",\"sd_fatfs_result\":" + String(report.fatfs);
+}
+String systemUsageJson() {
+  const ResourceStats::Snapshot sample = SystemUsage::snapshot();
+  const uint64_t now = uint64_t(esp_timer_get_time());
+  const bool fresh = sample.sampledUs && now >= sample.sampledUs && now - sample.sampledUs <= 2500000;
+  const float ram = ResourceStats::usedPercent(sample.ramTotal, sample.ramFree);
+  const float psram = ResourceStats::usedPercent(sample.psramTotal, sample.psramFree);
+  String out = "{\"sample_age_ms\":" + (sample.sampledUs && now >= sample.sampledUs ? String((unsigned long long)((now - sample.sampledUs) / 1000)) : String("null"));
+  out += ",\"cpu_load_pct\":[" + (fresh && sample.cpuValid ? String(sample.cpu[0], 1) : String("null")) + "," +
+    (fresh && sample.cpuValid ? String(sample.cpu[1], 1) : String("null")) + "]";
+  out += ",\"ram_used_pct\":" + (fresh && ram >= 0 ? String(ram, 1) : String("null"));
+  out += ",\"psram_used_pct\":" + (fresh && psram >= 0 ? String(psram, 1) : String("null"));
+  return out + "}";
+}
 esp_err_t statusHandler(httpd_req_t* r) {
+  const String system = systemUsageJson();
+  const String diagnostics = sdDiagnosticsJson();
   // Card detection can take seconds with a missing/miswired card. Polling
   // during that operation must not turn a successful mount request into busy.
   if (mounting || remountRequested)
-    return json(r, "{\"mounting\":true,\"sample_rate_hz\":" + String(unsigned(SAMPLE_RATE_HZ)) + "}");
+    return json(r, "{\"mounting\":true,\"sample_rate_hz\":" + String(unsigned(SAMPLE_RATE_HZ)) + ",\"system\":" + system + "," + diagnostics + "}");
   if (xSemaphoreTake(disk, pdMS_TO_TICKS(100)) != pdTRUE) {
     if (mounting || remountRequested)
-      return json(r, "{\"mounting\":true,\"sample_rate_hz\":" + String(unsigned(SAMPLE_RATE_HZ)) + "}");
+      return json(r, "{\"mounting\":true,\"sample_rate_hz\":" + String(unsigned(SAMPLE_RATE_HZ)) + ",\"system\":" + system + "," + diagnostics + "}");
     return error(r, "503 Service Unavailable", "busy");
   }
   String out = "{\"sd\":\"" + String(sdState) + "\",\"state\":\"" + recordState + "\",\"recording\":" + (accepting ? "true" : "false") +
@@ -614,38 +662,57 @@ esp_err_t statusHandler(httpd_req_t* r) {
     ",\"sensor_detection\":" + (sensorDetectionInProgress() ? "true" : "false") +
     ",\"synced\":" + (clockReady() ? "true" : "false") +
     ",\"sample_rate_hz\":" + String(unsigned(SAMPLE_RATE_HZ)) +
-    ",\"unix_ms\":" + String((long long)(utcNow() / 1000)) + "}";
+    ",\"unix_ms\":" + String((long long)(utcNow() / 1000)) + ",\"system\":" + system + "," + diagnostics + "}";
   xSemaphoreGive(disk); return json(r, out);
 }
 esp_err_t liveHandler(httpd_req_t* r) {
-  uint32_t after = strtoul(query(r, "after").c_str(), nullptr, 10), end;
-  portENTER_CRITICAL(&mux); end = sequence; portEXIT_CRITICAL(&mux);
-  uint32_t distance = end - after;
-  bool gap = distance > HistorySize;
-  if (gap) after = end - HistorySize;
-  httpd_resp_set_type(r, "application/json"); httpd_resp_set_hdr(r, "Cache-Control", "no-store");
-  String intro = "{\"boot_id\":" + String(bootId) + ",\"next\":" + String(end) + ",\"gap\":" + (gap ? "true" : "false") +
-    ",\"samples\":[";
+  uint32_t after = strtoul(query(r, "after").c_str(), nullptr, 10);
+  portENTER_CRITICAL(&mux); WebLive::Window window = liveHistory.window(after); portEXIT_CRITICAL(&mux);
+  httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+  if (query(r, "format") == "bin") {
+    const size_t capacity = WebLive::HeaderBytes + window.count * WebLive::RecordBytes;
+    auto* memory = static_cast<uint8_t*>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!memory) memory = static_cast<uint8_t*>(heap_caps_malloc(capacity, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    std::unique_ptr<uint8_t, decltype(&heap_caps_free)> payload(memory, heap_caps_free);
+    if (!payload) return error(r, "503 Service Unavailable", "busy");
+    uint16_t count = 0; bool gap = window.gap;
+    for (uint32_t pos = window.begin; pos != window.next; ++pos) {
+      WebLive::Entry entry;
+      portENTER_CRITICAL(&mux); bool valid = liveHistory.copy(pos, entry); portEXIT_CRITICAL(&mux);
+      if (!valid) { gap = true; continue; }
+      WebLive::encode(payload.get() + WebLive::HeaderBytes + count++ * WebLive::RecordBytes, entry);
+    }
+    WebLive::header(payload.get(), bootId, window, count, SAMPLE_RATE_HZ, gap);
+    httpd_resp_set_type(r, "application/octet-stream");
+    return httpd_resp_send(r, reinterpret_cast<const char*>(payload.get()), WebLive::HeaderBytes + count * WebLive::RecordBytes);
+  }
+  // Retain the JSON endpoint for existing clients, using the same paged cursor.
+  httpd_resp_set_type(r, "application/json");
+  String intro = "{\"boot_id\":" + String(bootId) + ",\"next\":" + String(window.next) + ",\"gap\":" + (window.gap ? "true" : "false") +
+    ",\"more\":" + (window.more ? "true" : "false") + ",\"samples\":[";
   if (httpd_resp_send_chunk(r, intro.c_str(), intro.length()) != ESP_OK) return ESP_FAIL;
   char batch[2048]; size_t used = 0; bool first = true;
-  for (uint32_t pos = after; pos != end; ++pos) {
-    Sample s;
-    portENTER_CRITICAL(&mux); s = history[pos % HistorySize]; portEXIT_CRITICAL(&mux);
-    if (s.sequence != pos) continue; // Writer wrapped while a slow client was sending.
-    int n = snprintf(batch + used, sizeof(batch) - used,
+  for (uint32_t pos = window.begin; pos != window.next; ++pos) {
+    WebLive::Entry entry;
+    portENTER_CRITICAL(&mux); bool valid = liveHistory.copy(pos, entry); portEXIT_CRITICAL(&mux);
+    if (!valid) continue;
+    char point[384];
+    int n = snprintf(point, sizeof(point),
       "%s[%lu,%u,%llu,%.9f,%.9f,%.9f,%u,%.9f,%.9f,%.9f]", first ? "" : ",",
-      (unsigned long)s.sequence, s.sensor, (unsigned long long)s.us,
-        double(s.filtered[0]), double(s.filtered[1]), double(s.filtered[2]), s.flags,
-        double(s.angles[0]), double(s.angles[1]), double(s.angles[2]));
-    used += n; first = false;
-    if (used > sizeof(batch) - 128) {
+      (unsigned long)entry.sequence, entry.sensor, (unsigned long long)entry.us,
+      double(entry.dynamic[0]), double(entry.dynamic[1]), double(entry.dynamic[2]), entry.flags,
+      double(entry.angles[0]), double(entry.angles[1]), double(entry.angles[2]));
+    if (n <= 0 || size_t(n) >= sizeof(point)) return ESP_FAIL;
+    if (used + size_t(n) > sizeof(batch)) {
       if (httpd_resp_send_chunk(r, batch, used) != ESP_OK) return ESP_FAIL;
       used = 0;
     }
+    memcpy(batch + used, point, size_t(n)); used += size_t(n); first = false;
   }
   if (used && httpd_resp_send_chunk(r, batch, used) != ESP_OK) return ESP_FAIL;
   httpd_resp_send_chunk(r, "]}", 2); return httpd_resp_send_chunk(r, nullptr, 0);
 }
+
 esp_err_t filesHandler(httpd_req_t* r) {
   bool logs;
   if (!logFolder(r, logs)) return error(r, "400 Bad Request", "invalid_file");
@@ -904,7 +971,7 @@ esp_err_t commandHandler(httpd_req_t* r) {
     runtimeLogRecord("event=settings_saved\n");
   } else if (command == "filter") {
     long cutoff;
-    if (!parseInteger(query(r, "filter_hz"), cutoff) || cutoff < 0 || cutoff > 1000)
+    if (!parseInteger(query(r, "filter_hz"), cutoff) || cutoff < 1 || cutoff > 399)
       return error(r, "400 Bad Request", "invalid_request");
     if (!diskLock(r)) return ESP_OK;
     if (strcmp(sdState, "sd_ready")) {
@@ -949,6 +1016,7 @@ esp_err_t commandHandler(httpd_req_t* r) {
       return error(r, "500 Internal Server Error", "sd_error");
     }
     webSettings = updated;
+    activeRecordIntervalSamples = updated.recordIntervalSamples;
     xSemaphoreGive(disk);
     runtimeLogRecord("event=record_interval_saved samples=%u\n", unsigned(interval));
   } else if (command == "time") {
@@ -1119,18 +1187,21 @@ void network(void*) {
 }
 void begin(uint32_t boot) {
   bootId = boot; disk = xSemaphoreCreateMutex();
+  auto* liveStorage = static_cast<WebLive::Entry*>(heap_caps_calloc(WebLive::Capacity, sizeof(WebLive::Entry), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (liveStorage) liveHistory.configure(liveStorage, WebLive::Capacity);
   // Keep the large recording/log queues out of internal RAM. Wi-Fi and the
   // HTTP task need internal memory even when PSRAM still has ample free space.
   queue = xQueueCreateWithCaps(QueueSize, sizeof(Sample), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   runtimeLogQueue = xQueueCreateWithCaps(256, sizeof(RuntimeLogEntry), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!disk || !queue || !runtimeLogQueue) return; // Sensor/USB acquisition remains available.
+  if (!SystemUsage::begin()) runtimeLogRecord("event=system_usage_start_failed\n");
   runtimeLogRecord("event=boot boot_id=%08lx monotonic_us=%llu free_heap=%u\n",
     (unsigned long)bootId, (unsigned long long)esp_timer_get_time(), (unsigned)ESP.getFreeHeap());
-  sdSpi.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
   if (xTaskCreatePinnedToCore(writer, "SD-writer", 8192, nullptr, 1, nullptr, 0) != pdPASS) return;
   xTaskCreatePinnedToCore(network, "WiFi", 6144, nullptr, 1, nullptr, 0);
 }
 uint16_t filterCutoffHz() { return activeFilterCutoffHz.load(); }
+uint16_t recordIntervalSamples() { return activeRecordIntervalSamples.load(); }
 void sensors(uint8_t value) {
   portENTER_CRITICAL(&mux);
   sensorMask = value;
@@ -1151,13 +1222,14 @@ void completeSensorDetection(uint8_t value) {
   runtimeLogRecord("event=sensor_detection_complete mask=%02x\n", value);
   sensorDetectionActive = false;
 }
-void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], const float filtered[3], const float angles[3], uint8_t flags, uint64_t sensorSampleIndex) {
+void sample(uint8_t sensor, uint64_t us, const int16_t raw[3], const float xyz[3], const float dynamic[3], const float angles[3], uint8_t flags, uint64_t sensorSampleIndex) {
   Sample s = {}; s.sensor = sensor; s.us = us; s.flags = flags; s.sensorSampleIndex = sensorSampleIndex;
   memcpy(s.raw, raw, sizeof(s.raw));
-  memcpy(s.filtered, filtered, sizeof(s.filtered));
+  memcpy(s.xyz, xyz, sizeof(s.xyz));
+  memcpy(s.dynamic, dynamic, sizeof(s.dynamic));
   memcpy(s.angles, angles, sizeof(s.angles));
   portENTER_CRITICAL(&mux);
-  s.sequence = sequence; history[sequence++ % HistorySize] = s;
+  s.sequence = liveHistory.push(sensor, us, dynamic, angles, flags);
   portEXIT_CRITICAL(&mux);
   if (accepting) {
     if (flags & 2) ++fifoFlagged;

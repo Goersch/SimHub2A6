@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
@@ -33,7 +33,7 @@ namespace AccelerometerTests
         {
             Check(Protocol.Crc(Encoding.ASCII.GetBytes("123456789"), 0, 9) == 0xcbf43926, "Standard CRC32 vector");
             // Independent Python struct/zlib vector, matching the documented wire layout.
-            byte[] golden = Hex("41434334010946002a00000078563412020000000100c800020307000000404b4c00000000000000389b786206000000a03f000020c00ae81c410000a03f000020c00ae81c4100004841000034c20000b4427d52b453");
+            byte[] golden = Hex("41434334010944002a00000078563412020000000100c800404b4c00000000000000389b78620600020307000000000000002000bfff00010000003e000080be0000003f00004841000034c20000b4423c73db42");
             for (int split = 1; split < golden.Length; split++)
             {
                 var decoder = new PacketDecoder(); var packets = new List<Packet>();
@@ -44,7 +44,8 @@ namespace AccelerometerTests
                 SampleBlock block = SampleBlock.Read(packets[0]); Sample sample = block.Samples[0];
                 Check(block.BootId == 0x12345678 && block.Dropped == 2 && block.PacketSequence == 42 && block.Rate == 200, "Golden block metadata");
                 Check(sample.Sensor == 2 && sample.Index == 7 && sample.EspUs == 5000000 && sample.Synchronized && (sample.Flags & 2) != 0, "Golden sample timestamp and flags");
-                Check(sample.Values[0] == 1.25f && sample.Values[1] == -2.5f && Math.Abs(sample.Values[2] - 9.80665f) < 0.00001, "Golden sensor axes");
+                Check(sample.Values[0] == 32 * SampleBlock.RawScale && sample.Values[1] == -65 * SampleBlock.RawScale && sample.Values[2] == 256 * SampleBlock.RawScale, "Golden sensor axes");
+                Check(sample.DynamicValues[0] == 0.125f && sample.DynamicValues[1] == -0.25f && sample.DynamicValues[2] == 0.5f, "Golden dynamic channels remain distinct from raw channels");
                 Check(sample.Angles[0] == 12.5f && sample.Angles[1] == -45 && sample.Angles[2] == 90, "Golden sensor inclination angles");
                 Check(golden.SequenceEqual(Protocol.Encode(packets[0].Type, packets[0].Sequence, packets[0].Payload)), "Host wire encoding agrees with independent fixture");
             }
@@ -55,20 +56,28 @@ namespace AccelerometerTests
             Check(recovered.Count == 2 && recovery.Rejected >= 1, "Recover after boot text and corrupt CRC");
             var malformed = new Packet { Payload = new byte[12], Type = PacketType.Samples };
             Throws(() => SampleBlock.Read(malformed), "samples_invalid");
-            byte[] invalidSensor = golden.Skip(12).Take(70).ToArray(); invalidSensor[12] = 4;
+            byte[] invalidSensor = golden.Skip(12).Take(68).ToArray(); invalidSensor[28] = 4;
             Throws(() => SampleBlock.Read(new Packet { Payload = invalidSensor }), "samples_invalid");
-            byte[] invalidValue = golden.Skip(12).Take(70).ToArray(); Array.Copy(BitConverter.GetBytes(float.NaN), 0, invalidValue, 34, 4);
+            byte[] invalidValue = golden.Skip(12).Take(68).ToArray(); Array.Copy(BitConverter.GetBytes(float.NaN), 0, invalidValue, 44, 4);
             Throws(() => SampleBlock.Read(new Packet { Payload = invalidValue }), "samples_invalid");
-            byte[] invalidAngle = golden.Skip(12).Take(70).ToArray(); Array.Copy(BitConverter.GetBytes(float.PositiveInfinity), 0, invalidAngle, 58, 4);
+            byte[] invalidAngle = golden.Skip(12).Take(68).ToArray(); Array.Copy(BitConverter.GetBytes(float.PositiveInfinity), 0, invalidAngle, 56, 4);
             Throws(() => SampleBlock.Read(new Packet { Payload = invalidAngle }), "samples_invalid");
             foreach (long utc in new[] { -1L, 0L, 253402300800000000L }) {
-                byte[] invalidTime = golden.Skip(12).Take(70).ToArray(); Array.Copy(BitConverter.GetBytes(utc), 0, invalidTime, 26, 8);
+                byte[] invalidTime = golden.Skip(12).Take(68).ToArray(); Array.Copy(BitConverter.GetBytes(utc), 0, invalidTime, 20, 8);
                 Throws(() => SampleBlock.Read(new Packet { Payload = invalidTime }), "samples_invalid");
             }
-            byte[] unsynchronized = golden.Skip(12).Take(70).ToArray(); unsynchronized[13] = 0;
+            byte[] unsynchronized = golden.Skip(12).Take(68).ToArray(); unsynchronized[29] = 0;
             Throws(() => SampleBlock.Read(new Packet { Payload = unsynchronized }), "samples_invalid");
-            Array.Clear(unsynchronized, 26, 8);
+            Array.Clear(unsynchronized, 20, 8);
             Check(!SampleBlock.Read(new Packet { Payload = unsynchronized }).Samples[0].Synchronized, "Unsynchronized samples require zero UTC");
+            byte[] hello = Protocol.Payload(w => { w.Write(1u); w.Write((ushort)800); w.Write((ushort)32); w.Write((byte)15); w.Write((byte)4); w.Write((ushort)36); w.Write(0xAD340005u); w.Write((ushort)1000); w.Write((byte)1); w.Write((byte)1); w.Write(921600u); });
+            DeviceInfo info = DeviceInfo.Read(hello);
+            Check(info.Profile == 4 && info.ConfigurationId == 0xAD340005u && info.RecordIntervalSamples == 1000, "Gravity profile reports acquisition rate and decimation separately");
+            Throws(() => DeviceInfo.Read(hello.Take(16).ToArray()), "profile_invalid");
+            foreach (ushort invalid in new ushort[] { 0, 1001 }) {
+                Array.Copy(BitConverter.GetBytes(invalid), 0, hello, 16, 2);
+                Throws(() => DeviceInfo.Read(hello), "hello_invalid");
+            }
         }
         static void Synchronization()
         {
@@ -91,7 +100,7 @@ namespace AccelerometerTests
         {
             var sample = new Sample { Sensor = (byte)sensor, Index = index, EspUs = time, UtcUs = 1797120000000000L + (long)time, Flags = 1 };
             sample.Values[0] = value; sample.Values[1] = -value; sample.Values[2] = 9.80665f;
-            sample.FilteredValues[0] = value; sample.FilteredValues[1] = -value; sample.FilteredValues[2] = 9.80665f;
+            sample.DynamicValues[0] = value; sample.DynamicValues[1] = -value; sample.DynamicValues[2] = 9.80665f;
             sample.Angles[0] = value; sample.Angles[1] = -value; sample.Angles[2] = 90;
             return sample;
         }
@@ -107,7 +116,7 @@ namespace AccelerometerTests
             Check(path != other, "Unique log paths for simultaneous sessions");
             Check(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path), @"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:_\d+)?\.csv$"), "SimHub filename convention");
             string[] lines = File.ReadAllLines(path); Check(lines.Length == 3, "All queued rows flushed on close");
-            string[] row = lines[1].Split(';'); Check(row.Length == 20 && row[5] == "VL" && row[6] == "1.234567" && row[9] == "1" && row[11] == "1" && row[12] == "3" && row[17] == "1.234567" && row[19] == "90", "CSV records raw acceleration, filtered acceleration and angles without calibration fields");
+            string[] row = lines[1].Split(';'); Check(row.Length == 20 && row[5] == "VL" && row[6] == "1.234567" && row[9] == "1" && row[11] == "1" && row[12] == "3" && row[17] == "1.234567" && row[19] == "90", "CSV records raw acceleration, dynamic acceleration and angles without calibration fields");
             row = lines[2].Split(';'); Check(row[0] == "" && row[1] == "" && row[5] == "HL" && row[9] == "0" && row[10] == "1", "Unsynchronized timestamps remain empty; FIFO loss retained");
         }
         static void MultiSensorLogging(string root)
@@ -118,12 +127,12 @@ namespace AccelerometerTests
                 path = log.FilePath; log.Add(block);
             }
             string[] lines = File.ReadAllLines(path);
-            Check(lines.Length == 5 && lines[0].Split(';').SequenceEqual(new[] { "Timestamp", "TimestampUtc", "EspMicroseconds", "SampleIndex", "BootId", "Sensor", "X_m_s2", "Y_m_s2", "Z_m_s2", "ClockSynchronized", "FifoOverrun", "TimestampEstimated", "DroppedSamples", "BlockSequence", "X_filtered_m_s2", "Y_filtered_m_s2", "Z_filtered_m_s2", "X_angle_deg", "Y_angle_deg", "Z_angle_deg" }), "CSV contains only raw, filtered and angle columns");
+            Check(lines.Length == 5 && lines[0].Split(';').SequenceEqual(new[] { "Timestamp", "TimestampUtc", "EspMicroseconds", "SampleIndex", "BootId", "Sensor", "X_m_s2", "Y_m_s2", "Z_m_s2", "ClockSynchronized", "FifoOverrun", "TimestampEstimated", "DroppedSamples", "BlockSequence", "X_dynamic_m_s2", "Y_dynamic_m_s2", "Z_dynamic_m_s2", "X_angle_deg", "Y_angle_deg", "Z_angle_deg" }), "CSV contains only raw, dynamic and angle columns");
             for (int sensor = 0; sensor < 4; sensor++) {
                 string[] row = lines[1 + sensor].Split(';');
                 for (int axis = 0; axis < 3; axis++) {
                     Check(row[6 + axis] == block.Samples[sensor].Values[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Raw CSV axis retained");
-                    Check(row[14 + axis] == block.Samples[sensor].FilteredValues[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Filtered CSV axis retained");
+                    Check(row[14 + axis] == block.Samples[sensor].DynamicValues[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Dynamic CSV axis retained");
                     Check(row[17 + axis] == block.Samples[sensor].Angles[axis].ToString("R", System.Globalization.CultureInfo.InvariantCulture), "Angle CSV axis retained");
                 }
             }
@@ -137,6 +146,11 @@ namespace AccelerometerTests
             Check(ChartData.Reduce(samples, 0, 0, 60000000, 60, 400, true, true).Any(p => p.Y == 73), "Angle chart reduction selects unfiltered angle samples");
             Check(points.All(p => p.X >= -60 && p.X <= 0), "60 second chart range");
             Check(ChartData.Reduce(samples, 1, 0, 60000000, 60, 400).Length == 0, "Sensor chart isolation");
+            var sparse = Enumerable.Range(0, 4).Select(i => MakeSample(0, (uint)i, 1 + (ulong)i * 1250000, i)).ToArray();
+            foreach (Sample sample in sparse) sample.ExpectedPeriodUs = 1250000;
+            Check(ChartData.Reduce(sparse, 0, 0, sparse.Last().EspUs, 10, 400).All(p => !p.Gap), "Configured slow USB output does not create false chart gaps");
+            sparse.Last().EspUs += 5000000;
+            Check(ChartData.Reduce(sparse, 0, 0, sparse.Last().EspUs, 10, 400).Any(p => p.Gap), "Missing decimated samples still break the chart");
             samples[7123].Flags |= 2;
             Check(ChartData.Reduce(samples, 0, 0, 60000000, 60, 400).Any(p => p.Gap), "FIFO overrun introduces visible chart gap");
         }
@@ -216,20 +230,25 @@ namespace AccelerometerTests
             public void Dispose() { Close(); }
             ulong EspNow { get { return (ulong)ClockSync.MonotonicUs; } }
             void Emit(PacketType type, byte[] payload) { incoming.Add(Protocol.Encode(type, sequence++, payload)); }
-            public void Hello() { Emit(PacketType.Hello, Protocol.Payload(w => { w.Write(Boot); w.Write((ushort)200); w.Write((ushort)32); w.Write((byte)15); w.Write((byte)2); w.Write((ushort)36); w.Write(0xAD340003u); })); }
+            public void Hello() { Emit(PacketType.Hello, Protocol.Payload(w => { w.Write(Boot); w.Write((ushort)200); w.Write((ushort)32); w.Write((byte)15); w.Write((byte)4); w.Write((ushort)36); w.Write(0xAD340005u); w.Write((ushort)1); w.Write((byte)1); w.Write((byte)1); w.Write(921600u); })); }
             void Samples()
             {
                 ulong time = EspNow;
                 Emit(PacketType.Samples, Protocol.Payload(w => {
-                    w.Write(Boot); w.Write(0u); w.Write((ushort)4); w.Write((ushort)200);
+                    w.Write(Boot); w.Write(0u); w.Write((ushort)4); w.Write((ushort)200); w.Write(time); w.Write(anchorUtc + (long)time - (long)anchorEsp);
                     for (int sensor = 0; sensor < 4; sensor++) {
                         if (index == 4) index += 2;
-                        w.Write((byte)sensor); w.Write((byte)1); w.Write(++index); w.Write(time); w.Write(anchorUtc + (long)time - (long)anchorEsp);
-                        w.Write(1.25f + sensor + ValueOffset); w.Write(-2.5f); w.Write(9.80665f);
+                        w.Write((byte)sensor); w.Write((byte)1); w.Write(++index); w.Write(0);
+                        w.Write((short)Math.Round((1.25f + sensor + ValueOffset) / SampleBlock.RawScale)); w.Write((short)Math.Round(-2.5f / SampleBlock.RawScale)); w.Write((short)Math.Round(9.80665f / SampleBlock.RawScale));
                         w.Write(1.25f + sensor + ValueOffset); w.Write(-2.5f); w.Write(9.80665f);
                         w.Write(10.0f + sensor); w.Write(-20.0f); w.Write(30.0f);
                     }
-                })); nextBlock = ClockSync.MonotonicUs + 100000;
+                }));
+                Emit(PacketType.TransportStats, Protocol.Payload(w => {
+                    w.Write(Boot); w.Write(0u); w.Write(8u); w.Write(8192u); w.Write(1200u); w.Write(44200u); w.Write(1067u);
+                    w.Write((byte)1); w.Write((byte)1); w.Write((ushort)1); w.Write(100000UL); w.Write(0u);
+                }));
+                nextBlock = ClockSync.MonotonicUs + 100000;
             }
             public int Read(byte[] buffer, int start, int count)
             {
@@ -262,6 +281,9 @@ namespace AccelerometerTests
             {
                 session.Start(); Wait(() => session.Snapshot().Received >= 8);
                 var view = session.Snapshot(); Check(view.Error == null && view.Synchronized && view.Missing == 2, "End-to-end handshake, UTC sync and sample loss accounting");
+                Check(session.Snapshot(false).Samples.Length == 0, "Status polling does not copy measurement history");
+                Wait(() => session.Snapshot(false).Transport != null);
+                Check(session.Snapshot(false).Transport.QueueCapacity == 8192, "ESP transport diagnostics reach session status");
                 Check(view.Samples.Select(s => s.Sensor).Distinct().Count() == 4 && view.Samples.All(s => s.Synchronized), "All four sensors received with capture UTC");
                 Check(!view.Recording && view.FilePath == null, "Connecting streams live samples without creating a recording");
                 Check(session.SetRecording(true), "Manual recording can start after streaming begins");
@@ -447,7 +469,11 @@ namespace AccelerometerTests
             SetLanguage(file, "title", "Localized acceleration measurement");
             SetLanguage(file, "menu_tools", "Translated configuration tools");
             SetLanguage(file, "menu_firmware", "Translated firmware maintenance");
-            SetLanguage(file, "use_filtered", "Translated use low-pass filtered acceleration values");
+            SetLanguage(file, "use_filtered", "Translated use dynamic acceleration values");
+            SetLanguage(file, "transport_statistics", "Translated transport {link}; cycle {interval}; queue {used}/{capacity}, peak {peak}, {memory}; TX {tx:F1} kB/s {tx_samples}; RX {rx:F1} kB/s {rx_samples:F0}; send {send_ms:F2} ms; incomplete {errors}; display {skipped}");
+            SetLanguage(file, "link_usb", "Translated native USB connection");
+            SetLanguage(file, "memory_psram", "Translated external queue memory");
+            SetLanguage(file, "uart_bandwidth", "Translated output rate exceeds UART capacity; increase the interval or use native USB");
             SetLanguage(file, "max", "Translated warning limit [millimetres per second squared]");
             SetLanguage(file, "maxmax", "Translated upper warning limit [millimetres per second squared]");
             SetLanguage(file, "port", "Translated ESP32 serial communication port");
@@ -547,6 +573,9 @@ namespace AccelerometerTests
                         toolsMenu.DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
                         Check(form.OwnedForms.Single(c => c.Name == "accelerometerFirmware") == dialog, "Reopening firmware reuses one window");
                         var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 14), "Four separate three-axis charts with threshold lines");
+                        var dynamicSelector = Descendants(form).OfType<CheckBox>().Single(c => c.Name == "useFilteredValues");
+                        Check(dynamicSelector.Checked, "Dynamic acceleration is selected by default");
+                        dynamicSelector.Checked = false; // Exercise the raw display and its independent thresholds below.
                         var sensorGrid = Descendants(form).OfType<TableLayoutPanel>().Single(c => c.Name == "sensorCharts");
                         Check(sensorGrid.GetControlFromPosition(0, 1).Name == "sensor3" && sensorGrid.GetControlFromPosition(1, 1).Name == "sensor2", "Rear charts place HL at bottom left and HR at bottom right");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.LabelAutoFitMinFontSize >= 8 && c.ChartAreas[0].AxisY.IntervalAutoMode == IntervalAutoMode.VariableCount), "Minimum-size charts adapt tick density while retaining readable labels");
@@ -671,7 +700,7 @@ namespace AccelerometerTests
                             Check(rawAngles.Length > 0 && charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(rawAngles.Select(p => p.Y)), "Angle chart displays measured inclination angles without filtering");
                         }
                         Size angleRenderSize = form.Size;
-                        foreach (Size size in new[] { new Size(1360, 960), form.MinimumSize }) {
+                        foreach (Size size in new[] { new Size(1920, 1080), new Size(1360, 960), form.MinimumSize }) {
                             form.Size = size; form.PerformLayout(); Application.DoEvents(); form.ShowSamples(samples);
                             Check(charts.All(c => c.ChartAreas[0].AxisY.Title == language.T("angle_unit_symbol") && c.Series.Take(3).All(s => s.Points.Any(p => !p.IsEmpty))), "Localized angle units and data render at both window sizes");
                             using (var bitmap = new Bitmap(form.Width, form.Height)) {
@@ -687,9 +716,10 @@ namespace AccelerometerTests
                         form.ShowSamples(shifted);
                         PlotPoint[] shiftedRaw = ChartData.Reduce(shifted, 0, 0, shifted.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[0].Width));
                         Check(charts[0].Series[0].Points.Select(p => p.YValues[0]).SequenceEqual(shiftedRaw.Select(p => p.Y)), "Chart updates directly to changed sensor readings");
-                        foreach (Size size in new[] { new Size(1360, 960), form.MinimumSize }) {
+                        foreach (Size size in new[] { new Size(1920, 1080), new Size(1360, 960), form.MinimumSize }) {
                             form.Size = size; Application.DoEvents(); form.ShowSamples(samples);
-                            var view = new SessionView { Device = new DeviceInfo { SensorMask = 15, Rate = 200 }, Samples = samples, Running = true, Streaming = true, Synchronized = true, Received = 1234567, Missing = 42, DeviceDropped = 17, Rejected = 3, Overruns = 2, RoundTripMs = 1.25, RecordingRequested = true, Recording = true, FilePath = recordingView.FilePath };
+                            var view = new SessionView { Device = new DeviceInfo { SensorMask = 15, Rate = 200, BlockSize = 32, NativeUsb = true, Baud = 921600, RecordIntervalSamples = 3 }, Samples = samples, Running = true, Streaming = true, Synchronized = true, Received = 1234567, Missing = 42, DeviceDropped = 17, Rejected = 3, Overruns = 2, RoundTripMs = 1.25, RecordingRequested = true, Recording = true, FilePath = recordingView.FilePath,
+                                Transport = new TransportStatistics { NativeUsb = true, QueueInPsram = true, QueueUsed = 17, QueuePeak = 321, QueueCapacity = 8192, TxBytesPerSecond = 44200, TxSamplesPerSecond = 1067, MaxSendUs = 25000, RecordIntervalSamples = 3, ShortWrites = 2 }, ReceiveBytesPerSecond = 44100, ReceiveSamplesPerSecond = 1066 };
                             form.ShowSession(view); form.PerformLayout();
                             foreach (Control control in Descendants(form).Where(c => c.Name == "maxCaption" || c.Name == "maxmaxCaption" || c.Name == "max" || c.Name == "maxmax" || c.Name == "useFilteredValues" || c.Name == "chartMode" || c.Name == "accelerationMode" || c.Name == "angleMode")) {
                                 Check(control.Width >= control.PreferredSize.Width && control.Right <= control.Parent.ClientSize.Width && control.Bottom <= control.Parent.ClientSize.Height, "Long translated threshold label and field fit toolbar: " + control.Name);
@@ -701,9 +731,51 @@ namespace AccelerometerTests
                             var statistics = Descendants(form).OfType<Label>().Single(c => c.Name == "statistics");
                             var status = Descendants(form).OfType<Label>().Single(c => c.Name == "connectionStatus");
                             Check(statistics.Text.Contains(language.T("sensor_vl")) && statistics.Text.Contains("1234567") && statistics.Text.Contains(1.25.ToString("F2")), "Live statistics use localized sensor names and preserve numeric data");
+                            Check(statistics.Text.Contains(language.T("link_usb")) && statistics.Text.Contains(language.T("memory_psram")) && statistics.Text.Contains("17/8192") && statistics.Text.Contains(44.2.ToString("F1")), "Transport queue, link, memory and rates read edited Language.ini values");
+                            view.Device.NativeUsb = false; view.Device.Rate = 800; view.Device.RecordIntervalSamples = 1;
+                            form.ShowSession(view);
+                            Check(statistics.Text.Contains(language.T("uart_bandwidth")), "Insufficient UART capacity produces a localized diagnostic");
+                            view.Device.NativeUsb = true; view.Device.Rate = 200; view.Device.RecordIntervalSamples = 3;
+                            form.ShowSession(view);
+                            Check(!statistics.Text.Contains(language.T("uart_bandwidth")), "Native USB does not inherit the UART baud-rate limit");
                             for (int port = 1; port < portChartAxes.Length; port++)
                                 Check(statistics.Text.IndexOf(language.T(portSensorKeys[port - 1]), StringComparison.Ordinal) < statistics.Text.IndexOf(language.T(portSensorKeys[port]), StringComparison.Ordinal), "Live sensor summary follows localized C# port order: " + (port + 1));
                             Check(status.Text == language.T("receiving") && Descendants(dialog).OfType<Button>().Single(c => c.Name == "connect").Text == language.T("disconnect"), "Live connection state uses edited language keys");
+                            var statusArea = Descendants(form).OfType<Panel>().Single(c => c.Name == "measurementStatusArea");
+                            var chartGrid = Descendants(form).Single(c => c.Name == "sensorCharts");
+                            Check(statusArea.Height <= form.Font.Height * 6 + 18, "Normal diagnostics reserve at most six text lines instead of an oversized blank area");
+                            Rectangle gridBounds = chartGrid.Bounds;
+                            Rectangle[] chartBounds = charts.Select(c => c.Bounds).ToArray();
+                            int geometryChanges = 0, textChanges = 0;
+                            EventHandler geometryChanged = (s, e) => geometryChanges++;
+                            EventHandler textChanged = (s, e) => textChanges++;
+                            chartGrid.SizeChanged += geometryChanged; chartGrid.LocationChanged += geometryChanged;
+                            foreach (Chart chart in charts) { chart.SizeChanged += geometryChanged; chart.LocationChanged += geometryChanged; }
+                            statistics.TextChanged += textChanged;
+                            var normalTransport = view.Transport;
+                            string normalPath = view.FilePath;
+                            for (int tick = 0; tick < 12; tick++) {
+                                view.Received = tick % 2 == 0 ? 1 : long.MaxValue;
+                                view.Transport = tick % 3 == 0 ? null : normalTransport;
+                                view.Device.NativeUsb = tick % 3 != 2; view.Device.Rate = 800; view.Device.RecordIntervalSamples = 1;
+                                view.Error = tick % 4 == 0 ? new AcquisitionException("log_write_failed", new IOException(new string('x', 800))) : null;
+                                view.FilePath = tick % 2 == 0 ? null : normalPath + new string('y', 500);
+                                int before = textChanges;
+                                form.ShowSession(view); form.PerformLayout();
+                                Check(textChanges - before == 1, "A statistics refresh publishes one complete text without hiding transport details between assignments");
+                                Check(chartGrid.Bounds == gridBounds && charts.Select((c, i) => c.Bounds == chartBounds[i]).All(v => v), "Pending diagnostics, UART warnings, digit growth and long errors preserve chart geometry");
+                            }
+                            view.Received = 1234567; view.Transport = normalTransport; view.Device.NativeUsb = true;
+                            view.Device.Rate = 200; view.Device.RecordIntervalSamples = 3; view.Error = null; view.FilePath = normalPath;
+                            form.ShowSession(view); form.PerformLayout();
+                            int stableText = textChanges;
+                            for (int tick = 0; tick < 5; tick++) form.ShowSession(view);
+                            Check(textChanges == stableText, "Repeated unchanged diagnostics do not replace the label text");
+                            Check(geometryChanges == 0, "Live status refreshes cause no transient chart resize or reposition events");
+                            Check(statusArea.AutoScroll && statusArea.Height > 0, "Overflowing localized status text remains available in a fixed scrollable viewport");
+                            statistics.TextChanged -= textChanged;
+                            chartGrid.SizeChanged -= geometryChanged; chartGrid.LocationChanged -= geometryChanged;
+                            foreach (Chart chart in charts) { chart.SizeChanged -= geometryChanged; chart.LocationChanged -= geometryChanged; }
                             foreach (var label in new[] { status, statistics, recordingStatus }) {
                                 Check(label.Right < form.ClientSize.Width && label.Width <= label.MaximumSize.Width, "Live text wraps to the current viewport: " + label.Name + " " + label.Bounds + " limit=" + label.MaximumSize + " client=" + form.ClientSize);
                                 Check(label.Height >= label.GetPreferredSize(new Size(label.MaximumSize.Width, 0)).Height, "Multiline status and statistics are not vertically clipped");
@@ -788,7 +860,7 @@ namespace AccelerometerTests
                         var sessionField = typeof(MainForm).GetField("session", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
                         var recording = Descendants(form).OfType<Button>().Single(c => c.Name == "recording");
                         Wait(() => { Application.DoEvents(); return recording.Enabled; });
-                        foreach (Size size in new[] { new Size(1360, 960), form.MinimumSize }) {
+                        foreach (Size size in new[] { new Size(1920, 1080), new Size(1360, 960), form.MinimumSize }) {
                             form.Size = size; form.PerformLayout(); Application.DoEvents();
                             foreach (Chart sensorChart in Descendants(form).OfType<Chart>()) {
                                 var title = sensorChart.Titles["sensorTitle"].Position;
@@ -834,7 +906,8 @@ namespace AccelerometerTests
                         Interlocked.Exchange(ref comState, new ComRecordingState(true, false));
                         Wait(() => { Application.DoEvents(); return !((Session)sessionField.GetValue(form)).Snapshot().Recording; });
                         string[][] recordedRows = File.ReadAllLines(secondAuto.FilePath).Skip(1).Select(line => line.Split(';')).ToArray();
-                        Check(recordedRows.Length > 0 && recordedRows.All(row => row.Length == 20 && double.Parse(row[6], System.Globalization.CultureInfo.InvariantCulture) >= 6.25), "COM recordings store unmodified raw acceleration in the reduced CSV format");
+                        float minimumRaw = (short)Math.Round(6.25f / SampleBlock.RawScale) * SampleBlock.RawScale;
+                        Check(recordedRows.Length > 0 && recordedRows.All(row => row.Length == 20 && double.Parse(row[6], System.Globalization.CultureInfo.InvariantCulture) >= minimumRaw - 0.000001), "COM recordings store the original ADC counts converted to raw acceleration");
                         form.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "toolsMenu").DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
                         var dialog = form.OwnedForms.Single(c => c.Name == "accelerometerFirmware");
                         var connect = Descendants(dialog).OfType<Button>().Single(c => c.Name == "connect");
@@ -873,7 +946,7 @@ namespace AccelerometerTests
                     File.Copy(Path.Combine(args[0], "Accelerometer", "Firmware", resource), Path.Combine(firmware, resource));
                 File.WriteAllText(Path.Combine(root, "INI", "Accelerometer.ini"), Regex.Replace(File.ReadAllText(Path.Combine(args[0], "INI", "Accelerometer.ini")).Replace("sync_interval_s = 30", "sync_interval_s = 5"), @"(?m)^port[ \t]*=[^\r\n]*", "port ="));
                 new Settings(root).SaveThresholds(1250, 2500);
-                Framing(); Synchronization(); Logging(root); MultiSensorLogging(root); Reduction(); ThresholdSettings(root); EndToEnd(root); RecordingSynchronization(root); ComRecordingIpc(); ToolWorkflow(root); LanguageGuard(args[0], root); AutomaticConnection(root); Positions(root); PositionUi(root); Ui(root);
+                Framing(); TransportAndHistory(); Synchronization(); Logging(root); MultiSensorLogging(root); Reduction(); ThresholdSettings(root); EndToEnd(root); RecordingSynchronization(root); ComRecordingIpc(); ToolWorkflow(root); LanguageGuard(args[0], root); AutomaticConnection(root); Positions(root); PositionUi(root); Ui(root);
                 Console.WriteLine("PASS: " + checks + " accelerometer checks; isolated data: " + root); return 0;
             }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }

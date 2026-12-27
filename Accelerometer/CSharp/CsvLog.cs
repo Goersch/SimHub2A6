@@ -39,7 +39,7 @@ namespace SimHub2SimRig.Accelerometer
             writer = new StreamWriter(file, new UTF8Encoding(true)) { NewLine = "\n" };
             try
             {
-                writer.WriteLine("Timestamp;TimestampUtc;EspMicroseconds;SampleIndex;BootId;Sensor;X_m_s2;Y_m_s2;Z_m_s2;ClockSynchronized;FifoOverrun;TimestampEstimated;DroppedSamples;BlockSequence;X_filtered_m_s2;Y_filtered_m_s2;Z_filtered_m_s2;X_angle_deg;Y_angle_deg;Z_angle_deg");
+                writer.WriteLine("Timestamp;TimestampUtc;EspMicroseconds;SampleIndex;BootId;Sensor;X_m_s2;Y_m_s2;Z_m_s2;ClockSynchronized;FifoOverrun;TimestampEstimated;DroppedSamples;BlockSequence;X_dynamic_m_s2;Y_dynamic_m_s2;Z_dynamic_m_s2;X_angle_deg;Y_angle_deg;Z_angle_deg");
                 writer.Flush();
             }
             catch { writer.Dispose(); throw; }
@@ -56,7 +56,7 @@ namespace SimHub2SimRig.Accelerometer
             if (Failure != null) throw new AcquisitionException("log_write_failed", Failure);
             if (!queue.TryAdd(new LogBlock { Position = sample })) throw new AcquisitionException("log_backlog");
         }
-        static string FilteredNumber(Sample sample, int axis) { return sample.FilteredValues[axis].ToString("R", CultureInfo.InvariantCulture); }
+        static string DynamicNumber(Sample sample, int axis) { return sample.DynamicValues[axis].ToString("R", CultureInfo.InvariantCulture); }
         void WriteLoop()
         {
             long flushed = ClockSync.MonotonicUs;
@@ -74,7 +74,7 @@ namespace SimHub2SimRig.Accelerometer
                             DateTime utc = sample.Synchronized ? ClockSync.Epoch.AddTicks(checked(sample.UtcUs * 10)) : ClockSync.Epoch;
                             string stamp = sample.Synchronized ? utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture) : "";
                             string utcStamp = sample.Synchronized ? utc.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture) : "";
-                            writer.WriteLine(string.Join(";", new[] { stamp, utcStamp, sample.EspUs.ToString(CultureInfo.InvariantCulture), sample.Index.ToString(CultureInfo.InvariantCulture), block.BootId.ToString("X8", CultureInfo.InvariantCulture), SensorCode(sample.Sensor), Number(sample.Values[0]), Number(sample.Values[1]), Number(sample.Values[2]), sample.Synchronized ? "1" : "0", (sample.Flags & 2) != 0 ? "1" : "0", (sample.Flags & 4) != 0 ? "1" : "0", block.Dropped.ToString(CultureInfo.InvariantCulture), block.PacketSequence.ToString(CultureInfo.InvariantCulture), FilteredNumber(sample, 0), FilteredNumber(sample, 1), FilteredNumber(sample, 2), Number(sample.Angles[0]), Number(sample.Angles[1]), Number(sample.Angles[2]) }));
+                            writer.WriteLine(string.Join(";", new[] { stamp, utcStamp, sample.EspUs.ToString(CultureInfo.InvariantCulture), sample.Index.ToString(CultureInfo.InvariantCulture), block.BootId.ToString("X8", CultureInfo.InvariantCulture), SensorCode(sample.Sensor), Number(sample.Values[0]), Number(sample.Values[1]), Number(sample.Values[2]), sample.Synchronized ? "1" : "0", (sample.Flags & 2) != 0 ? "1" : "0", (sample.Flags & 4) != 0 ? "1" : "0", block.Dropped.ToString(CultureInfo.InvariantCulture), block.PacketSequence.ToString(CultureInfo.InvariantCulture), DynamicNumber(sample, 0), DynamicNumber(sample, 1), DynamicNumber(sample, 2), Number(sample.Angles[0]), Number(sample.Angles[1]), Number(sample.Angles[2]) }));
                         }
                     }
                     long now = ClockSync.MonotonicUs;

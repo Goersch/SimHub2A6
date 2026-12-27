@@ -12,7 +12,8 @@ struct Sample {
   uint64_t sensorSampleIndex;
   uint32_t sequence;
   int16_t raw[3];
-  float filtered[3];
+  float dynamic[3];
+  float xyz[3];
   float angles[3];
   uint8_t sensor, flags;
 };
@@ -116,7 +117,7 @@ inline size_t row(char* out, size_t capacity, const Sample samples[4], uint64_t 
   for (int s = 0; s < 4 && used >= 0 && size_t(used) < capacity; ++s) {
     int n = activeMask & (1 << s)
       ? snprintf(out + used, capacity - used, ",%.9f,%.9f,%.9f",
-          double(samples[s].filtered[0]), double(samples[s].filtered[1]), double(samples[s].filtered[2]))
+          double(samples[s].dynamic[0]), double(samples[s].dynamic[1]), double(samples[s].dynamic[2]))
       : snprintf(out + used, capacity - used, ",,,");
     if (n < 0) return 0;
     used += n;
@@ -136,6 +137,14 @@ inline size_t row(char* out, size_t capacity, const Sample samples[4], uint64_t 
     n = activeMask & (1 << s)
       ? snprintf(out + used, capacity - used, ",%.9f,%.9f,%.9f",
           double(samples[s].angles[0]), double(samples[s].angles[1]), double(samples[s].angles[2]))
+      : snprintf(out + used, capacity - used, ",,,");
+    if (n < 0) return 0;
+    used += n;
+  }
+  for (int s = 0; s < 4 && used >= 0 && size_t(used) < capacity; ++s) {
+    n = activeMask & (1 << s)
+      ? snprintf(out + used, capacity - used, ",%.9f,%.9f,%.9f",
+          double(samples[s].xyz[0]), double(samples[s].xyz[1]), double(samples[s].xyz[2]))
       : snprintf(out + used, capacity - used, ",,,");
     if (n < 0) return 0;
     used += n;

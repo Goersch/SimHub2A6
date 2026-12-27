@@ -18,7 +18,7 @@
     <Compile Include="Program.cs" /><Compile Include="MainForm.cs" /><Compile Include="MainForm.Firmware.cs" />
     <Compile Include="Settings.cs" /><Compile Include="Protocol.cs" />
     <Compile Include="ClockSync.cs" /><Compile Include="CsvLog.cs" />
-    <Compile Include="Session.cs" /><Compile Include="ChartData.cs" />
+    <Compile Include="Session.cs" /><Compile Include="SampleHistory.cs" /><Compile Include="ChartData.cs" />
     <Compile Include="RecordingControl.cs" />
     <Compile Include="Positions.cs" /><Compile Include="MainForm.Settings.cs" />
     <Compile Include="Transport.cs" />

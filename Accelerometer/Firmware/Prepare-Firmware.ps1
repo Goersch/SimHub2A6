@@ -28,6 +28,8 @@ foreach ($match in [regex]::Matches($html, '(?:data-i18n="|\bt\([''"])([a-z_]+)'
 # firmware status/error protocol rather than literal t('key') calls.
 $dynamicKeys = @('sensor_vl','sensor_vr','sensor_hl','sensor_hr','pause','resume',
     'sd_missing','sd_fat32','sd_error','sd_full','sd_ready','idle','recording',
+    'sd_spi_error','sd_mount_error','sd_filesystem_error','sd_probe_error',
+    'sd_stage_spi','sd_stage_mount','sd_stage_card','sd_stage_filesystem','sd_stage_probe','sd_stage_directory','sd_stage_ready',
     'record_error','record_full','sensors_missing','busy','invalid_file',
     'active_file','invalid_request','usb_active','invalid_time','delete_error',
     'unit','angle_unit','limit_angle',
