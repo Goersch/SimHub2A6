@@ -975,6 +975,15 @@ namespace SimHub2SimRig.Tests
                 Run("UDP, named pipe, maintenance, leveling, grease and playback integration", Integration);
                 return failures == 0 ? 0 : 1;
             }
+            if (args.Contains("--step-response-only"))
+            {
+                Run("Step response interlocks, parallel hubs, fast feedback and CSV lifecycle", StepResponseBackend);
+                Run("Step response measured-time linear interpolation and raw-data preservation", StepResponseLinearPreview);
+                Run("Step response calibrated motion and zero-based CSV/legacy preview", StepResponseZeroOrigins);
+                Run("Step response Tools menu, grouped axes, inputs and separate CSV previews", StepResponseUi);
+                Run("Step response configurable language, diagnostics and long-label layouts", StepResponseLanguage);
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Contains("--recording-only"))
             {
                 Run("Zero-offset startup model, both IPC views and first recording", StartupZeroOffset);
@@ -1019,6 +1028,7 @@ namespace SimHub2SimRig.Tests
             if (args.Contains("--language-only"))
             {
                 Run("A6 setup localized controls, dynamic diagnostics and long-label layouts", A6SetupLanguage);
+                Run("Step response configurable language, diagnostics and long-label layouts", StepResponseLanguage);
                 Run("HMI language build guard rejects untranslated controls and invalid keys", HmiLanguageAudit);
                 Run("Language.ini controls HMI labels, formats, diagnostics and dialog buttons", HmiLanguagePresentation);
                 Run("WinForms render and minimum-window smoke tests", RenderUi);
@@ -1044,6 +1054,8 @@ namespace SimHub2SimRig.Tests
                 Run("A6 upload IPC, frozen UI, edited values and retry", A6UploadUi);
                 Run("A6 setup localized controls, dynamic diagnostics and long-label layouts", A6SetupLanguage);
                 Run("A6 setup filtering, bounded edits, highlights and no persistence", A6SetupEditing);
+                Run("Step response Tools menu, grouped axes, inputs and separate CSV previews", StepResponseUi);
+                Run("Step response configurable language, diagnostics and long-label layouts", StepResponseLanguage);
                 Run("START waits for IPC connection before INIT", ComStartWorkflow);
                 Run("Configured HMI monitor and disconnected-screen fallback", MonitorPlacement);
                 Run("Python U40.43 state mapping and actual servo faults", DriveStates);
@@ -1110,6 +1122,11 @@ namespace SimHub2SimRig.Tests
             Run("CSV compatibility, calibration, preview and playback conversion", CsvAndPersistence);
             Run("Zero-offset startup model, both IPC views and first recording", StartupZeroOffset);
             Run("SimHub recording inactivity, raw changes and separate CSV files", RecordingInactivity);
+            Run("Step response interlocks, parallel hubs, fast feedback and CSV lifecycle", StepResponseBackend);
+            Run("Step response measured-time linear interpolation and raw-data preservation", StepResponseLinearPreview);
+            Run("Step response calibrated motion and zero-based CSV/legacy preview", StepResponseZeroOrigins);
+            Run("Step response Tools menu, grouped axes, inputs and separate CSV previews", StepResponseUi);
+            Run("Step response configurable language, diagnostics and long-label layouts", StepResponseLanguage);
             Run("UDP, named pipe, maintenance, leveling, grease and playback integration", Integration);
             Run("SimHub receive intervals, disconnect reset and bounded history", SimHubReceiveTimings);
             Run("Event-driven SimHub sender, live mode changes and idle monitoring", SenderModes);

@@ -137,8 +137,10 @@ namespace SimHub2SimRig.Com
         }
     }
     public interface IWire : IDisposable { byte[] Exchange(byte[] frame, int expected, double timeout, bool wait); }
-    public sealed class SerialWire : IWire
+    public interface ITransmissionTimestamp { DateTime LastTransmissionAt { get; } }
+    public sealed class SerialWire : IWire, ITransmissionTimestamp
     {
+        public DateTime LastTransmissionAt { get; private set; }
         readonly SerialPort port;
         readonly double gap, poll;
         readonly PrecisionWait delay;
@@ -161,6 +163,7 @@ namespace SimHub2SimRig.Com
             port.DiscardInBuffer();
             port.Write(frame, 0, frame.Length);
             port.BaseStream.Flush();
+            LastTransmissionAt = DateTime.Now;
             var bytes = new List<byte>(); double start = Timing.Now;
             if (wait) while (Timing.Now - start < timeout)
             {
@@ -183,12 +186,14 @@ namespace SimHub2SimRig.Com
         {
             public byte[] Frame; public int Expected; public double Timeout; public bool Wait;
             public Action<byte[]> Validate;
+            public Action<DateTime> Transmitted;
             public readonly TaskCompletionSource<byte[]> Completion = new TaskCompletionSource<byte[]>();
             public volatile bool Cancelled;
         }
         sealed class Bus
         {
             public IWire Wire;
+            public int[] Axes;
             public readonly BlockingCollection<Work> Queue = new BlockingCollection<Work>();
             public Task Worker;
             public void Start()
@@ -197,7 +202,18 @@ namespace SimHub2SimRig.Com
                     foreach (Work w in Queue.GetConsumingEnumerable())
                     {
                         if (w.Cancelled) { w.Completion.TrySetCanceled(); continue; }
-                        try { byte[] rx = Wire.Exchange(w.Frame, w.Expected, w.Timeout, w.Wait); if (w.Validate != null) w.Validate(rx); w.Completion.TrySetResult(rx); }
+                        try
+                        {
+                            DateTime fallback = w.Transmitted == null ? default(DateTime) : DateTime.Now;
+                            byte[] rx = Wire.Exchange(w.Frame, w.Expected, w.Timeout, w.Wait);
+                            if (w.Transmitted != null)
+                            {
+                                var stamped = Wire as ITransmissionTimestamp;
+                                w.Transmitted(stamped == null ? fallback : stamped.LastTransmissionAt);
+                            }
+                            if (w.Validate != null) w.Validate(rx);
+                            w.Completion.TrySetResult(rx);
+                        }
                         catch (Exception e) { w.Completion.TrySetException(e); }
                     }
                 }, TaskCreationOptions.LongRunning);
@@ -221,7 +237,7 @@ namespace SimHub2SimRig.Com
                     foreach (BusConfig bc in config.Buses)
                     {
                         if (factory == null && buses.Count > 0) Timing.Sleep(1);
-                        var b = new Bus { Wire = OpenWire(bc, factory, retryOpen) };
+                        var b = new Bus { Wire = OpenWire(bc, factory, retryOpen), Axes = bc.Axes };
                         buses.Add(b); foreach (int axis in bc.Axes) routes.Add(axis, b); b.Start();
                     }
                     highFirstByAxis.Clear();
@@ -264,9 +280,10 @@ namespace SimHub2SimRig.Com
             finally { pending.RemoveAll(w => w.Completion.Task.IsCompleted); queued.Clear(); }
         }
         readonly List<Work> pending = new List<Work>();
-        byte[] Transfer(byte[] frame, int expected, double timeout, bool wait, bool queue = false, Action<byte[]> validate = null)
+        byte[] Transfer(byte[] frame, int expected, double timeout, bool wait, bool queue = false, Action<byte[]> validate = null, Action<int, DateTime> transmitted = null)
         {
             var w = new Work { Frame = frame, Expected = expected, Timeout = timeout, Wait = wait, Validate = validate };
+            if (transmitted != null) w.Transmitted = at => transmitted(frame[0], at);
             lock (gate)
             {
                 if (frame[0] == 0)
@@ -275,7 +292,12 @@ namespace SimHub2SimRig.Com
                     if (buses.Count == 0) throw new InvalidOperationException("Modbus disconnected");
                     Drain();
                     var all = new List<Work>();
-                    foreach (Bus bus in buses) { var b = new Work { Frame = frame, Expected = expected, Timeout = timeout, Wait = wait }; all.Add(b); bus.Queue.Add(b); }
+                    foreach (Bus bus in buses)
+                    {
+                        var b = new Work { Frame = frame, Expected = expected, Timeout = timeout, Wait = wait };
+                        if (transmitted != null) b.Transmitted = at => { foreach (int axis in bus.Axes) transmitted(axis, at); };
+                        all.Add(b); bus.Queue.Add(b);
+                    }
                     Exception error = null; byte[] first = null;
                     double deadline = Timing.Now + Budget(w);
                     foreach (Work b in all) try { byte[] rx = Await(b, Math.Max(0, deadline - Timing.Now)); if (first == null) first = rx; } catch (Exception e) { error = error ?? e; }
@@ -344,13 +366,17 @@ namespace SimHub2SimRig.Com
             if (rx.Length < 8 || rx[0] != axis || rx[1] != function) throw new IOException("Unexpected write response");
         }
         public void Write(int axis, int address, int value, bool check = true, bool queue = false)
+        { WriteCore(axis, address, value, check, queue, null); }
+        public void WriteTimed(int axis, int address, int value, Action<int, DateTime> transmitted, bool check = true)
+        { WriteCore(axis, address, value, check, false, transmitted); }
+        void WriteCore(int axis, int address, int value, bool check, bool queue, Action<int, DateTime> transmitted)
         {
             bool wait = check && axis != 0;
             Action<byte[]> validator = rx => { if (wait) ValidateWrite(rx, axis, address, 6); };
             if (queue) { Transfer(Rtu.Write(axis, address, value), 8, .2, wait, true, validator); return; }
             for (int attempt = 0; ; attempt++)
             {
-                byte[] rx = Transfer(Rtu.Write(axis, address, value), 8, .2, wait);
+                byte[] rx = Transfer(Rtu.Write(axis, address, value), 8, .2, wait, false, null, transmitted);
                 try { validator(rx); return; } catch (CrcException) { if (attempt == 3) throw; Timing.Sleep(.01 * (attempt + 1)); }
             }
         }

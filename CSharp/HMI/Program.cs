@@ -73,13 +73,13 @@ namespace SimHub2SimRig.HMI
         readonly Button initialize, startCom, lightOn, lightOff, simHub;
         string previousActiveMode = "simhub";
         bool switchingMode;
-        readonly ToolStripMenuItem leveling, levelingStop, loads, maintenance, analysis, a6SetupMenu;
+        readonly ToolStripMenuItem leveling, levelingStop, loads, maintenance, analysis, stepResponse, a6SetupMenu;
         bool a6SetupOpening;
         bool comAvailable;
         readonly ToolStripMenuItem[] modes = new ToolStripMenuItem[3];
         readonly ToolStripMenuItem[] senderModes = new ToolStripMenuItem[2];
         MaintenanceForm maintenanceForm;
-        AnalysisForm analysisForm;
+        AnalysisForm analysisForm, stepResponseForm;
         bool polling, closing, captureRequested, comUnavailable, startingCom;
         int chartTick;
         public MainForm(UiContext context)
@@ -176,6 +176,11 @@ namespace SimHub2SimRig.HMI
                 if (analysisForm != null && !analysisForm.IsDisposed) { analysisForm.Activate(); return; }
                 if (await Send("analysis.open")) { analysisForm = new AnalysisForm(ui); analysisForm.Show(this); }
             });
+            stepResponse = MenuAction(ui.T("StepResponse", "title"), async () => {
+                if (stepResponseForm != null && !stepResponseForm.IsDisposed) { stepResponseForm.Activate(); return; }
+                if (await Send("stepresponse.open")) { stepResponseForm = new AnalysisForm(ui, true); stepResponseForm.Show(this); }
+            });
+            stepResponse.Name = "stepResponseMenu";
             maintenance = MenuAction(ui.T("Panels", "maintenance"), async () => {
                 if (maintenanceForm != null && !maintenanceForm.IsDisposed) { maintenanceForm.Activate(); return; }
                 if (await Send("maintenance.open")) { maintenanceForm = new MaintenanceForm(ui); maintenanceForm.Show(this); }
@@ -239,7 +244,7 @@ namespace SimHub2SimRig.HMI
             var levelingMenu = new ToolStripMenuItem(ui.T("Menus", "leveling")) { Name = "levelingMenu" };
             levelingMenu.DropDownItems.AddRange(new ToolStripItem[] { leveling, levelingStop, loads });
             var toolsMenu = new ToolStripMenuItem(ui.T("Menus", "tools")) { Name = "toolsMenu" };
-            toolsMenu.DropDownItems.AddRange(new ToolStripItem[] { maintenance, analysis });
+            toolsMenu.DropDownItems.AddRange(new ToolStripItem[] { maintenance, analysis, stepResponse });
             menu.Items.AddRange(new ToolStripItem[] { fileMenu, levelingMenu, modeMenu, toolsMenu });
             MainMenuStrip = menu;
             Controls.Add(menu);
@@ -362,7 +367,7 @@ namespace SimHub2SimRig.HMI
             foreach (Form dialog in OwnedForms) if (dialog != statusHistoryForm && !(dialog is A6SetupForm)) dialog.Enabled = initialized;
             if (!initialized)
             {
-                foreach (ToolStripMenuItem item in new[] { leveling, levelingStop, loads, maintenance, analysis }) item.Enabled = false;
+                foreach (ToolStripMenuItem item in new[] { leveling, levelingStop, loads, maintenance, analysis, stepResponse }) item.Enabled = false;
                 lightOn.Enabled = lightOff.Enabled = simHub.Enabled = false;
                 foreach (ToolStripMenuItem item in modes) item.Enabled = false;
                 foreach (ToolStripMenuItem item in senderModes) item.Enabled = false;
@@ -442,15 +447,16 @@ namespace SimHub2SimRig.HMI
                 }
                 bool ready = status.Initialized && !status.Busy && status.Playback == "stopped";
                 lightOn.Enabled = lightOff.Enabled = status.Initialized;
-                leveling.Enabled = ready && !status.Connected && !status.Maintenance && !status.Analysis && status.Mode != "center";
+                leveling.Enabled = ready && !status.Connected && !status.Maintenance && !status.Analysis && !status.StepResponse && status.Mode != "center";
                 levelingStop.Enabled = status.Leveling || status.Activity == "Leveling";
-                loads.Enabled = ready && !status.GameRunning && !status.Maintenance && !status.Analysis;
-                maintenance.Enabled = status.Maintenance || (ready && !status.Connected && !status.Analysis);
-                analysis.Enabled = status.Analysis || (ready && !status.Connected && !status.Maintenance);
-                foreach (ToolStripMenuItem item in modes) { item.Checked = (string)item.Tag == status.Mode; item.Enabled = ready && !status.Maintenance && !status.Analysis; }
+                loads.Enabled = ready && !status.GameRunning && !status.Maintenance && !status.Analysis && !status.StepResponse;
+                maintenance.Enabled = status.Maintenance || (ready && !status.Connected && !status.Analysis && !status.StepResponse);
+                analysis.Enabled = status.Analysis || (ready && !status.Connected && !status.Maintenance && !status.StepResponse);
+                stepResponse.Enabled = status.StepResponse || (ready && !status.Connected && !status.Maintenance && !status.Analysis && !status.A6Setup);
+                foreach (ToolStripMenuItem item in modes) { item.Checked = (string)item.Tag == status.Mode; item.Enabled = ready && !status.Maintenance && !status.Analysis && !status.StepResponse; }
                 simHub.Enabled = modes[0].Enabled && !switchingMode;
                 simHub.BackColor = status.Mode == "center" ? Color.Firebrick : Color.ForestGreen;
-                foreach (ToolStripMenuItem item in senderModes) { item.Checked = (string)item.Tag == (status.SenderMode ?? "oversampling"); item.Enabled = ready && !status.Maintenance && !status.Analysis; }
+                foreach (ToolStripMenuItem item in senderModes) { item.Checked = (string)item.Tag == (status.SenderMode ?? "oversampling"); item.Enabled = ready && !status.Maintenance && !status.Analysis && !status.StepResponse; }
                 foreach (AxisStatus axis in status.Axes)
                 {
                     var row = motors.Rows[axis.Axis - 1];
@@ -468,6 +474,7 @@ namespace SimHub2SimRig.HMI
                 }
                 if (maintenanceForm != null && !maintenanceForm.IsDisposed) maintenanceForm.UpdateStatus(status);
                 if (analysisForm != null && !analysisForm.IsDisposed) analysisForm.UpdateStatus(status);
+                if (stepResponseForm != null && !stepResponseForm.IsDisposed) stepResponseForm.UpdateStatus(status);
                 UpdateInitializationControls(status.Initialized, !status.Initialized && !status.Busy);
                 if (captureRequested && !status.Busy)
                 {
@@ -488,6 +495,7 @@ namespace SimHub2SimRig.HMI
             // commands. Com owns ongoing operations independently of this UI.
             if (maintenanceForm != null) maintenanceForm.ForceClose();
             if (analysisForm != null) analysisForm.ForceClose();
+            if (stepResponseForm != null) stepResponseForm.ForceClose();
         }
     }
     public sealed class RigView : Control

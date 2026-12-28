@@ -219,6 +219,15 @@ namespace SimHub2SimRig.Com
             if (trigger) Trigger(axis, check);
         }
         public void Trigger(int axis = 0, bool check = true) { Bus.Write(axis, 0x0415, 1, check && axis != 0); Bus.Write(axis, 0x0415, 0, check && axis != 0); }
+        public DateTime TriggerWithTimestamp(int[] axes)
+        {
+            var sent = new Dictionary<int, DateTime>();
+            Bus.WriteTimed(0, 0x0415, 1, (axis, at) => { lock (sent) sent[axis] = at; }, false);
+            Bus.Write(0, 0x0415, 0, false);
+            // A common step starts at the first rising trigger edge transmitted
+            // to a participating axis, excluding unrelated buses.
+            return sent.Where(pair => axes.Contains(pair.Key)).Min(pair => pair.Value);
+        }
         public void PlannerStop(int axis)
         {
             lock (positionGate) positions.Remove(axis);

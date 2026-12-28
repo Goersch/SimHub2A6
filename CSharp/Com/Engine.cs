@@ -23,7 +23,7 @@ namespace SimHub2SimRig.Com
         public readonly ManualResetEventSlim OperationStop = new ManualResetEventSlim();
         readonly TaskCompletionSource<Reply> shutdownFinished = new TaskCompletionSource<Reply>();
         public readonly Leveler Leveler;
-        readonly object stateGate = new object(), jobGate = new object(), latestGate = new object(), greaseGate = new object(), commandGate = new object();
+        readonly object stateGate = new object(), jobGate = new object(), latestGate = new object(), greaseGate = new object(), commandGate = new object(), simHubGate = new object();
         readonly Func<BusConfig, IWire> wireFactory;
         readonly HashSet<int> maintenancePlanners = new HashSet<int>(), faultAxes = new HashSet<int>();
         readonly Queue<double> intervals = new Queue<double>(), simHubIntervals = new Queue<double>();
@@ -37,7 +37,7 @@ namespace SimHub2SimRig.Com
         Dictionary<string, GreaseEntry> grease;
         Task job;
         UdpClient udp;
-        volatile bool initialized, initializing, connected, game, maintenance, analysis, shutdown, armed = true, busy;
+        volatile bool initialized, initializing, connected, game, maintenance, analysis, stepResponse, shutdown, armed = true, busy;
         volatile bool leveling, greasing;
         volatile string mode = "simhub", activity = "", error = "";
         volatile string senderMode = "oversampling";
@@ -104,7 +104,7 @@ namespace SimHub2SimRig.Com
             if (request != null && request.Operation == "positions.snapshot")
                 return new Reply { Ok = true, Positions = Recorder.TargetPositions() };
             if (request != null && request.Operation == "recording.status")
-                return new Reply { Ok = true, Status = Recorder.RecordingStatus() };
+                return new Reply { Ok = true, Status = (stepRecorder ?? Recorder).RecordingStatus() };
             if (request != null && request.Operation != "hmi.detach") TouchHmi(request.HmiSession);
             if (request != null && (request.Operation == "status" || request.Operation == "files" || request.Operation == "preview")) return HandleCore(request);
             lock (commandGate) return HandleCore(request);
@@ -130,18 +130,18 @@ namespace SimHub2SimRig.Com
                 case "initialize": EnsureIdleForInitialization(); Log.Write("INIT request received by HMI"); StartJob("Initialization", Initialize); break;
                 case "mode":
                     if (request.Mode != "simhub" && request.Mode != "actual_positions" && request.Mode != "center") throw new ArgumentException("Invalid mode");
-                    if (busy || Playback.State != "stopped" || maintenance || analysis) throw new InvalidOperationException("Motion mode is locked");
+                    if (busy || Playback.State != "stopped" || maintenance || analysis || stepResponse) throw new InvalidOperationException("Motion mode is locked");
                     if (!initialized) throw new InvalidOperationException("A6 initialization not complete");
                     lock (MotionGate) { mode = request.Mode; Recorder.ReadActual(mode == "actual_positions"); }
                     if (mode == "center") StartJob("Center", Center); break;
                 case "sender.mode":
                     if (request.SenderMode != "oversampling" && request.SenderMode != "simhub_cycle") throw new ArgumentException("Invalid sender mode");
-                    if (busy || Playback.State != "stopped" || maintenance || analysis || shutdown) throw new InvalidOperationException("Sender mode is locked");
+                    if (busy || Playback.State != "stopped" || maintenance || analysis || stepResponse || shutdown) throw new InvalidOperationException("Sender mode is locked");
                     lock (MotionGate) senderMode = request.SenderMode;
                     senderWake.Set(); break;
                 case "maintenance.open":
                     if (maintenance) break;
-                    EnsureIdle(true); if (analysis) throw new InvalidOperationException("Analysis is open");
+                    EnsureIdle(true); if (analysis || stepResponse) throw new InvalidOperationException("Analysis is open");
                     lock (MotionGate) { maintenance = true; armed = false; }
                     StartJob("Maintenance preparation", () => { foreach (int a in Config.Enabled()) maintenancePlanners.Add(a); }); break;
                 case "maintenance.close":
@@ -163,15 +163,21 @@ namespace SimHub2SimRig.Com
                     EnsureIdle(); ValidateGroup(request.FirstAxis, request.LastAxis);
                     lock (greaseGate) { var entry = grease[GreaseKey(request.FirstAxis, request.LastAxis)]; entry.lastGreaseAt = DateTime.Now.ToString("s"); entry.playtimeMinutes = 0; SaveGrease(); } break;
                 case "leveling.start":
-                    EnsureIdle(true); if (analysis || maintenance || mode == "center") throw new InvalidOperationException("Leveling is locked");
+                    EnsureIdle(true); if (analysis || maintenance || stepResponse || mode == "center") throw new InvalidOperationException("Leveling is locked");
                     StartJob("Leveling", () => { leveling = true; try { Leveler.Run(); } finally { leveling = false; } }); break;
                 case "leveling.stop": if (leveling || activity == "Leveling") OperationStop.Set(); break;
                 case "loads.save":
-                    EnsureIdle(); if (maintenance || analysis) throw new InvalidOperationException("Close other dialogs first");
+                    EnsureIdle(); if (maintenance || analysis || stepResponse) throw new InvalidOperationException("Close other dialogs first");
                     StartJob("Load measurement", CaptureLoads); break;
+                case "stepresponse.open": OpenStepResponse(); break;
+                case "stepresponse.start": StartStepResponse(request); break;
+                case "stepresponse.close":
+                    if (!stepResponse) break;
+                    if (busy) throw new InvalidOperationException("An operation is already running");
+                    StartJob("Finish step response", () => { Center(); stepResponse = false; armed = false; }); break;
                 case "analysis.open":
                     if (analysis) break;
-                    EnsureIdle(true); if (maintenance) throw new InvalidOperationException("Maintenance is open"); lock (MotionGate) { analysis = true; armed = false; SetGame(false); } break;
+                    EnsureIdle(true); if (maintenance || stepResponse) throw new InvalidOperationException("Maintenance is open"); lock (MotionGate) { analysis = true; armed = false; SetGame(false); } break;
                 case "analysis.close":
                     if (!analysis) break;
                     Playback.Stop();
@@ -201,7 +207,7 @@ namespace SimHub2SimRig.Com
             }
             return new Reply { Ok = true };
         }
-        void EnsureIdleForInitialization() { if (initialized || busy || maintenance || analysis || game) throw new InvalidOperationException("Initialization unavailable"); }
+        void EnsureIdleForInitialization() { if (initialized || busy || maintenance || analysis || stepResponse || game) throw new InvalidOperationException("Initialization unavailable"); }
         void TouchHmi(string session)
         {
             Guid id; if (!Guid.TryParse(session, out id)) return;
@@ -242,7 +248,7 @@ namespace SimHub2SimRig.Com
         }
         public bool HandlePosition(int axis, int raw, bool trigger = false, bool playback = false)
         {
-            if (a6Setup || mode == "center" || maintenance || shutdown || !initialized || initializing || greasing || leveling || !Config.Axes[axis - 1].Enabled) return false;
+            if (a6Setup || stepResponse || mode == "center" || maintenance || shutdown || !initialized || initializing || greasing || leveling || !Config.Axes[axis - 1].Enabled) return false;
             if (axis >= 4 && !HubAccepts()) return false;
             // Operational motion interlocks do not suspend hub monitoring.
             if (!armed) return false;
@@ -387,7 +393,11 @@ namespace SimHub2SimRig.Com
         public void SetGame(bool value) { Recorder.SetRunning(value); game = value; }
         public void Dispatch(string message, IPEndPoint reply = null)
         {
-            if (!initialized || initializing || analysis) return;
+            lock (simHubGate) DispatchCore(message, reply);
+        }
+        void DispatchCore(string message, IPEndPoint reply)
+        {
+            if (!initialized || initializing || analysis || stepResponse) return;
             foreach (string part in message.Replace("\r", "").Split(';').Select(s => s.Trim()).Where(s => s.Length != 0))
             {
                 string[] tokens = part.Split((char[])null, StringSplitOptions.RemoveEmptyEntries); string cmd = tokens[0].ToUpperInvariant();
@@ -440,8 +450,12 @@ namespace SimHub2SimRig.Com
                     // Drain and discard pre-INIT datagrams, including START and
                     // SHUTDOWN. They must not set connection/recording state or
                     // become stale motion targets once initialization finishes.
-                    if (!initialized || initializing) continue;
-                    last = received; connected = true; Dispatch(System.Text.Encoding.UTF8.GetString(bytes), from);
+                    if (!initialized || initializing || stepResponse) continue;
+                    lock (simHubGate)
+                    {
+                        if (stepResponse) continue;
+                        last = received; connected = true; Dispatch(System.Text.Encoding.UTF8.GetString(bytes), from);
+                    }
                 }
                 catch (SocketException e)
                 {
@@ -472,13 +486,13 @@ namespace SimHub2SimRig.Com
                     if (wake == 0 || Stop.IsSet) break;
                     sendRequested |= wake == 1;
                 }
-                if (!a6Setup && !analysis && !maintenance && !shutdown && initialized && !busy)
+                if (!a6Setup && !analysis && !stepResponse && !maintenance && !shutdown && initialized && !busy)
                 {
                     try
                     {
                         lock (MotionGate)
                         {
-                            if (a6Setup) { previous = 0; continue; }
+                            if (a6Setup || stepResponse) { previous = 0; continue; }
                             if (activeMode != senderMode) { activeMode = senderMode; previous = 0; next = Timing.Now; }
                             if (senderMode == "oversampling" || (sendRequested && latestVersion != sentVersion))
                             {
@@ -537,7 +551,7 @@ namespace SimHub2SimRig.Com
             int[] axes = Config.Enabled(); int index = 0; double nextStatus = 0;
             while (!Stop.IsSet)
             {
-                if (axes.Length > 0 && Bus.Connected && !initializing)
+                if (axes.Length > 0 && Bus.Connected && !initializing && !(stepResponse && busy))
                 {
                     int axis = axes[index++ % axes.Length];
                     try
@@ -574,7 +588,8 @@ namespace SimHub2SimRig.Com
             int[] positions; lock (latestGate) positions = (int[])latest.Clone();
             double[] center, loads; lock (Recorder.Gate) { center = (double[])Recorder.Center.Clone(); loads = Recorder.CalibrationLoads == null ? null : (double[])Recorder.CalibrationLoads.Clone(); }
             string[] messages = Log.Recent();
-            return new Status { ProcessId = System.Diagnostics.Process.GetCurrentProcess().Id, Simulated = simulated, Connected = connected, GameRunning = game, Recording = Recorder.IsRecording, SimHubPositionMin = Config.Ini.Int("simhub", "position_min"), SimHubPositionMax = Config.Ini.Int("simhub", "position_max"), RawPositionMax = Config.RawMax, GreaseWarningHours = Config.Ini.Number("grease", "warning_after_operating_hours"), GreaseAlarmHours = Config.Ini.Number("grease", "alarm_after_operating_hours"), Initialized = initialized, Maintenance = maintenance, Analysis = analysis, A6Setup = a6Setup, Busy = busy || shutdown, Activity = activity, LastError = error, Messages = messages, Mode = mode, SenderMode = senderMode, Leveling = leveling, FixedAxis = Leveler.FixedAxis, Greasing = greasing, GreaseFirst = greaseFirst, GreaseLast = greaseLast, Playback = Playback.State, PlaybackFile = Playback.FileName, PlaybackSeconds = Playback.Seconds, Axes = states, Grease = g, TriggerIntervals = timing, SimHubIntervals = receiveTiming, LatestPositions = positions, LoadCenter = center, CalibrationLoads = loads };
+            Recorder recording = stepRecorder ?? Recorder;
+            return new Status { ProcessId = System.Diagnostics.Process.GetCurrentProcess().Id, Simulated = simulated, Connected = connected, GameRunning = game, Recording = recording.IsRecording, RecordingFile = recording.CurrentFile, SimHubPositionMin = Config.Ini.Int("simhub", "position_min"), SimHubPositionMax = Config.Ini.Int("simhub", "position_max"), RawPositionMax = Config.RawMax, GreaseWarningHours = Config.Ini.Number("grease", "warning_after_operating_hours"), GreaseAlarmHours = Config.Ini.Number("grease", "alarm_after_operating_hours"), Initialized = initialized, Maintenance = maintenance, Analysis = analysis, StepResponse = stepResponse, StepResponseFile = completedStepResponseFile, A6Setup = a6Setup, Busy = busy || shutdown, Activity = activity, LastError = error, Messages = messages, Mode = mode, SenderMode = senderMode, Leveling = leveling, FixedAxis = Leveler.FixedAxis, Greasing = greasing, GreaseFirst = greaseFirst, GreaseLast = greaseLast, Playback = Playback.State, PlaybackFile = Playback.FileName, PlaybackSeconds = Playback.Seconds, Axes = states, Grease = g, TriggerIntervals = timing, SimHubIntervals = receiveTiming, LatestPositions = positions, LoadCenter = center, CalibrationLoads = loads };
         }
         public void ArmPlayback() { armed = true; SetGame(false); }
         static readonly int[][] Groups = { new[] { 1, 1 }, new[] { 2, 2 }, new[] { 3, 3 }, new[] { 4, 7 } };

@@ -30,7 +30,7 @@ namespace SimHub2SimRig.Com
             if (busy || shutdown) throw new InvalidOperationException("An operation is already running");
             lock (MotionGate)
             {
-                if (shutdown || busy || maintenance || analysis || Playback.State != "stopped") throw new InvalidOperationException("Close other dialogs first");
+                if (shutdown || busy || maintenance || analysis || stepResponse || Playback.State != "stopped") throw new InvalidOperationException("Close other dialogs first");
                 if (a6Setup && a6SetupOwner != session)
                 {
                     // A restarted HMI may recover an abandoned setup session.

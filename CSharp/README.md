@@ -395,6 +395,61 @@ request_timeout_ms = 5000
 
 Bei Playback müssen die vier Hubachsen gemeinsam ausgewählt werden. Einzelne Achsen 1–3 bleiben separat auswählbar. Die C#-Version behebt die bisherige Zuordnung ausgewählter Playback-Achsen: Eine Auswahl von Achse 3 wird tatsächlich an Achse 3 gesendet. Auch eine Pause innerhalb eines langen Abstands zwischen zwei Samples hält die Ausgabe an.
 
+## Sprungantworten
+
+**Tools → Step Responses** ist nach INIT verfügbar, solange keine SimHub-
+Verbindung und kein anderer Bewegungsdialog aktiv ist. Beim Öffnen fährt Com
+alle Achsen in die Mitte. Solange der Dialog offen ist, werden sämtliche
+SimHub-Telegramme verworfen; sie aktivieren weder Verbindung noch Aufzeichnung
+und werden nach dem Schließen nicht nachgeholt.
+
+Oberhalb des Diagramms wird mit RadioButtons genau eine Achsengruppe gewählt:
+**1 (Front)**, **2 (Middle)**, **3 (Rear)** oder **4–7 (Heave)**.
+Die vier Hubachsen erhalten immer denselben
+Hub relativ zu ihrer kalibrierten Mitte und werden gemeinsam ausgelöst.
+**Stroke (mm)** bezeichnet den gesamten Weg zwischen den beiden Sprungpositionen:
+Bei 100 mm fährt die Auswahl auf **+50 mm → −50 mm → +50 mm → 0**. Die zulässige
+Eingabe beträgt **10–200 mm**, die Pause **1–10 Sekunden**. Nach jeder der ersten
+drei Fahrten beginnt die Pause, sobald alle gewählten Achsen am Ziel sind.
+Com prüft auch die konfigurierten Achsgrenzen einschließlich Kalibrierung.
+
+Während Fahrt und Pausen liest ein eigener Messworker je Modbus-Verbindung die
+Istpositionen aller aktivierten Achsen ohne zusätzliche Pollingpause. Die
+normalen Telemetrieabfragen pausieren dabei. Die RTU-Zwischenpausen bleiben
+wirksam. Com speichert das bestehende CSV-Format unter
+`LOG/SimHubData/SA_<Datum>_<Uhrzeit>.csv` und schließt die Datei nach dem Ablauf.
+Danach aktualisiert der Dialog automatisch die Dateiliste, wählt genau diese
+Aufnahme aus und lädt ihre Daten ins Diagramm. Das funktioniert auch, wenn die
+Aufnahme vollständig zwischen zwei HMI-Statusabfragen endet. Spätere manuelle
+Dateiauswahlen bleiben bis zur nächsten abgeschlossenen Aufnahme erhalten.
+Zoom und Achsenfarben entsprechen der Analyse.
+Das Sprungantwortdiagramm zeigt eine gemeinsame Sollkurve und die Istkurven
+der gewählten Gruppe. Unter **Displayed axes** lassen sich die Istkurven
+einzeln ein- und ausblenden, auch während einer Aufnahme. Die gemeinsame
+Sollkurve gehört weiterhin zur gesamten Gruppe.
+Die Sollkurve hält den bisherigen Wert bis zur senkrechten Sprungkante.
+Neue `SA_`-Dateien enthalten dafür `TargetPositionTimestamp`: den Sendezeitpunkt
+der steigenden Modbus-Triggerflanke auf dem ersten beteiligten Bus. Die Anzeige
+verwendet diesen Zeitpunkt unabhängig vom späteren CSV-Aufzeichnungszyklus.
+Bei älteren Dateien ohne dieses Feld liegt die Kante beim aufgezeichneten
+Sollwertwechsel.
+Die Istkurven werden anhand ihrer Messzeitstempel linear interpoliert und als
+durchgehende Linien angezeigt. Die CSV-Dateien behalten ihre originalen Messwerte.
+
+Sprungantworten beschreiben den Weg ab Messbeginn: Soll- und Istpositionen
+starten bei **0 mm**, auch wenn die Antriebe unterschiedliche Kalibrierungswerte
+haben. Die Kalibrierung bestimmt die physische Mittelstellung. Neue `SA_`-Dateien
+speichern bereits relative Positionen; vorhandene `SA_`-Dateien werden für die
+Vorschau auf ihren jeweiligen Startwert bezogen.
+Der Sprungantwortdialog zeigt ausschließlich `SA_`-Dateien, der
+Analysedialog ausschließlich Aufnahmen ohne dieses Präfix.
+
+Der Start und die Parameter sind während eines Ablaufs gesperrt. Zum regulären
+Schließen des Dialogs muss der Ablauf beendet sein. Bei einem Abfragefehler
+bleibt eine geschlossene Teilaufnahme erhalten; Com versucht, die Achsen wieder
+in die Mitte zu fahren. Das Beenden von Com unterbricht die Messung über den
+bestehenden Shutdown-Ablauf.
+
 ## Prozesskommunikation und Interlocks
 
 Die versionierte lokale Named Pipe `SimHub2SimRig.v1.<Windows-SID>` ist durch eine ACL auf den aktuellen Windows-Benutzer beschränkt. Nachrichten bestehen aus JSON mit Zeilenabschluss. Com prüft Betriebszustand, Achsengruppen, Dateinamen, Wertebereiche und konkurrierende Vorgänge selbst; die Sperren hängen nicht vom Zustand der HMI-Buttons ab. Das IPC-Protokoll bietet keine beliebigen Registerschreibbefehle.

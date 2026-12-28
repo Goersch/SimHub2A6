@@ -92,6 +92,8 @@ namespace SimHub2SimRig.Com
         double lastFlush, lastSimHubChange;
         int[] lastSimHubPositions;
         bool running, readActual;
+        DateTime? targetDate;
+        string filePrefix = "";
         volatile bool recording;
         volatile double[] publishedTargets = new double[7];
         // Immutable publication: readers never contend with motion, serial or disk I/O.
@@ -127,9 +129,12 @@ namespace SimHub2SimRig.Com
         public void Stage(int axis, double target, int accel, double speed, int decel, int raw)
         { lock (Gate) pending[axis] = new SimAxis { Target = target, Accel = Math.Max(1, accel), Speed = Math.Max(0, speed), Decel = Math.Max(1, decel), Raw = raw }; }
         public void Trigger()
+        { Trigger(DateTime.Now); }
+        public void Trigger(DateTime triggeredAt)
         {
             lock (Gate)
             {
+                if (pending.Count > 0) targetDate = triggeredAt;
                 foreach (var pair in pending)
                 { SimAxis old = Axes[pair.Key - 1], next = pair.Value; next.Position = old.Position; next.Velocity = old.Velocity; Axes[pair.Key - 1] = next; }
                 pending.Clear();
@@ -149,15 +154,17 @@ namespace SimHub2SimRig.Com
                 if (lastSimHubPositions == null || !lastSimHubPositions.SequenceEqual(values))
                 { lastSimHubPositions = (int[])values.Clone(); lastSimHubChange = clock(); }
         }
-        public void SetRunning(bool value)
+        public void SetRunning(bool value, string prefix = "")
         {
             lock (writerGate)
             {
                 if (value && !running)
                 {
+                    filePrefix = prefix;
                     lock (Gate)
                     {
                         lastSimHubPositions = null; lastSimHubChange = clock();
+                        targetDate = DateTime.Now;
                         foreach (SimAxis a in Axes) { a.Position = a.Target; a.Velocity = 0; }
                     }
                     Start();
@@ -175,7 +182,7 @@ namespace SimHub2SimRig.Com
         }
         void Start()
         {
-            DeleteExpired(); string name = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"), path = config.PathFor("LOG/SimHubData/" + name + ".csv"); int suffix = 1;
+            DeleteExpired(); string name = filePrefix + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"), path = config.PathFor("LOG/SimHubData/" + name + ".csv"); int suffix = 1;
             while (File.Exists(path)) path = config.PathFor("LOG/SimHubData/" + name + "_" + (suffix++).ToString("00") + ".csv");
             writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true)) { NewLine = "\n" };
             CurrentFile = Path.GetFileName(path);
@@ -183,6 +190,7 @@ namespace SimHub2SimRig.Com
             foreach (string prefix in new[] { "Value", "TargetPosition", "CalculatedActualPosition", "ActualPosition", "ActualPositionTimestamp", "ActualPositionAgeMs", "ActualVelocity" })
                 header.AddRange(Enumerable.Range(1, 7).Select(a => prefix + a));
             foreach (string prefix in new[] { "GroundDeviation", "GroundLoad" }) header.AddRange(Enumerable.Range(4, 4).Select(a => prefix + a));
+            if (filePrefix == "SA_") header.Add("TargetPositionTimestamp");
             writer.WriteLine(string.Join(";", header)); writer.Flush(); lastFlush = clock(); recording = true; Log.Write("Recording " + CurrentFile);
         }
         static string F(double v, string format = "F6") { return v.ToString(format, CultureInfo.InvariantCulture); }
@@ -193,14 +201,14 @@ namespace SimHub2SimRig.Com
                 if (!running) return;
                 bool inactive;
                 lock (Gate) inactive = clock() - lastSimHubChange > 10;
-                if (inactive) { Close(); return; }
+                if (inactive && filePrefix.Length == 0) { Close(); return; }
                 if (writer == null)
                 {
                     lock (Gate) foreach (SimAxis a in Axes) { a.Position = a.Target; a.Velocity = 0; }
                     Start();
                 }
                 SimAxis[] snapshot; double[] positions, sampledAt, center; DateTime?[] dates;
-                DateTime recordedAt; double now;
+                DateTime recordedAt; DateTime? triggeredAt; double now;
                 // The motion lock protects only a coherent state snapshot.
                 // Geometry, formatting, flushing and disk I/O must never hold
                 // up Stage/Trigger, actual-position updates or HMI snapshots.
@@ -210,6 +218,7 @@ namespace SimHub2SimRig.Com
                     snapshot = Axes.Select(a => new SimAxis { Raw = a.Raw, Target = a.Target, Position = a.Position, Velocity = a.Velocity }).ToArray();
                     positions = (double[])actual.Clone(); sampledAt = (double[])actualAt.Clone(); dates = (DateTime?[])actualDates.Clone(); center = (double[])Center.Clone();
                     recordedAt = DateTime.Now; now = clock();
+                    triggeredAt = targetDate;
                 }
                 double[][] ground = Geometry.State(config, Enumerable.Range(3, 4).Select(i => snapshot[i].Position - config.Axes[i].Zero).ToArray(), center);
                 var row = new List<string> { recordedAt.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) };
@@ -220,6 +229,7 @@ namespace SimHub2SimRig.Com
                 row.AddRange(dates.Select(v => v.HasValue ? v.Value.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) : ""));
                 row.AddRange(dates.Select((v, i) => v.HasValue ? F(Math.Max(0, (now - sampledAt[i]) * 1000), "F3") : ""));
                 row.AddRange(snapshot.Select(a => F(a.Velocity))); row.AddRange(ground[0].Select(v => F(v))); row.AddRange(ground[1].Select(v => F(v, "F9")));
+                if (filePrefix == "SA_") row.Add(triggeredAt.HasValue ? triggeredAt.Value.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture) : "");
                 writer.WriteLine(string.Join(";", row));
                 if (now - lastFlush >= 1) { writer.Flush(); lastFlush = now; }
             }
@@ -250,8 +260,9 @@ namespace SimHub2SimRig.Com
     }
     // Simulated drive replies travel through the same RTU encoder and workers.
     // No SerialPort is constructed in --simulate mode.
-    public sealed class VirtualWire : IWire
+    public sealed class VirtualWire : IWire, ITransmissionTimestamp
     {
+        public DateTime LastTransmissionAt { get; private set; }
         readonly Dictionary<int, Dictionary<int, int>> registers = new Dictionary<int, Dictionary<int, int>>();
         readonly HashSet<int> homed = new HashSet<int>();
         readonly object gate = new object();
@@ -267,6 +278,7 @@ namespace SimHub2SimRig.Com
         {
             lock (gate)
             {
+                LastTransmissionAt = DateTime.Now;
                 Frames.Add((byte[])frame.Clone());
                 if (Override != null) { byte[] result = Override(frame); if (result != null) return result; }
                 Rtu.Check(frame); int axis = frame[0], fc = frame[1], address = frame[2] << 8 | frame[3], value = frame[4] << 8 | frame[5];

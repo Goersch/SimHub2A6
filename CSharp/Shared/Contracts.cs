@@ -36,6 +36,7 @@ namespace SimHub2SimRig.Shared
         public int Drive { get; set; }
         public A6ParameterValue[] Parameters { get; set; }
         public double Seconds { get; set; }
+        public double HeightMm { get; set; }
     }
     public sealed class Reply
     {
@@ -90,6 +91,8 @@ namespace SimHub2SimRig.Shared
         public bool Initialized { get; set; }
         public bool Maintenance { get; set; }
         public bool Analysis { get; set; }
+        public bool StepResponse { get; set; }
+        public string StepResponseFile { get; set; }
         public bool A6Setup { get; set; }
         public bool Busy { get; set; }
         public string Activity { get; set; }
@@ -116,6 +119,7 @@ namespace SimHub2SimRig.Shared
     public sealed class Sample
     {
         public double Seconds { get; set; }
+        public double? TargetSeconds { get; set; }
         public double[] Target { get; set; }
         public double[] Calculated { get; set; }
         public double[] Actual { get; set; }

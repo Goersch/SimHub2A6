@@ -48,11 +48,15 @@ namespace SimHub2SimRig.Com
             return row.TryGetValue(key, out raw) && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v) ? v : fallback;
         }
         public IEnumerable<Sample> Read(string name)
+        { return Read(name, false); }
+        IEnumerable<Sample> Read(string name, bool relativeStart, Action<Sample, double[]> observeActualTimes = null)
         {
             using (var file = new StreamReader(new FileStream(Resolve(name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite), Encoding.UTF8, true))
             {
                 string header = file.ReadLine(); if (header == null) yield break;
                 string[] keys = Csv(header); string line; DateTime? start = null;
+                double[] targetOrigin = null, actualOrigin = new double[7];
+                var actualSeen = new bool[7];
                 while ((line = file.ReadLine()) != null)
                 {
                     string[] fields; try { fields = Csv(line); } catch (InvalidDataException) { continue; }
@@ -72,8 +76,42 @@ namespace SimHub2SimRig.Com
                         sample.Ground[i] = i >= 3 ? Value(row, "GroundDeviation" + a, Value(row, "GroundDistance" + a, 0)) : 0;
                     }
                     if (!valid) continue;
+                    if (relativeStart)
+                    {
+                        if (targetOrigin == null) targetOrigin = (double[])sample.Target.Clone();
+                        for (int i = 0; i < 7; i++)
+                        {
+                            sample.Target[i] -= targetOrigin[i];
+                            sample.Calculated[i] -= targetOrigin[i];
+                            string actualStamp;
+                            bool measured = modern && !double.IsNaN(Value(row, "ActualPosition" + (i + 1), double.NaN)) &&
+                                (!row.TryGetValue("ActualPositionTimestamp" + (i + 1), out actualStamp) || !string.IsNullOrWhiteSpace(actualStamp));
+                            if (measured)
+                            {
+                                if (!actualSeen[i]) { actualOrigin[i] = sample.Actual[i]; actualSeen[i] = true; }
+                                sample.Actual[i] -= actualOrigin[i];
+                            }
+                            else sample.Actual[i] = 0;
+                        }
+                    }
                     if (!start.HasValue) start = date;
                     sample.Seconds = (date - start.Value).TotalSeconds;
+                    string targetStamp; DateTime targetDate;
+                    if (row.TryGetValue("TargetPositionTimestamp", out targetStamp) && DateTime.TryParse(targetStamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out targetDate))
+                        sample.TargetSeconds = Math.Max(0, (targetDate - start.Value).TotalSeconds);
+                    if (observeActualTimes != null)
+                    {
+                        var actualTimes = Enumerable.Repeat(double.NaN, 7).ToArray();
+                        for (int i = 0; i < 7; i++)
+                        {
+                            if (!modern || double.IsNaN(Value(row, "ActualPosition" + (i + 1), double.NaN))) continue;
+                            string actualStamp; DateTime actualDate;
+                            if (!row.TryGetValue("ActualPositionTimestamp" + (i + 1), out actualStamp)) actualTimes[i] = sample.Seconds;
+                            else if (DateTime.TryParse(actualStamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out actualDate))
+                                actualTimes[i] = Math.Max(0, (actualDate - start.Value).TotalSeconds);
+                        }
+                        observeActualTimes(sample, actualTimes);
+                    }
                     yield return sample;
                 }
             }
@@ -82,7 +120,10 @@ namespace SimHub2SimRig.Com
         {
             // Bounded memory even for recordings of many hours; retain endpoints.
             var samples = new List<Sample>(); int stride = 1; long index = 0; Sample last = null;
-            foreach (Sample s in Read(name))
+            // Legacy SA files used calibrated coordinates. Normalize their
+            // previews without changing stored data or raw playback reads.
+            bool stepResponse = !string.IsNullOrEmpty(name) && name.StartsWith("SA_", StringComparison.OrdinalIgnoreCase);
+            foreach (Sample s in Read(name, stepResponse))
             {
                 last = s;
                 if (index++ % stride == 0) samples.Add(s);
@@ -90,7 +131,42 @@ namespace SimHub2SimRig.Com
             }
             while (samples.Count > limit - 1) samples = samples.Where((s, i) => i % 2 == 0).ToList();
             if (last != null && (samples.Count == 0 || samples[samples.Count - 1] != last)) samples.Add(last);
-            return samples.ToArray();
+            Sample[] result = samples.ToArray();
+            if (stepResponse && result.Length > 0) InterpolateStepActual(name, result);
+            return result;
+        }
+        void InterpolateStepActual(string name, Sample[] samples)
+        {
+            var next = new int[7];
+            var previousAt = Enumerable.Repeat(double.NaN, 7).ToArray();
+            var previousValue = new double[7];
+            // Each bus writes complete CSV rows while the other axes retain
+            // their last measurement. Interpolate between fresh per-axis reads,
+            // rather than plotting those repeated values as sample-and-hold.
+            Action<Sample, double[]> interpolate = (sample, times) => {
+                for (int axis = 0; axis < 7; axis++)
+                {
+                    double time = times[axis], value = sample.Actual[axis];
+                    if (double.IsNaN(time) || (!double.IsNaN(previousAt[axis]) && time <= previousAt[axis])) continue;
+                    while (next[axis] < samples.Length && samples[next[axis]].Seconds <= time)
+                    {
+                        double position = value;
+                        if (!double.IsNaN(previousAt[axis]))
+                        {
+                            double fraction = Math.Max(0, Math.Min(1, (samples[next[axis]].Seconds - previousAt[axis]) / (time - previousAt[axis])));
+                            position = previousValue[axis] + fraction * (value - previousValue[axis]);
+                        }
+                        samples[next[axis]++].Actual[axis] = position;
+                    }
+                    previousAt[axis] = time; previousValue[axis] = value;
+                }
+            };
+            // A second streaming pass uses all acquisitions even when preview
+            // points were reduced. Memory remains bounded by the preview limit.
+            foreach (Sample source in Read(name, true, interpolate))
+                if (source.Seconds >= samples[samples.Length - 1].Seconds && next.All(index => index >= samples.Length)) break;
+            for (int axis = 0; axis < 7; axis++)
+                while (next[axis] < samples.Length) samples[next[axis]++].Actual[axis] = previousValue[axis];
         }
     }
 }
