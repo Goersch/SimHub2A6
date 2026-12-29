@@ -469,7 +469,6 @@ namespace AccelerometerTests
             SetLanguage(file, "title", "Localized acceleration measurement");
             SetLanguage(file, "menu_tools", "Translated configuration tools");
             SetLanguage(file, "menu_firmware", "Translated firmware maintenance");
-            SetLanguage(file, "use_filtered", "Translated raw acceleration data");
             SetLanguage(file, "transport_statistics", "Translated transport {link}; cycle {interval}; queue {used}/{capacity}, peak {peak}, {memory}; TX {tx:F1} kB/s {tx_samples}; RX {rx:F1} kB/s {rx_samples:F0}; send {send_ms:F2} ms; incomplete {errors}; display {skipped}");
             SetLanguage(file, "link_usb", "Translated native USB connection");
             SetLanguage(file, "memory_psram", "Translated external queue memory");
@@ -573,20 +572,14 @@ namespace AccelerometerTests
                         toolsMenu.DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "firmwareMenu").PerformClick();
                         Check(form.OwnedForms.Single(c => c.Name == "accelerometerFirmware") == dialog, "Reopening firmware reuses one window");
                         var charts = Descendants(form).OfType<Chart>().ToArray(); Check(charts.Length == 4 && charts.All(c => c.Series.Count == 14), "Four separate three-axis charts with threshold lines");
-                        var dynamicSelector = Descendants(form).OfType<CheckBox>().Single(c => c.Name == "useFilteredValues");
-                        Check(!dynamicSelector.Checked, "Raw Data is unchecked by default and dynamic acceleration is selected");
+                        Check(!Descendants(form).Any(c => c.Name == "useFilteredValues"), "Raw-value selector has been removed");
                         var sourceSamples = Enumerable.Range(0, 4).Select(sensor => {
                             Sample sample = MakeSample(sensor, (uint)sensor, 1000000, 3);
                             sample.DynamicValues[0] = 0.125f;
                             return sample;
                         }).ToArray();
                         form.ShowSamples(sourceSamples);
-                        Check(charts.All(c => c.Series["axis_x"].Points.Single().YValues[0] == 0.125), "Unchecked Raw Data shows dynamic acceleration");
-                        dynamicSelector.Checked = true;
-                        Check(charts.All(c => c.Series["axis_x"].Points.Single().YValues[0] == 3), "Checked Raw Data shows original raw acceleration");
-                        dynamicSelector.Checked = false;
-                        Check(charts.All(c => c.Series["axis_x"].Points.Single().YValues[0] == 0.125), "Unchecking Raw Data restores dynamic acceleration immediately");
-                        dynamicSelector.Checked = true; // Exercise the raw display and its independent thresholds below.
+                        Check(charts.All(c => c.Series["axis_x"].Points.Single().YValues[0] == 0.125), "Acceleration charts always show dynamic acceleration rather than raw values");
                         var sensorGrid = Descendants(form).OfType<TableLayoutPanel>().Single(c => c.Name == "sensorCharts");
                         Check(sensorGrid.GetControlFromPosition(0, 1).Name == "sensor3" && sensorGrid.GetControlFromPosition(1, 1).Name == "sensor2", "Rear charts place HL at bottom left and HR at bottom right");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.LabelAutoFitMinFontSize >= 8 && c.ChartAreas[0].AxisY.IntervalAutoMode == IntervalAutoMode.VariableCount), "Minimum-size charts adapt tick density while retaining readable labels");
@@ -636,14 +629,14 @@ namespace AccelerometerTests
                         Check(charts.All(c => c.Series.Take(3).All(s => s.Points.Any(p => !p.IsEmpty))), "Acceleration charts display sensor readings immediately");
                         form.ShowSamples(baseline);
                         Check(charts.SelectMany((chart, sensor) => chart.Series.Take(3).Select((series, axis) =>
-                            Math.Abs(series.Points.Last(p => !p.IsEmpty).YValues[0] - baseline.Last(sample => sample.Sensor == sensor).Values[axis]) < 0.000001)).All(matches => matches),
-                            "Acceleration charts display current raw sensor readings without calibration");
+                            Math.Abs(series.Points.Last(p => !p.IsEmpty).YValues[0] - baseline.Last(sample => sample.Sensor == sensor).DynamicValues[axis]) < 0.000001)).All(matches => matches),
+                            "Acceleration charts display current dynamic sensor readings without calibration");
                         var thresholdSamples = Enumerable.Range(0, 4).Select(i => MakeSample(i, (uint)i, 3000001, 0)).ToArray();
-                        foreach (Sample sample in thresholdSamples) sample.Values[2] = 0;
-                        thresholdSamples[0].Values[0] = 1.25f;
-                        thresholdSamples[1].Values[1] = -1.375f;
-                        thresholdSamples[2].Values[2] = 2.625f;
-                        thresholdSamples[3].Values[0] = -2.5f;
+                        foreach (Sample sample in thresholdSamples) sample.DynamicValues[2] = 0;
+                        thresholdSamples[0].DynamicValues[0] = 1.25f;
+                        thresholdSamples[1].DynamicValues[1] = -1.375f;
+                        thresholdSamples[2].DynamicValues[2] = 2.625f;
+                        thresholdSamples[3].DynamicValues[0] = -2.5f;
                         form.ShowSamples(thresholdSamples);
                         Color[] expected = { Color.White, Color.Yellow, Color.Orange, Color.Yellow };
                         Check(charts.Select(c => c.BackColor).SequenceEqual(expected), "Independent chart alerts use absolute X/Y/Z values, strict thresholds and orange priority");
@@ -665,7 +658,7 @@ namespace AccelerometerTests
                             }
                         }
                         form.ShowSamples(thresholdSamples.Concat(Enumerable.Range(0, 4).Select(i => {
-                            Sample sample = MakeSample(i, (uint)i + 4, 4000001, 0); sample.Values[2] = 0; return sample;
+                            Sample sample = MakeSample(i, (uint)i + 4, 4000001, 0); sample.DynamicValues[2] = 0; return sample;
                         })).ToArray());
                         Check(charts.All(c => c.BackColor == Color.White), "Newest sample clears alerts while older exceedances remain in chart history");
                         form.ShowSamples(thresholdSamples);
@@ -692,17 +685,15 @@ namespace AccelerometerTests
                             checkThresholdLines();
                             Check(charts.All(c => c.ChartAreas[0].AxisX.Minimum == -seconds && c.ChartAreas[0].AxisX.Maximum == 0), "Slider changes all charts");
                         }
-                        var filteredValues = Descendants(form).OfType<CheckBox>().Single(c => c.Name == "useFilteredValues");
                         Check(!Descendants(form).Any(c => c.Name == "zeroing"), "Main application has no zeroing control");
-                        Check(filteredValues.Text == language.T("use_filtered"), "Filtered-values checkbox reads edited Language.ini value");
                         slider.Value = 1; form.ShowSamples(samples);
                         checkThresholdLines();
                         for (int sensor = 0; sensor < 4; sensor++) for (int axis = 0; axis < 3; axis++) {
-                            PlotPoint[] raw = ChartData.Reduce(samples, sensor, axis, samples.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[sensor].Width));
+                            PlotPoint[] raw = ChartData.Reduce(samples, sensor, axis, samples.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[sensor].Width), true);
                             Check(charts[sensor].Series[axis].Points.Select(p => p.YValues[0]).SequenceEqual(raw.Select(p => p.Y)), "Chart displays measured acceleration without applying an offset");
                         }
                         angleMode.PerformClick();
-                        Check(!filteredValues.Enabled && charts.All(c => c.BackColor == Color.White && c.Series.Skip(3).All(s => s.Points.Count == 0)), "Angle view disables acceleration filtering and hides acceleration thresholds");
+                        Check(charts.All(c => c.BackColor == Color.White && c.Series.Skip(3).All(s => s.Points.Count == 0)), "Angle view hides acceleration thresholds");
                         Check(charts.All(c => c.ChartAreas[0].AxisY.Title == language.T("angle_unit_symbol")) && charts[0].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(new Settings(root).ChartAxes[0]), "unit", language.T("angle_unit")), "Angle charts show localized units on the Y axis and in the title");
                         for (int port = 0; port < portChartAxes.Length; port++)
                             Check(charts[port].Titles["sensorTitle"].Text == language.F("sensor_chart_title", "sensor", language.AxisName(portChartAxes[port]), "unit", language.T("angle_unit")), "Dynamic angle title follows its assigned COM axis: " + (port + 1));
@@ -722,17 +713,17 @@ namespace AccelerometerTests
                         }
                         form.Size = angleRenderSize; form.PerformLayout(); Application.DoEvents(); form.ShowSamples(samples);
                         accelerationMode.PerformClick();
-                        Check(filteredValues.Enabled && charts.All(c => c.Series.Skip(3).Take(4).All(s => s.Points.Count == 2)), "Returning to acceleration view restores its threshold lines and filter control");
+                        Check(charts.All(c => c.Series.Skip(3).Take(4).All(s => s.Points.Count == 2)), "Returning to acceleration view restores its threshold lines");
                         Sample[] shifted = samples.Select(s => MakeSample(s.Sensor, s.Index, s.EspUs, s.Values[0] + 5)).ToArray();
                         form.ShowSamples(shifted);
-                        PlotPoint[] shiftedRaw = ChartData.Reduce(shifted, 0, 0, shifted.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[0].Width));
+                        PlotPoint[] shiftedRaw = ChartData.Reduce(shifted, 0, 0, shifted.Max(s => s.EspUs), slider.Value, Math.Max(100, charts[0].Width), true);
                         Check(charts[0].Series[0].Points.Select(p => p.YValues[0]).SequenceEqual(shiftedRaw.Select(p => p.Y)), "Chart updates directly to changed sensor readings");
                         foreach (Size size in new[] { new Size(1920, 1080), new Size(1360, 960), form.MinimumSize }) {
                             form.Size = size; Application.DoEvents(); form.ShowSamples(samples);
                             var view = new SessionView { Device = new DeviceInfo { SensorMask = 15, Rate = 200, BlockSize = 32, NativeUsb = true, Baud = 921600, RecordIntervalSamples = 3 }, Samples = samples, Running = true, Streaming = true, Synchronized = true, Received = 1234567, Missing = 42, DeviceDropped = 17, Rejected = 3, Overruns = 2, RoundTripMs = 1.25, RecordingRequested = true, Recording = true, FilePath = recordingView.FilePath,
                                 Transport = new TransportStatistics { NativeUsb = true, QueueInPsram = true, QueueUsed = 17, QueuePeak = 321, QueueCapacity = 8192, TxBytesPerSecond = 44200, TxSamplesPerSecond = 1067, MaxSendUs = 25000, RecordIntervalSamples = 3, ShortWrites = 2 }, ReceiveBytesPerSecond = 44100, ReceiveSamplesPerSecond = 1066 };
                             form.ShowSession(view); form.PerformLayout();
-                            foreach (Control control in Descendants(form).Where(c => c.Name == "maxCaption" || c.Name == "maxmaxCaption" || c.Name == "max" || c.Name == "maxmax" || c.Name == "useFilteredValues" || c.Name == "chartMode" || c.Name == "accelerationMode" || c.Name == "angleMode")) {
+                            foreach (Control control in Descendants(form).Where(c => c.Name == "maxCaption" || c.Name == "maxmaxCaption" || c.Name == "max" || c.Name == "maxmax" || c.Name == "chartMode" || c.Name == "accelerationMode" || c.Name == "angleMode")) {
                                 Check(control.Width >= control.PreferredSize.Width && control.Right <= control.Parent.ClientSize.Width && control.Bottom <= control.Parent.ClientSize.Height, "Long translated threshold label and field fit toolbar: " + control.Name);
                                 Point position = form.PointToClient(control.PointToScreen(Point.Empty));
                                 Check(position.X + control.Width <= form.ClientSize.Width && position.Y + control.Height <= form.ClientSize.Height, "Threshold label and field stay inside main window: " + control.Name);

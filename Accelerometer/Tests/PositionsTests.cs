@@ -138,7 +138,7 @@ namespace AccelerometerTests
                             }).ToArray();
                             form.ShowSamples(acceleration);
                             Check(charts.All(c => c.Series["axis_x"].Points.Count > 0 && c.Series.Any(series => series.Name.StartsWith("position_") && series.Enabled && series.Points.Count > 0)), "COM positions and acceleration points coexist in all four current charts");
-                            Check(Descendants(form).OfType<CheckBox>().Where(c => c.Name.StartsWith("show_axis_") || c.Name == "useFilteredValues").All(c => c.Enabled), "Overlay preserves acceleration channel and filtering controls");
+                            Check(Descendants(form).OfType<CheckBox>().Where(c => c.Name.StartsWith("show_axis_")).All(c => c.Enabled), "Overlay preserves acceleration channel controls");
                             form.MainMenuStrip.Items.Cast<ToolStripMenuItem>().Single(c => c.Name == "fileMenu").DropDownItems.Cast<ToolStripMenuItem>().Single(c => c.Name == "settingsMenu").PerformClick();
                             var dialog = form.OwnedForms.Single(c => c.Name == "accelerometerSettings");
                             Check(dialog.Text == language.T("menu_settings") && Descendants(dialog).Single(c => c.Name == "assignmentHint").Text == language.T("position_assignment"), "Settings window and assignment instructions read edited language values");

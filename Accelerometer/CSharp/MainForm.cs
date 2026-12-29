@@ -29,7 +29,6 @@ namespace SimHub2SimRig.Accelerometer
         readonly CheckBox[] visibleAxes = new CheckBox[3];
         readonly NumericUpDown max = new NumericUpDown { Name = "max", Width = 100, DecimalPlaces = 0, Maximum = Settings.ThresholdLimit };
         readonly NumericUpDown maxmax = new NumericUpDown { Name = "maxmax", Width = 100, DecimalPlaces = 0, Maximum = Settings.ThresholdLimit };
-        readonly CheckBox rawData = new CheckBox { Name = "useFilteredValues", AutoSize = true, Checked = false };
         readonly RadioButton accelerationMode = new RadioButton { Name = "accelerationMode", AutoSize = true, Checked = true };
         readonly RadioButton angleMode = new RadioButton { Name = "angleMode", AutoSize = true };
         bool updatingThresholds;
@@ -67,7 +66,6 @@ namespace SimHub2SimRig.Accelerometer
         public MainForm(Settings settings, Language language, Func<string, ITransport> transportFactory, Func<ComRecordingState> comStatus, Func<SimHub2SimRig.Shared.PositionTelemetry> positions)
         {
             this.settings = settings; this.language = language; this.transportFactory = transportFactory;
-            rawData.Text = language.T("use_filtered");
             accelerationMode.Text = language.T("acceleration");
             angleMode.Text = language.T("angles");
             positionMode.Text = language.T("positions");
@@ -112,7 +110,6 @@ namespace SimHub2SimRig.Accelerometer
             time.Controls.Add(LabelFor("window", window)); time.Controls.Add(window); time.Controls.Add(windowText); layout.Controls.Add(time, 0, 0);
             time.Controls.Add(recording);
             recording.Click += (s, e) => { recordingControl.Toggle(session); RefreshView(); };
-            time.Controls.Add(rawData);
             var chartMode = new GroupBox { Name = "chartMode", Text = language.T("chart_type"), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
             var chartModeOptions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
             chartModeOptions.Controls.Add(accelerationMode); chartModeOptions.Controls.Add(angleMode); chartMode.Controls.Add(chartModeOptions);
@@ -139,9 +136,6 @@ namespace SimHub2SimRig.Accelerometer
             accelerationMode.CheckedChanged += (s, e) => { if (accelerationMode.Checked) UpdateChartMode(); };
             angleMode.CheckedChanged += (s, e) => { if (angleMode.Checked) UpdateChartMode(); };
             positionMode.CheckedChanged += (s, e) => ShowSamples(displayedSamples);
-            rawData.CheckedChanged += (s, e) => {
-                ShowSamples(displayedSamples);
-            };
             timer.Interval = settings.RefreshMs; timer.Tick += (s, e) => RefreshView();
             reconnectTimer.Tick += (s, e) => TryReconnect();
             Shown += (s, e) => { TryReconnect(); reconnectTimer.Start(); };
@@ -321,7 +315,7 @@ namespace SimHub2SimRig.Accelerometer
                 double peak = latest == null ? 0 : Enumerable.Range(0, 3).Max(axis =>
                     angles
                         ? Math.Abs(latest.Angles[axis])
-                        : Math.Abs(rawData.Checked ? latest.Values[axis] : latest.DynamicValues[axis]));
+                        : Math.Abs(latest.DynamicValues[axis]));
                 Color background = !angles && peak > alarm ? Color.Orange : !angles && peak > warning ? Color.Yellow : Color.White;
                 chart.BackColor = chart.ChartAreas[0].BackColor = chart.Legends[0].BackColor = background;
                 for (int axis = 0; axis < 3; axis++)
@@ -329,7 +323,7 @@ namespace SimHub2SimRig.Accelerometer
                     Series series = chart.Series[axis]; series.Points.Clear();
                     series.Enabled = series.IsVisibleInLegend = visibleAxes[axis].Checked;
                     if (ready)
-                        foreach (PlotPoint point in ChartData.ReduceVisible(visible, axis, newest, window.Value, Math.Max(100, chart.Width), !rawData.Checked, angles))
+                        foreach (PlotPoint point in ChartData.ReduceVisible(visible, axis, newest, window.Value, Math.Max(100, chart.Width), true, angles))
                             series.Points.Add(new DataPoint(point.X, point.Y) { IsEmpty = point.Gap });
                 }
                 var positionAxis = chart.ChartAreas[0].AxisY2;
@@ -354,7 +348,6 @@ namespace SimHub2SimRig.Accelerometer
         }
         void UpdateChartMode()
         {
-            rawData.Enabled = !angleMode.Checked;
             ShowSamples(displayedSamples);
         }
         void RefreshView()
