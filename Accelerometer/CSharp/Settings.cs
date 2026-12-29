@@ -71,6 +71,7 @@ namespace SimHub2SimRig.Accelerometer
         public Settings(string root)
         {
             Root = Path.GetFullPath(root);
+            IniConfigurationFiles.EnsureLocal(Root, "Accelerometer.ini");
             var ini = new Ini(Path.Combine(Root, "INI", "Accelerometer.ini"));
             Baud = ini.Int("serial", "baud"); Port = ini.Get("serial", "port");
             SyncSeconds = ini.Int("clock", "sync_interval_s"); MaxRoundTripMs = ini.Int("clock", "max_round_trip_ms");

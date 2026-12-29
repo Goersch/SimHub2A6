@@ -307,7 +307,7 @@ Hintergrund zur kurzen Windows-Frist für Konsolen-Close-Handler:
 .\CSharp\bin\SimHub2SimRigHMI.exe --root <separates-Testverzeichnis>
 ```
 
-In das Testverzeichnis vorher die vier Vorlagen aus `INI/Templates/` in dessen Unterordner `INI/Templates/`, außerdem `INI/SimHub2SimRigHMI.ini` und `INI/Language.ini` kopieren. `--simulate` konstruiert keine seriellen Ports. Die simulierten Antriebe verarbeiten echte RTU-Bytefolgen; Com, UDP, HMI, Aufzeichnung und Playback laufen ansonsten unverändert. Das HMI kennzeichnet diesen Betrieb mit `SIMULATION`. Die Antriebssimulation quittiert Bewegungen unmittelbar; die separat aufgezeichnete Trapezsimulation entspricht der Python-Berechnung.
+In das Testverzeichnis vorher die COM-, HMI- und A6-Vorlagen aus `INI/Templates/` in dessen Unterordner `INI/Templates/`, außerdem `INI/Language.ini` kopieren. Fehlende lokale Einstellungen werden beim Start aus den Vorlagen erzeugt. `--simulate` konstruiert keine seriellen Ports. Die simulierten Antriebe verarbeiten echte RTU-Bytefolgen; Com, UDP, HMI, Aufzeichnung und Playback laufen ansonsten unverändert. Das HMI kennzeichnet diesen Betrieb mit `SIMULATION`. Die Antriebssimulation quittiert Bewegungen unmittelbar; die separat aufgezeichnete Trapezsimulation entspricht der Python-Berechnung.
 
 Simulation schreibt ebenfalls JSON-Zustand und CSV-Dateien und wendet die Aufbewahrungsfrist an. Ein eigenes Testverzeichnis hält diese Daten vom produktiven Zustand getrennt. Pro Windows-Benutzer darf genau eine Com-Instanz laufen, einschließlich Simulation.
 
@@ -332,9 +332,10 @@ Die bestehenden Formate werden weiterverwendet:
 - `LOG/SimHubData/*.csv`: bisherige und neue Aufzeichnungsformate; neue Dateien enthalten dieselben 58 Spalten einschließlich Istpositions-Zeitstempel, Alter und Bodenlasten.
 - `INI/room_light.ini`: private Lichtkonfiguration; alternativ `[room_light]` in der HMI-INI. Der Platzhalter `{status}` wird durch `0` oder `1` ersetzt. Nur das HMI ruft die URL auf.
 
-Die vier lokalen COM-INI-Dateien sind von Git ausgeschlossen. Versioniert und
+Die vier lokalen COM-INI-Dateien sowie `SimHub2SimRigHMI.ini` und
+`Accelerometer.ini` sind von Git ausgeschlossen. Versioniert und
 ausgeliefert werden die gleichnamigen Vorlagen mit der Endung `.template.ini` in
-`INI/Templates/`. COM legt fehlende lokale Dateien beim Start als vollständige
+`INI/Templates/`. Jedes Programm legt seine fehlenden lokalen Dateien beim Start als vollständige
 Kopien ihrer Vorlagen an; vorhandene Einstellungen bleiben erhalten. Die Vorlagen
 bleiben verfügbar.
 
@@ -511,4 +512,4 @@ Eine zusätzliche Kontrolle an realen RS-485-Adaptern und Antrieben wurde bei de
 powershell -NoProfile -ExecutionPolicy Bypass -File .\CSharp\package.ps1
 ```
 
-Das Skript erstellt unter `CSharp/dist/` ein neues Verzeichnis mit genau zwei Anwendungs-EXEs, gemeinsamer DLL, Laufzeitkonfiguration und Vorlagen `INI/Templates/SimHub2SimRigCom_*.template.ini` und `INI/Templates/A6.template.json` sowie die HMI- und Sprachdateien. Die vier lokalen COM-INIs und `A6.json` werden beim ersten Start aus ihren Vorlagen erzeugt; lokale COM-Konfigurationen werden nicht paketiert. Es ersetzt keine vorhandene Installation. Private Lichtkonfiguration und vorhandene Kalibrierungs-/Wartungsdateien werden nicht automatisch in ein neues Paket kopiert; bei Übernahme einer bestehenden Installation deren lokale Dateien beibehalten.
+Das Skript erstellt unter `CSharp/dist/` ein neues Verzeichnis mit genau zwei Anwendungs-EXEs, gemeinsamer DLL, Laufzeitkonfiguration, Sprachdatei und den COM-, HMI-, Accelerometer- und A6-Vorlagen unter `INI/Templates/`. Fehlende lokale Einstellungen werden beim ersten Start des jeweiligen Programms aus ihren Vorlagen erzeugt; lokale Konfigurationen werden nicht paketiert. Es ersetzt keine vorhandene Installation. Private Lichtkonfiguration und vorhandene Kalibrierungs-/Wartungsdateien werden nicht automatisch in ein neues Paket kopiert; bei Übernahme einer bestehenden Installation deren lokale Dateien beibehalten.

@@ -123,14 +123,15 @@ class ConfigAndMotionTests(unittest.TestCase):
 
     def test_com_templates_initialize_missing_files_and_preserve_local_settings(self):
         with TemporaryDirectory() as directory:
-            sources = (CONFIG_PATH, MODBUS_CONFIG_PATH, RIG_CONFIG_PATH, A6_CONFIG_PATH)
+            sources = (CONFIG_PATH, MODBUS_CONFIG_PATH, RIG_CONFIG_PATH, A6_CONFIG_PATH, HMI_CONFIG_PATH)
             templates = Path(directory) / "Templates"
             templates.mkdir()
             for source in sources:
                 copyfile(INI_DIR / "Templates" / source.with_suffix(".template.ini").name, templates / source.with_suffix(".template.ini").name)
             general = Path(directory) / CONFIG_PATH.name
+            hmi = Path(directory) / HMI_CONFIG_PATH.name
             with ThreadPoolExecutor(max_workers=8) as pool:
-                configs = list(pool.map(lambda _: load_configuration(general), range(8)))
+                configs = list(pool.map(lambda _: load_configuration(general, hmi), range(8)))
             self.assertTrue(all(config.modbus.baud == 115200 for config in configs))
             for source in sources:
                 local = Path(directory) / source.name
@@ -139,13 +140,13 @@ class ConfigAndMotionTests(unittest.TestCase):
                 local.write_text(local.read_text(encoding="utf-8") + "\n; local settings\n", encoding="utf-8")
                 existing = local.read_bytes()
                 template.unlink()
-                load_configuration(general)
+                load_configuration(general, hmi)
                 self.assertEqual(existing, local.read_bytes())
             missing = Path(directory) / MODBUS_CONFIG_PATH.name
             missing.unlink()
             (Path(directory) / "Templates" / missing.with_suffix(".template.ini").name).write_text("invalid template", encoding="utf-8")
             with self.assertRaises(ConfigParserError):
-                load_configuration(general)
+                load_configuration(general, hmi)
             self.assertFalse(missing.exists())
             self.assertEqual(list(Path(directory).glob("*.tmp")), [])
 
@@ -454,7 +455,7 @@ class ConfigAndMotionTests(unittest.TestCase):
                 encoding="utf-8",
             )
             hmi_path.write_text(
-                HMI_CONFIG_PATH.read_text(encoding="utf-8").replace(
+                (INI_DIR / "Templates" / HMI_CONFIG_PATH.with_suffix(".template.ini").name).read_text(encoding="utf-8").replace(
                     "refresh_ms = 100", "refresh_ms = 250", 1
                 ),
                 encoding="utf-8",

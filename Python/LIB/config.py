@@ -267,7 +267,7 @@ def _axis_parameter_sections(
     return sections
 
 
-def _ensure_local_com_file(path: Path) -> None:
+def _ensure_local_ini_file(path: Path) -> None:
     if path.exists():
         return
     template = path.parent / "Templates" / path.with_suffix(".template.ini").name
@@ -310,7 +310,7 @@ def load_configuration(
         ini_path,
     )
     for com_path in com_paths:
-        _ensure_local_com_file(com_path)
+        _ensure_local_ini_file(com_path)
         part = ConfigParser(interpolation=None)
         if not part.read(com_path, encoding="utf-8"):
             raise ConfigurationError(f"Configuration file not found: {com_path}")
@@ -319,6 +319,7 @@ def load_configuration(
                 raise ConfigurationError(f"Duplicate INI section: {section}")
         parser.read_dict({section: dict(part[section]) for section in part.sections()})
     ui_parser = ConfigParser(interpolation=None)
+    _ensure_local_ini_file(Path(hmi_path))
     if not ui_parser.read(hmi_path, encoding="utf-8"):
         raise ConfigurationError(f"Configuration file not found: {hmi_path}")
 

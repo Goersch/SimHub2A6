@@ -955,7 +955,17 @@ namespace AccelerometerTests
                 Directory.CreateDirectory(Path.Combine(firmware, "Accelerometer"));
                 foreach (string resource in new[] { "Prepare-Firmware.ps1", "WebUi.html" })
                     File.Copy(Path.Combine(args[0], "Accelerometer", "Firmware", resource), Path.Combine(firmware, resource));
-                File.WriteAllText(Path.Combine(root, "INI", "Accelerometer.ini"), Regex.Replace(File.ReadAllText(Path.Combine(args[0], "INI", "Accelerometer.ini")).Replace("sync_interval_s = 30", "sync_interval_s = 5"), @"(?m)^port[ \t]*=[^\r\n]*", "port ="));
+                string templates = Path.Combine(root, "INI", "Templates"); Directory.CreateDirectory(templates);
+                string template = Path.Combine(templates, "Accelerometer.template.ini");
+                File.Copy(Path.Combine(args[0], "INI", "Templates", "Accelerometer.template.ini"), template);
+                var firstSettings = new Settings(root);
+                string settingsPath = Path.Combine(root, "INI", "Accelerometer.ini");
+                Check(File.ReadAllBytes(template).SequenceEqual(File.ReadAllBytes(settingsPath)), "Accelerometer first start copies its template");
+                Check(firstSettings.Port == "", "Accelerometer defaults do not contain a machine-specific COM port");
+                firstSettings.SavePort("COM998");
+                File.Delete(template);
+                Check(new Settings(root).Port == "COM998", "Accelerometer preserves saved settings without its template");
+                File.WriteAllText(settingsPath, Regex.Replace(File.ReadAllText(settingsPath).Replace("sync_interval_s = 30", "sync_interval_s = 5"), @"(?m)^port[ \t]*=[^\r\n]*", "port ="));
                 new Settings(root).SaveThresholds(1250, 2500);
                 Framing(); TransportAndHistory(); Synchronization(); Logging(root); MultiSensorLogging(root); Reduction(); ThresholdSettings(root); EndToEnd(root); RecordingSynchronization(root); ComRecordingIpc(); ToolWorkflow(root); LanguageGuard(args[0], root); AutomaticConnection(root); Positions(root); PositionUi(root); Ui(root);
                 Console.WriteLine("PASS: " + checks + " accelerometer checks; isolated data: " + root); return 0;

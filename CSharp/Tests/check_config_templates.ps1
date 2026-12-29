@@ -25,6 +25,12 @@ function Read-IniStructure([string]$Path) {
         }
     }
     if ($sections.Count -eq 0) { throw "${Path}: No INI sections" }
+    # Optional installation settings may be added by the UI or the user.
+    $fileName = [IO.Path]::GetFileName($Path)
+    if ($fileName -like 'SimHub2SimRigHMI*.ini') { $sections.Remove('room_light') }
+    if ($fileName -like 'Accelerometer*.ini' -and $sections.ContainsKey('ui')) {
+        foreach ($key in @('chart_vl_axes', 'chart_vr_axes', 'chart_hr_axes', 'chart_hl_axes')) { $sections['ui'].Remove($key) }
+    }
     return $sections
 }
 
@@ -79,7 +85,7 @@ function Compare-JsonStructure($Local, $Template, [string]$Path, [string]$Name) 
 
 # Include new Com files automatically, and require the four standard templates
 # even on a clean checkout with no ignored local configuration files.
-$names = @('SimHub2SimRigCom_A6.ini', 'SimHub2SimRigCom_General.ini', 'SimHub2SimRigCom_MODBUS.ini', 'SimHub2SimRigCom_RIG.ini')
+$names = @('SimHub2SimRigCom_A6.ini', 'SimHub2SimRigCom_General.ini', 'SimHub2SimRigCom_MODBUS.ini', 'SimHub2SimRigCom_RIG.ini', 'SimHub2SimRigHMI.ini', 'Accelerometer.ini')
 $names += @(Get-ChildItem -LiteralPath $iniDirectory -Filter 'SimHub2SimRigCom_*.ini' -File | ForEach-Object Name)
 $names += @(Get-ChildItem -LiteralPath $templateDirectory -Filter 'SimHub2SimRigCom_*.template.ini' -File | ForEach-Object { $_.Name.Replace('.template.ini', '.ini') })
 foreach ($name in ($names | Sort-Object -Unique)) {

@@ -15,6 +15,10 @@ function Reset-Fixture {
         [IO.File]::WriteAllText((Join-Path $ini "SimHub2SimRigCom_$name.ini"), "[settings]`nfirst = 1`nsecond = 2`n")
         [IO.File]::WriteAllText((Join-Path $templates "SimHub2SimRigCom_$name.template.ini"), "[settings]`nfirst = 1`nsecond = 2`n")
     }
+    foreach ($name in @('SimHub2SimRigHMI', 'Accelerometer')) {
+        [IO.File]::WriteAllText((Join-Path $ini "$name.ini"), "[ui]`nrefresh_ms = 100`n")
+        [IO.File]::WriteAllText((Join-Path $templates "$name.template.ini"), "[ui]`nrefresh_ms = 100`n")
+    }
     [IO.File]::WriteAllText((Join-Path $ini 'A6.json'), $json)
     [IO.File]::WriteAllText((Join-Path $templates 'A6.template.json'), $json)
 }
@@ -53,6 +57,20 @@ try {
     Test-Case 'Missing template' { Remove-Item -LiteralPath $templateIni } 'Missing template: SimHub2SimRigCom_General.template.ini'
     Test-Case 'New Com files are discovered' { [IO.File]::WriteAllText((Join-Path $ini 'SimHub2SimRigCom_New.ini'), "[new]`nkey=1") } 'Missing template: SimHub2SimRigCom_New.template.ini'
     Test-Case 'Fresh checkout without ignored files' { Get-ChildItem -LiteralPath $ini -File | Remove-Item }
+    Test-Case 'HMI fields are checked' { Add-Content (Join-Path $ini 'SimHub2SimRigHMI.ini') 'new_setting = 1' } 'Missing key [ui] new_setting'
+    Test-Case 'Accelerometer fields are checked' { Add-Content (Join-Path $ini 'Accelerometer.ini') 'new_setting = 1' } 'Missing key [ui] new_setting'
+    Test-Case 'Optional display settings may be saved locally' {
+        Add-Content (Join-Path $ini 'Accelerometer.ini') 'chart_vl_axes = 4'
+        Add-Content (Join-Path $ini 'SimHub2SimRigHMI.ini') "`n[room_light]`nurl = http://localhost/"
+    }
+    Test-Case 'HMI template remains required on a clean checkout' {
+        Get-ChildItem -LiteralPath $ini -File | Remove-Item
+        Remove-Item -LiteralPath (Join-Path $templates 'SimHub2SimRigHMI.template.ini')
+    } 'Missing template: SimHub2SimRigHMI.template.ini'
+    Test-Case 'Accelerometer template remains required on a clean checkout' {
+        Get-ChildItem -LiteralPath $ini -File | Remove-Item
+        Remove-Item -LiteralPath (Join-Path $templates 'Accelerometer.template.ini')
+    } 'Missing template: Accelerometer.template.ini'
     Test-Case 'Standard templates remain required without local files' {
         Get-ChildItem -LiteralPath $ini -File | Remove-Item
         Remove-Item -LiteralPath $templateIni

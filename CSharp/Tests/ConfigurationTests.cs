@@ -51,6 +51,37 @@ namespace SimHub2SimRig.Tests
             foreach (string file in files)
                 Check(File.ReadAllBytes(Path.Combine(directory, "INI", file)).SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "INI", "Templates", ComConfigurationFiles.TemplateFileName(file)))), "Concurrent starts publish a complete file: " + file);
             Equal(0, Directory.GetFiles(Path.Combine(directory, "INI"), "*.tmp").Length, "Concurrent starts leave no temporary files");
+            DisplayConfigurationFirstRun();
+        }
+        static void DisplayConfigurationFirstRun()
+        {
+            string directory = Prepare(root);
+            foreach (string file in new[] { HmiConfiguration.FileName, "Accelerometer.ini" })
+            {
+                string path = Path.Combine(directory, "INI", file);
+                string template = Path.Combine(directory, "INI", "Templates", IniConfigurationFiles.TemplateFileName(file));
+                Action load = () => { if (file == HmiConfiguration.FileName) new HmiConfiguration(directory); else IniConfigurationFiles.EnsureLocal(directory, file); };
+                File.Delete(path);
+                string child = Path.Combine(directory, "bin", "nested"); Directory.CreateDirectory(child);
+                Equal(directory, (string)typeof(Configuration).GetMethod("FindRootFrom", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).Invoke(null, new object[] { child, file }), "Root discovery works with only the template: " + file);
+                System.Threading.Tasks.Parallel.For(0, 8, _ => load());
+                Check(File.ReadAllBytes(template).SequenceEqual(File.ReadAllBytes(path)), "Concurrent first starts copy the display template: " + file);
+                File.AppendAllText(path, "\n; preserve local display settings\n");
+                byte[] existing = File.ReadAllBytes(path), defaults = File.ReadAllBytes(template);
+                File.Delete(template); load();
+                Check(existing.SequenceEqual(File.ReadAllBytes(path)), "Existing display configuration works without a template: " + file);
+                File.Delete(path);
+                Throws<FileNotFoundException>(() => load(), "Missing display template is reported: " + file);
+                File.WriteAllText(template, "invalid template");
+                Throws<InvalidDataException>(() => load(), "Invalid display template is rejected: " + file);
+                Check(!File.Exists(path), "Invalid display template leaves no local file: " + file);
+                File.WriteAllBytes(template, defaults);
+                File.SetAttributes(template, FileAttributes.ReadOnly);
+                load();
+                Check((File.GetAttributes(path) & FileAttributes.ReadOnly) == 0, "Display settings copied from read-only templates are writable: " + file);
+                File.SetAttributes(template, FileAttributes.Normal);
+            }
+            Equal(0, Directory.GetFiles(Path.Combine(directory, "INI"), "*.tmp").Length, "Display first starts leave no temporary files");
         }
         static void SplitComConfiguration()
         {
@@ -122,6 +153,7 @@ namespace SimHub2SimRig.Tests
         {
             string comRoot = Prepare(root), hmiRoot = Prepare(root);
             File.Delete(Path.Combine(comRoot, "INI", HmiConfiguration.FileName));
+            File.Delete(Path.Combine(comRoot, "INI", "Templates", IniConfigurationFiles.TemplateFileName(HmiConfiguration.FileName)));
             string comPath = Path.Combine(comRoot, "INI", Configuration.FileName);
             string comText = File.ReadAllText(comPath).Replace("position_min = 0", "position_min = 100").Replace("position_max = 131071", "position_max = 120000")
                 .Replace("warning_after_operating_hours = 80.0", "warning_after_operating_hours = 77.0").Replace("alarm_after_operating_hours = 100.0", "alarm_after_operating_hours = 99.0");
@@ -170,7 +202,7 @@ namespace SimHub2SimRig.Tests
             File.WriteAllText(Path.Combine(comRoot, "INI", HmiConfiguration.FileName), "invalid HMI config");
             Equal(7, new Configuration(comRoot).Axes.Length, "A malformed HMI INI does not prevent Com startup");
             File.WriteAllText(Path.Combine(hmiRoot, "INI", Configuration.FileName), "invalid Com config");
-            File.Copy(Path.Combine(root, "INI", HmiConfiguration.FileName), hmiPath, true);
+            File.Copy(Path.Combine(root, "INI", "Templates", IniConfigurationFiles.TemplateFileName(HmiConfiguration.FileName)), hmiPath, true);
             Equal(100, new HmiConfiguration(hmiRoot).Ini.Int("ui", "refresh_ms"), "A malformed Com INI does not prevent HMI startup");
         }
     }

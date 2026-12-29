@@ -65,13 +65,13 @@ namespace SimHub2SimRig.Shared
         public int Accel, Decel;
     }
     public sealed class BusConfig { public string Port; public int[] Axes; }
-    public static class ComConfigurationFiles
+    public static class IniConfigurationFiles
     {
         public static string TemplateFileName(string localFileName)
         { return Path.GetFileNameWithoutExtension(localFileName) + ".template.ini"; }
-        public static void EnsureLocal(string root)
+        public static void EnsureLocal(string root, params string[] files)
         {
-            foreach (string file in new[] { Configuration.ModbusFileName, Configuration.RigFileName, Configuration.A6FileName, Configuration.FileName })
+            foreach (string file in files)
             {
                 string path = Path.Combine(root, "INI", file);
                 if (File.Exists(path)) continue;
@@ -88,6 +88,13 @@ namespace SimHub2SimRig.Shared
                 finally { if (File.Exists(temporary)) File.Delete(temporary); }
             }
         }
+    }
+    public static class ComConfigurationFiles
+    {
+        public static string TemplateFileName(string localFileName)
+        { return IniConfigurationFiles.TemplateFileName(localFileName); }
+        public static void EnsureLocal(string root)
+        { IniConfigurationFiles.EnsureLocal(root, Configuration.ModbusFileName, Configuration.RigFileName, Configuration.A6FileName, Configuration.FileName); }
     }
     public sealed class Configuration
     {
@@ -198,7 +205,7 @@ namespace SimHub2SimRig.Shared
             while (dir != null)
             {
                 if (File.Exists(Path.Combine(dir.FullName, "INI", fileName)) ||
-                    (fileName == FileName && File.Exists(Path.Combine(dir.FullName, "INI", "Templates", ComConfigurationFiles.TemplateFileName(fileName))))) return dir.FullName;
+                    File.Exists(Path.Combine(dir.FullName, "INI", "Templates", IniConfigurationFiles.TemplateFileName(fileName)))) return dir.FullName;
                 dir = dir.Parent;
             }
             throw new DirectoryNotFoundException("INI/" + fileName + " not found; pass --root <directory>");
@@ -213,6 +220,7 @@ namespace SimHub2SimRig.Shared
         public HmiConfiguration(string root)
         {
             Root = Path.GetFullPath(root);
+            IniConfigurationFiles.EnsureLocal(Root, FileName);
             Ini = new Ini(Path.Combine(Root, "INI", FileName));
             Monitor = Ini.Has("ui", "monitor") ? Ini.Int("ui", "monitor") : 2;
             if (Monitor < 1) throw new InvalidDataException("ui.monitor must be at least 1");

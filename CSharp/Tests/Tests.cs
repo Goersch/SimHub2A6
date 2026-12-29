@@ -897,7 +897,12 @@ namespace SimHub2SimRig.Tests
             int port; using (var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0))) port = ((IPEndPoint)udp.Client.LocalEndPoint).Port;
             ini = ini.Replace("udp_port = 9999", "udp_port = " + port);
             File.WriteAllText(Path.Combine(dir, "INI", Configuration.FileName), ini);
-            File.Copy(Path.Combine(repository, "INI", HmiConfiguration.FileName), Path.Combine(dir, "INI", HmiConfiguration.FileName));
+            foreach (string file in new[] { HmiConfiguration.FileName, "Accelerometer.ini" })
+            {
+                string template = IniConfigurationFiles.TemplateFileName(file);
+                File.Copy(Path.Combine(repository, "INI", "Templates", template), Path.Combine(templateDirectory, template));
+            }
+            new HmiConfiguration(dir);
             File.Copy(Path.Combine(repository, "INI", "Language.ini"), Path.Combine(dir, "INI", "Language.ini"));
             // A clean checkout contains only the versioned template, never the
             // ignored local drive readings. Bootstrap exactly as HMI/COM do.

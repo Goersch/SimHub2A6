@@ -90,7 +90,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Accelerometer\build.ps1
 ```
 
 Das Programm findet `INI/Accelerometer.ini` und `INI/Language.ini` über die
-übergeordneten Verzeichnisse. Alternativ:
+übergeordneten Verzeichnisse. Fehlt die lokale `Accelerometer.ini`, wird sie beim
+Start aus `INI/Templates/Accelerometer.template.ini` kopiert. Die Suche erkennt
+auch eine Installation, die nur die Vorlage enthält. Vorhandene Einstellungen
+bleiben erhalten; nur die Vorlage wird versioniert. Der COM-Port ist in der
+Vorlage leer und wird vor Ort im Programm ausgewählt. Alternativ:
 
 ```powershell
 .\Accelerometer\bin\Accelerometer.exe --root H:\SimHub2SimRig

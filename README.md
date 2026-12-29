@@ -263,8 +263,11 @@ remove servo power before troubleshooting.
 
 ## Configuration and generated data
 
-The four local COM INI files below are ignored by Git. Only their matching
-`INI/Templates/*.template.ini` files are versioned and packaged. Restart Com after editing local settings.
+The four local COM INI files, `INI/SimHub2SimRigHMI.ini`, and
+`INI/Accelerometer.ini` are ignored by Git. Only their matching
+`INI/Templates/*.template.ini` files are versioned and packaged. Each application
+copies its missing local files from these templates at startup, preserving existing
+settings. Restart the affected application after editing local settings.
 
 - `INI/SimHub2SimRigCom_MODBUS.ini` contains serial settings and bus axis assignments.
 - `INI/SimHub2SimRigCom_RIG.ini` contains geometry, motion limits and axis parameters.
@@ -273,6 +276,8 @@ The four local COM INI files below are ignored by Git. Only their matching
   leveling, greasing, and telemetry settings.
 - `INI/SimHub2SimRigHMI.ini` contains display refresh, chart, color, and optional
   room-light settings. HMI receives position ranges and grease thresholds from Com.
+- `INI/Accelerometer.ini` contains sensor serial, clock, firmware, and display settings.
+  Its template leaves the serial port empty; select the local port in the application.
 - `INI/Language.ini` contains every user-visible dialog string.
 - `INI/grease_data.json`, `INI/leveling_offsets.json`, and
   `INI/simrig_load_values.json` are generated locally and intentionally ignored
